@@ -451,6 +451,12 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("cast_devices");
 
+                    b.Property<string>("CastIds")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cast_ids");
+
                     b.Property<string>("CastUrl")
                         .IsRequired()
                         .HasMaxLength(500)

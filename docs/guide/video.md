@@ -63,8 +63,10 @@ Choose the subtitles first, then **Play on a TV** in the player and pick your Ch
 every browser and goes on when you close it. A bar on every page is the remote: pause, seek, next episode, **Play here** to go on on your own screen, and Stop.
 The next episode starts by itself only while RnHuntarr is open somewhere.
 
-- **Your TV isn't in the list:** RnHuntarr in Docker usually can't look for one. Find the TV's IP address in its own network settings and enter it under
-  **Settings → General → Chromecast addresses**. Give the TV a fixed address in your router, so it stays right.
+- **Your TV isn't in the list:** RnHuntarr in Docker usually can't see it by itself. An admin presses **Find devices** in the same menu, or under **Settings → General**, ticks
+  the ones to use, and presses **Use these**. When none is found, enter the address of any device on your home network there. RnHuntarr follows a TV that gets another address later.
+- **Speaker groups** aren't found this way. Enter their address and port under **Chromecast addresses**, or run RnHuntarr's container on the host's network.
+- **"Nothing answered at …":** the TV is off, or RnHuntarr's computer can't reach it, such as from another network or behind a firewall.
 - **"Can't reach RnHuntarr":** the TV gets the address you have RnHuntarr open at. If that only works on your computer, enter one your TV can use, such as
   `http://192.168.1.10:9705`, under **Address for TVs**. A Chromecast also refuses `https` with a certificate it doesn't know.
 - **To change subtitles or sound:** Play here, choose, and send it to the TV again. Subtitles are drawn into the picture.

@@ -125,7 +125,7 @@ export const playing: Field<Key>[] = [
     help: 'For episodes whose file doesn\'t name them: compares the sound of a season\'s episodes, so the player can offer to skip the intro, and the next episode at the credits. Reads the first and last minutes of each episode once, in the background. A big library takes hours or days.' },
   // CAST-02, 05
   { key: 'cast_devices', label: 'Chromecast addresses', type: 'text', placeholder: '192.168.1.20, 192.168.1.21',
-    help: 'IP addresses of Chromecasts, TVs with Google Cast and speakers, with commas between them. Only needed for those that aren\'t found by themselves: a Docker container on its own network can\'t look for them. The device\'s settings show its address; give it a fixed one in your router.' },
+    help: 'IP addresses of Chromecasts, TVs with Google Cast and speakers, with commas between them. Find devices fills this in. Only needed for those that aren\'t found by themselves, which in Docker is usually all of them. RnHuntarr follows a device that gets another address later.' },
   { key: 'cast_url', label: 'Address for TVs', type: 'text', placeholder: 'http://192.168.1.10:9705',
     help: 'Where a TV reaches RnHuntarr. Empty: at the address you have it open at. Enter one when that doesn\'t work, such as behind a proxy or with a certificate of your own.' },
 ];

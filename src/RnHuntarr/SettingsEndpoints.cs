@@ -36,6 +36,8 @@ public static class SettingsEndpoints
                 {
                     m.WeeklySummaryAt = current.WeeklySummaryAt; // NOTIFY-13: not a setting
                     m.CalendarKey = current.CalendarKey; // CAL-01: nor is this
+                    m.PushKey = current.PushKey; // REQ-11: nor this; without it no browser that subscribed gets another message
+                    m.CastIds = current.CastIds; // CAST-09: nor this
                     m.TmdbApiKey = Secret("tmdb_api_key", current.TmdbApiKey).Trim();
                     m.OpenSubtitlesApiKey = Secret("open_subtitles_api_key", current.OpenSubtitlesApiKey).Trim();
                     m.OpenSubtitlesPassword = Secret("open_subtitles_password", current.OpenSubtitlesPassword);

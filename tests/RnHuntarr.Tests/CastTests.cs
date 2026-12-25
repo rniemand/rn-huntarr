@@ -132,22 +132,40 @@ internal sealed class FakeTv : IDisposable
 /// <summary>CAST-01..07: Chromecasts.</summary>
 public sealed class CastTests : IDisposable
 {
-    private sealed class Nobody : ICastFinder { public Task<List<CastDevice>> Find(CancellationToken ct) => Task.FromResult(new List<CastDevice>()); }
+    private sealed class Nobody(FakeTv tv) : ICastFinder
+    {
+        public Task<List<CastDevice>> Find(CancellationToken ct) => Task.FromResult(new List<CastDevice>());
+        public int Asked;
+        public Task<List<IPEndPoint>> Listening(IEnumerable<IPAddress> at, CancellationToken ct) { Asked = at.Count(); return Task.FromResult(new List<IPEndPoint> { IPEndPoint.Parse(tv.Address), new(IPAddress.Loopback, 1) }); }
+    }
 
     private readonly FakeTv _tv = new();
     private readonly string _dir = Directory.CreateTempSubdirectory("rnh-cast").FullName;
     private readonly TestApp _app;
     private readonly HttpClient _http;
+    private readonly Nobody _network;
 
     public CastTests()
     {
-        _app = new(s => s.AddSingleton<ICastFinder, Nobody>());
+        _network = new(_tv);
+        _app = new(s => s.AddSingleton<ICastFinder>(_network));
         _http = _app.Api();
         foreach (var n in new[] { 1, 2, 3 }) File.WriteAllText(Path.Combine(_dir, $"{n}.mp3"), $"song {n}");
         _app.Arr.Respond = (path, _) => Task.FromResult(new HttpResponseMessage(path == "trackfile/9" ? HttpStatusCode.NotFound : HttpStatusCode.OK)
             { Content = JsonContent.Create(new { id = 1, path = Path.Combine(_dir, $"{path.Split('/')[^1]}.mp3") }) });
+        Set(_tv.Address);
+    }
+
+    private void Set(string addresses, string ids = "")
+    {
         using var db = _app.Services.CreateScope();
-        db.ServiceProvider.GetRequiredService<HuntarrDb>().GeneralSettings.ExecuteUpdate(s => s.SetProperty(g => g.CastDevices, _tv.Address));
+        db.ServiceProvider.GetRequiredService<HuntarrDb>().GeneralSettings.ExecuteUpdate(s => s.SetProperty(g => g.CastDevices, addresses).SetProperty(g => g.CastIds, ids));
+    }
+    private (string, string) Kept()
+    {
+        using var db = _app.Services.CreateScope();
+        var s = db.ServiceProvider.GetRequiredService<HuntarrDb>().GeneralSettings.AsNoTracking().Single();
+        return (s.CastDevices, s.CastIds);
     }
 
     public void Dispose()
@@ -175,12 +193,61 @@ public sealed class CastTests : IDisposable
     [Fact] // CAST-02
     public async Task Devices_in_the_settings_are_asked_for_their_name()
     {
-        var found = await _http.GetFromJsonAsync<JsonArray>("/api/cast/devices");
+        var found = (await _http.GetFromJsonAsync<JsonNode>("/api/cast/devices"))!["devices"];
         Assert.Equal(("tv-1", "Lounge", "Fake"), ((string)found![0]!["id"]!, (string)found[0]!["name"]!, (string)found[0]!["model"]!));
         Assert.Equal(HttpStatusCode.NotFound, (await _http.PostAsJsonAsync("/api/cast", new { device = "127.0.0.1:1", songs = new[] { Song(Guid.NewGuid(), 1) } })).StatusCode); // only one that was found
         Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/cast", new { device = "tv-1" })).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await _app.Api(signIn: false).GetAsync("/api/cast/devices")).StatusCode);
     }
+
+    [Fact] // CAST-08
+    public async Task The_home_network_is_searched_and_the_picked_ones_are_saved()
+    {
+        Set("192.168.1.7");
+        var res = await (await _http.PostAsJsonAsync("/api/cast/find", new { near = "192.168.5.20" })).Content.ReadFromJsonAsync<JsonNode>();
+        Assert.Equal(("192.168.4.1 – 192.168.5.254", 510), ((string)res!["networks"]![0]!, _network.Asked));
+        var tv = Assert.Single(res["devices"]!.AsArray())!; // the other one that listens is no Chromecast
+        Assert.Equal((_tv.Address, "Lounge", false), ((string)tv["address"]!, (string)tv["name"]!, (bool)tv["saved"]!));
+        Assert.Contains("192.168.0.1 – 192.168.1.254", (await (await _http.PostAsJsonAsync("/api/cast/find", new { })).Content.ReadFromJsonAsync<JsonNode>())!["networks"]!.AsArray().Select(n => (string)n!));
+        foreach (var near in new[] { "8.8.8.8", "the lounge", "" }) Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/cast/find", new { near })).StatusCode);
+
+        var pick = new { add = new[] { new { address = _tv.Address, id = "tv-1" } }, remove = new[] { "192.168.1.7" } };
+        Assert.Equal(_tv.Address, (string)(await (await _http.PutAsJsonAsync("/api/cast/saved", pick)).Content.ReadFromJsonAsync<JsonNode>())!["cast_devices"]!);
+        Assert.Equal((_tv.Address, $"{_tv.Address}=tv-1"), Kept());
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PutAsJsonAsync("/api/cast/saved", new { add = new[] { new { address = "x", id = "1" } }, remove = Array.Empty<string>() })).StatusCode);
+        Assert.DoesNotContain("POST /api/cast/find", UserAccess.OpenToUsers);
+    }
+
+    [Fact] // CAST-09
+    public async Task A_device_that_got_another_address_is_found_again()
+    {
+        Set("127.0.0.1", "127.0.0.1:8009=tv-1");
+        var there = await _http.GetFromJsonAsync<JsonNode>("/api/cast/devices");
+        Assert.Equal(("tv-1", 0), ((string)there!["devices"]![0]!["id"]!, there["silent"]!.AsArray().Count));
+        Assert.Equal((_tv.Address, $"{_tv.Address}=tv-1"), Kept());
+
+        Set("127.0.0.1", "127.0.0.1:8009=tv-2"); // another one, which isn't there
+        there = await _http.GetFromJsonAsync<JsonNode>("/api/cast/devices?again=true");
+        Assert.Equal((0, "127.0.0.1"), (there!["devices"]!.AsArray().Count, (string)there["silent"]![0]!));
+        Assert.Equal(("127.0.0.1", "127.0.0.1:8009=tv-2"), Kept());
+    }
+
+    [Fact] // CAST-09, REQ-11
+    public async Task Saving_the_settings_keeps_what_they_dont_show()
+    {
+        Set(_tv.Address, $"{_tv.Address}=tv-1");
+        using (var db = _app.Services.CreateScope()) db.ServiceProvider.GetRequiredService<HuntarrDb>().GeneralSettings.ExecuteUpdate(s => s.SetProperty(g => g.PushKey, "the key"));
+        var all = await _http.GetFromJsonAsync<JsonObject>("/api/settings/general");
+        Assert.False(all!.ContainsKey("push_key") || all.ContainsKey("cast_ids"));
+        (await _http.PutAsJsonAsync("/api/settings/general", all)).EnsureSuccessStatusCode();
+        Assert.Equal((_tv.Address, $"{_tv.Address}=tv-1"), Kept());
+        using var after = _app.Services.CreateScope();
+        Assert.Equal("the key", after.ServiceProvider.GetRequiredService<HuntarrDb>().GeneralSettings.AsNoTracking().Single().PushKey);
+    }
+
+    [Fact] // CAST-08
+    public void Only_home_networks_are_searched() => Assert.Equal(["192.168.0.0", "10.1.2.0", "172.20.0.0"], CastDevices.Networks(
+        new[] { "192.168.1.68", "192.168.0.74", "142.59.83.29", "127.0.0.1", "::1", "::ffff:10.1.3.4", "172.20.1.1", "192.168.9.1" }.Select(IPAddress.Parse)).Select(n => n.ToString()));
 
     [Fact] // PLAY-45, PLAY-29
     public async Task The_queue_plays_on_a_speaker_without_the_page()

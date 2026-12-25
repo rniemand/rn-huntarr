@@ -474,6 +474,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(1000)")
                         .HasColumnName("cast_devices");
 
+                    b.Property<string>("CastIds")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("varchar(4000)")
+                        .HasColumnName("cast_ids");
+
                     b.Property<string>("CastUrl")
                         .IsRequired()
                         .HasMaxLength(500)

@@ -10,6 +10,7 @@
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
+  import FindDevices from '../components/FindDevices.svelte';
   import SearchFields from '../components/SearchFields.svelte';
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -393,6 +394,8 @@
     <fieldset class="card">
       <legend>Video player</legend>
       <SearchFields fields={playing} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+      <!-- CAST-08: it saves them itself -->
+      <FindDevices onsaved={(to) => { draft!.cast_devices = to; if (saved) saved = { ...saved, cast_devices: to }; toast('Saved.'); }} />
     </fieldset>
 
     <fieldset class="card">

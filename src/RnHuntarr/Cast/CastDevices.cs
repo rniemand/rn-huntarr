@@ -11,41 +11,124 @@ namespace RnHuntarr.Cast;
 public sealed record CastDevice(string Id, string Name, string? Model, IPEndPoint At);
 
 /// <summary>Looks for them on the network; apart, so tests don't.</summary>
-public interface ICastFinder { Task<List<CastDevice>> Find(CancellationToken ct); }
+public interface ICastFinder
+{
+    Task<List<CastDevice>> Find(CancellationToken ct);
+    /// <summary>CAST-08: which of these addresses have something at Google Cast's port.</summary>
+    Task<List<IPEndPoint>> Listening(IEnumerable<IPAddress> at, CancellationToken ct);
+}
 
 /// <summary>CAST-02: the TVs and speakers there are: those that answer on the network, and those whose address is in the settings, as a Docker container
 /// on its own network hears none of the first.</summary>
 public sealed class CastDevices(ICastFinder finder, TimeProvider clock)
 {
-    private static readonly TimeSpan Kept = TimeSpan.FromMinutes(1), Forgotten = TimeSpan.FromMinutes(30);
+    public const int Port = 8009;
+    private static readonly TimeSpan Kept = TimeSpan.FromMinutes(1), Forgotten = TimeSpan.FromMinutes(30), Searching = TimeSpan.FromMinutes(10);
     private readonly SemaphoreSlim _looking = new(1, 1);
     private readonly Dictionary<string, (CastDevice Device, DateTimeOffset Seen)> _known = [];
     private (DateTimeOffset At, string Addresses) _looked = (DateTimeOffset.MinValue, "");
+    private List<string> _silent = [];
+    private DateTimeOffset _searched = DateTimeOffset.MinValue;
 
-    /// <param name="addresses">From the settings.</param>
+    /// <param name="Devices">The ones there are.</param>
+    /// <param name="Silent">Saved addresses where nothing answers.</param>
+    /// <param name="Saved">CAST-09: the settings as they should be now.</param>
+    public sealed record Looked(List<CastDevice> Devices, List<string> Silent, Saved Saved);
+    /// <param name="Addresses">"192.168.1.20, 192.168.1.21:32187"</param>
+    /// <param name="Ids">"192.168.1.20=the id of the device there, ..."</param>
+    public sealed record Saved(string Addresses, string Ids);
+
+    /// <param name="saved">From the settings.</param>
     /// <param name="again">Look now, though it was done just before.</param>
-    public async Task<List<CastDevice>> All(string addresses, bool again, CancellationToken ct)
+    public async Task<Looked> All(Saved saved, bool again, CancellationToken ct)
     {
         await _looking.WaitAsync(ct);
         try
         {
             var now = clock.GetUtcNow();
-            if (!again && _looked.Addresses == addresses && now - _looked.At < Kept) return Now();
-            if (_looked.Addresses != addresses) _known.Clear(); // one may have been taken out
-            var (found, named) = (finder.Find(ct), Task.WhenAll(Addresses(addresses).Select(a => Named(a, ct))));
-            foreach (var device in (await found).Concat((await named).OfType<CastDevice>())) _known[device.Id] = (device, now); // the same one found twice has one id
+            if (!again && _looked.Addresses == saved.Addresses && now - _looked.At < Kept) return Now();
+            if (_looked.Addresses != saved.Addresses) _known.Clear(); // one may have been taken out
+            var at = Addresses(saved.Addresses).Distinct().ToList();
+            var (found, named) = (finder.Find(ct), Task.WhenAll(at.Select(a => Named(a, ct))));
+            var there = (await found).Concat((await named).OfType<CastDevice>()).ToList();
+
+            // CAST-09: the device that was at a saved address is somewhere else now
+            var ids = Ids(saved.Ids);
+            var lost = at.Zip(await named).Where(s => ids.GetValueOrDefault(s.First) is { } id && s.Second?.Id != id).Select(s => (At: s.First, Id: ids[s.First])).ToList();
+            var missing = lost.Where(l => l.At.Port == Port && !there.Exists(d => d.Id == l.Id)).ToList(); // a group's port changes
+            if (missing.Count > 0 && (again || now - _searched > Searching))
+            {
+                _searched = now;
+                there.AddRange((await Search(Networks(missing.Select(m => m.At.Address)), ct)).Where(d => missing.Exists(m => m.Id == d.Id)));
+            }
+            foreach (var (from, id) in lost)
+                if (there.Find(d => d.Id == id)?.At is { } to) at[at.IndexOf(from)] = to;
+            at = [.. at.Distinct()];
+            foreach (var a in at) if (there.Find(d => d.At.Equals(a)) is { } d) ids[a] = d.Id;
+            saved = new(at.SequenceEqual(Addresses(saved.Addresses)) ? saved.Addresses : Write(at), Write(ids, at));
+
+            foreach (var device in there) _known[device.Id] = (device, now); // the same one found twice has one id
             foreach (var id in _known.Where(k => now - k.Value.Seen > Forgotten).Select(k => k.Key).ToList()) _known.Remove(id); // one that didn't answer once is still there
-            _looked = (now, addresses);
+            _silent = [.. at.Where(a => !there.Exists(d => d.At.Equals(a) || d.Id == ids.GetValueOrDefault(a))).Select(Write)];
+            _looked = (now, saved.Addresses);
             return Now();
         }
         finally { _looking.Release(); }
 
-        List<CastDevice> Now() => [.. _known.Values.Select(k => k.Device).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)];
+        Looked Now() => new([.. _known.Values.Select(k => k.Device).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)], _silent, saved);
     }
+
+    /// <summary>CAST-08: every device on these networks, by asking each address.</summary>
+    public async Task<List<CastDevice>> Around(List<IPAddress> networks, CancellationToken ct)
+    {
+        await _looking.WaitAsync(ct); // one search at a time
+        try
+        {
+            var (near, far) = (finder.Find(ct), Search(networks, ct));
+            return [.. (await far).Concat(await near).DistinctBy(d => d.Id).OrderBy(d => d.Name, StringComparer.CurrentCultureIgnoreCase)];
+        }
+        finally { _looking.Release(); }
+    }
+
+    private async Task<List<CastDevice>> Search(List<IPAddress> networks, CancellationToken ct) =>
+        [.. (await Task.WhenAll((await finder.Listening(networks.SelectMany(Within), ct)).Select(a => Named(a, ct)))).OfType<CastDevice>()];
+
+    /// <summary>CAST-08: the home networks these addresses are on, by their first address. Each is 512 long: many homes have two times 256.</summary>
+    public static List<IPAddress> Networks(IEnumerable<IPAddress?> around) => [.. around.OfType<IPAddress>().Select(a => a.IsIPv4MappedToIPv6 ? a.MapToIPv4() : a).Where(AtHome)
+        .Select(a => a.GetAddressBytes()).Select(b => new IPAddress([b[0], b[1], (byte)(b[2] & 0xFE), 0])).Distinct().Take(3)];
+    public static bool AtHome(IPAddress a) => a.AddressFamily == AddressFamily.InterNetwork && a.GetAddressBytes() is var b
+        && (b[0] == 10 || b[0] == 192 && b[1] == 168 || InDocker(a));
+    /// <summary>172.16.0.0/12 is private too, but nearly always Docker's own.</summary>
+    public static bool InDocker(IPAddress a) => a.GetAddressBytes() is [172, >= 16 and < 32, _, _];
+    private static IEnumerable<IPAddress> Within(IPAddress network)
+    {
+        var b = network.GetAddressBytes();
+        return Enumerable.Range(1, 510).Select(n => new IPAddress([b[0], b[1], (byte)(b[2] + (n >> 8)), (byte)n]));
+    }
+
+    /// <summary>CAST-08: the settings with these devices in them, and without those.</summary>
+    public static Saved Keep(Saved saved, IReadOnlyDictionary<IPEndPoint, string> add, IReadOnlyCollection<IPEndPoint> remove)
+    {
+        var ids = Ids(saved.Ids);
+        var at = Addresses(saved.Addresses).Where(a => !remove.Contains(a) && !(ids.GetValueOrDefault(a) is { } id && add.Values.Contains(id))).Concat(add.Keys).Distinct().ToList();
+        foreach (var (a, id) in add) ids[a] = id;
+        return new(Write(at), Write(ids, at));
+    }
+
+    public static HashSet<string> Known(string ids) => [.. Ids(ids).Values];
+    /// <summary>For people: "192.168.0.1 – 192.168.1.254".</summary>
+    public static string Range(IPAddress network) => $"{Within(network).First()} – {Within(network).Last()}";
+
+    /// <summary>As the settings have it.</summary>
+    public static string Write(IPEndPoint at) => at.Port == Port ? at.Address.ToString() : at.ToString();
+    private static string Write(IEnumerable<IPEndPoint> at) => string.Join(", ", at.Select(Write));
+    private static string Write(Dictionary<IPEndPoint, string> ids, List<IPEndPoint> at) => string.Join(", ", at.Where(ids.ContainsKey).Select(a => $"{a}={ids[a]}"));
+    private static Dictionary<IPEndPoint, string> Ids(string ids) => ids.Split(", ", StringSplitOptions.RemoveEmptyEntries).Select(i => i.Split('=', 2))
+        .Where(i => i.Length == 2).DistinctBy(i => i[0]).ToDictionary(i => IPEndPoint.Parse(i[0]), i => i[1]);
 
     /// <summary>"192.168.1.20, 192.168.1.21:32187" as the settings have them; null for a part that is no address.</summary>
     public static IEnumerable<IPEndPoint?> Parse(string addresses) => addresses.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
-        .Select(a => IPEndPoint.TryParse(a, out var at) ? new IPEndPoint(at.Address, at.Port == 0 ? 8009 : at.Port) : null);
+        .Select(a => IPEndPoint.TryParse(a, out var at) ? new IPEndPoint(at.Address, at.Port == 0 ? Port : at.Port) : null);
     private static IEnumerable<IPEndPoint> Addresses(string addresses) => Parse(addresses).OfType<IPEndPoint>();
 
     /// <summary>Asks the one at an address for its name; null: nothing there.</summary>
@@ -73,6 +156,24 @@ public sealed class MdnsFinder(ILogger<MdnsFinder> log) : ICastFinder
         var here = NetworkInterface.GetAllNetworkInterfaces().Where(n => n.OperationalStatus == OperationalStatus.Up && n.SupportsMulticast && n.NetworkInterfaceType != NetworkInterfaceType.Loopback)
             .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address).Where(a => a.AddressFamily == AddressFamily.InterNetwork);
         return [.. (await Task.WhenAll(here.Select(a => Ask(a, ct)))).SelectMany(d => d).DistinctBy(d => d.Id)];
+    }
+
+    public async Task<List<IPEndPoint>> Listening(IEnumerable<IPAddress> at, CancellationToken ct)
+    {
+        var there = new System.Collections.Concurrent.ConcurrentBag<IPEndPoint>();
+        await Parallel.ForEachAsync(at, new ParallelOptions { MaxDegreeOfParallelism = 256, CancellationToken = ct }, async (a, _) =>
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            limit.CancelAfter(TimeSpan.FromSeconds(2));
+            using var tcp = new TcpClient(AddressFamily.InterNetwork);
+            try
+            {
+                await tcp.ConnectAsync(a, CastDevices.Port, limit.Token);
+                there.Add(new(a, CastDevices.Port));
+            }
+            catch (Exception e) when (e is SocketException || e is OperationCanceledException && !ct.IsCancellationRequested) { } // nothing there
+        });
+        return [.. there];
     }
 
     private async Task<List<CastDevice>> Ask(IPAddress from, CancellationToken ct)

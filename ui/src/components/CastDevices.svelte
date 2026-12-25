@@ -2,19 +2,21 @@
   import { onMount } from 'svelte';
   import { get, message } from '../lib/api';
   import { Busy, type Device } from '../lib/cast.svelte';
+  import FindDevices from './FindDevices.svelte';
   import { session } from '../lib/session.svelte';
 
   // CAST-02: the TVs and speakers there are, to pick one. `onpick` starts it; `what`: "TV", or "TV or speaker".
   let { what, onpick }: { what: string; onpick: (device: string, over: boolean) => Promise<unknown> } = $props();
   let devices = $state.raw<Device[] | null>(null);
+  let silent = $state.raw<string[]>([]); // CAST-09: saved addresses where nothing answers
   let problem = $state('');
   let starting = $state<string | null>(null);
   let busy = $state<{ device: Device; why: string } | null>(null);
 
   async function look(again: boolean) {
-    [devices, problem, busy] = [null, '', null];
+    [devices, silent, problem, busy] = [null, [], '', null];
     try {
-      devices = await get<Device[]>(`/api/cast/devices${again ? '?again=true' : ''}`);
+      ({ devices, silent } = await get<{ devices: Device[]; silent: string[] }>(`/api/cast/devices${again ? '?again=true' : ''}`));
     } catch (e) {
       [devices, problem] = [[], message(e)];
     }
@@ -45,15 +47,18 @@
   {#each devices as d (d.id)}
     <button type="button" class="device" disabled={starting !== null} onclick={() => pick(d)}>{d.name}<span class="muted">{starting === d.id ? 'Starting…' : d.model ?? ''}</span></button>
   {:else}
-    {#if !problem}
-      <p>No Chromecast was found. {session.role === 'admin' ? 'When RnHuntarr runs in Docker, enter the IP address of your TV under Settings, “Chromecast addresses”.' : 'The person who runs RnHuntarr can add its address in the settings.'}</p>
+    {#if !problem && !silent.length}
+      <p>No Chromecast was found. {session.role === 'admin' ? 'RnHuntarr can look for them on your home network.' : 'The person who runs RnHuntarr can add it.'}</p>
     {/if}
   {/each}
+  {#if silent.length}<p class="muted">Nothing answered at {silent.join(', ')}. Is it on?</p>{/if}
   <button type="button" class="device" disabled={starting !== null} onclick={() => look(true)}><span class="muted">Look again</span></button>
+  {#if session.role === 'admin'}<div class="find"><FindDevices onsaved={() => look(true)} /></div>{/if}
 {/if}
 {#if problem}<p role="alert">{problem}</p>{/if}
 
 <style>
   p { margin: 0; padding: 0.4rem 0.75rem; overflow-wrap: anywhere; }
   .device { display: flex; justify-content: space-between; gap: 1rem; width: 100%; text-align: left; }
+  .find { padding: 0.4rem 0.75rem; }
 </style>
