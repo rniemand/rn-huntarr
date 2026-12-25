@@ -1,5 +1,5 @@
-// CAST-01..14: Chromecasts. RnHuntarr tells the TV what to play and follows it; this page is only its remote, and asks every 2 seconds how it is while something plays.
-import { ApiError, get, message, post, put } from './api';
+// CAST-01..15: Chromecasts. RnHuntarr tells the TV what to play and follows it; this page is only its remote, and asks every 2 seconds how it is while something plays.
+import { ApiError, api, get, message, post, put } from './api';
 import { current, finished, playAt, player, type QueueItem } from './player.svelte';
 import { toast } from './toast.svelte';
 import { autoNext, autoSkip, endStream, languageOf, rememberAudio, rememberSubtitle, savedHeight, startStream, type AudioTrack, type Skip, type Subtitle } from './watch';
@@ -12,8 +12,11 @@ export interface CastVideo { instance_id: string; item_id: number; app: 'sonarr'
   audio_tracks: AudioTrack[]; audio_track: number | null; skips: Skip[]; next: Following | null }
 interface CastSong { key: string; instance_id: string; track_file_id: number; track_id: number | null; title: string; artist: string; album: string; cover: string | null }
 export interface Cast { id: string; device_id: string; device: string; state: 'opening' | 'playing' | 'paused' | 'waiting' | 'ended'; over: 'finished' | 'stopped' | 'failed' | null; error: string | null;
-  position: number; duration: number; volume: number | null; muted: boolean; video: CastVideo | null; song: CastSong | null; songs_left: number;
+  position: number; duration: number; volume: number | null; muted: boolean; video: CastVideo | null; song: CastSong | null; songs_left: number; later: Later[];
   by: string | null; asking: boolean; sleep_at: string | null; sleep_end: boolean } // by: someone else's (CAST-13); asking: "Still watching?" (CAST-10)
+
+/** CAST-15: waits its turn; by: someone else's. */
+export interface Later { key: string; instance_id: string; item_id: number; app: string; title: string; detail: string | null; by: string | null }
 
 /** The TV plays something of someone else's, or somebody may be watching it (CAST-14): ask first. */
 export class Busy extends Error {}
@@ -210,6 +213,16 @@ export async function castTitle(device: string, instance: string, item: number, 
   const s = await startStream(instance, String(item), false, null, null, savedHeight(), { subtitles: languageOf('subtitles', show) });
   return send(device, s.session, over, position, wants(show, null));
 }
+
+/** CAST-15: after what plays there, and what waits already. */
+export async function castAfter(c: Cast, instance: string, item: number, series: number | null, position: number | null = null) {
+  const now = await tell(() => post<Cast>(`/api/cast/${c.id}/later`, { instance_id: instance, item_id: item, position, wants: wants(series ? `${instance}/${series}` : null, null) }));
+  const title = now.later.at(-1)?.title ?? 'It';
+  toast(now.later.length > 1 ? `${title} is number ${now.later.length} in line on ${c.device}.` : `${title} plays next on ${c.device}.`);
+}
+/** by: -1 up, 1 down, 0 off. */
+export const rearrange = (c: Cast, key: string, by: number) =>
+  tell(() => (by ? put<Cast>(`/api/cast/${c.id}/later/${key}`, { by }) : api<Cast>('DELETE', `/api/cast/${c.id}/later/${key}`))).catch((e) => toast(message(e), false));
 
 /** CAST-11: by their keys; null: no subtitles. */
 export async function tracks(c: Cast, subtitle: string | null, audio: number | null) {

@@ -29,6 +29,7 @@
   import { downloadAlerts, watchDownloads } from './lib/downloadAlerts.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
   import CastBar from './components/CastBar.svelte';
+  import WhatsNew from './components/WhatsNew.svelte';
   import Toasts from './components/Toasts.svelte';
   import Modal from './components/Modal.svelte';
   import LoadWidget from './components/LoadWidget.svelte';
@@ -352,6 +353,7 @@
     <ConnectionBanner />
     <PlayerBar />
     <CastBar />
+    <WhatsNew />
     {@render children()}
   </main>
 </div>

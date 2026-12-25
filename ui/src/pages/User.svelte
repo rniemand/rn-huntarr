@@ -3,13 +3,15 @@
   import PasswordField from '../components/PasswordField.svelte';
   import { toast } from '../lib/toast.svelte';
   import { api, get, post, put, message, ApiError } from '../lib/api';
-  import { refreshSession } from '../lib/session.svelte';
+  import { refreshSession, session } from '../lib/session.svelte';
   import { ago } from '../lib/cache.svelte';
   import { date } from '../lib/library';
   import { addPasskey, whyNot } from '../lib/passkeys';
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
+  import NewsList from '../components/NewsList.svelte';
+  import { newsFor } from '../lib/whatsNew';
   import RemoteToggle from '../components/RemoteToggle.svelte';
   import InstallApp from '../components/InstallApp.svelte';
   import PushToggle from '../components/media/PushToggle.svelte';
@@ -30,7 +32,7 @@
   let notes = $state<Record<string, { ok: boolean; text: string; fields?: Record<string, string[]> }>>({});
   let busy = $state(false);
 
-  const tabs = [['account', 'Account'], ['twofa', 'Two-factor'], ['passkeys', 'Passkeys'], ['devices', 'Devices']] as const;
+  const tabs = [['account', 'Account'], ['twofa', 'Two-factor'], ['passkeys', 'Passkeys'], ['devices', 'Devices'], ['news', 'What’s new']] as const;
   let tab = $state<(typeof tabs)[number][0]>('account');
   let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'passkey' | 'passkey-off' | 'device' | 'devices'>('');
   const titles = { name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
@@ -173,6 +175,8 @@
       <section class="card rows"><RemoteToggle /></section>
       <InstallApp always /><!-- UI-83 -->
       <PushToggle choices /><!-- REQ-17 -->
+    {:else if tab === 'news'}
+      <section class="card"><NewsList news={newsFor(session.role === 'admin')} /></section><!-- UPD-03 -->
     {:else if tab === 'passkeys'}
       <p class="muted">Sign in with your fingerprint, face or the PIN of your device. A passkey stands in for your password and the two-factor code, and works only at the address it was made for.</p>
       {#if cant}<p class="note">{cant}</p>{/if}

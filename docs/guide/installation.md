@@ -106,6 +106,8 @@ If RnHuntarr doesn't start, restore by hand:
 
 With MariaDB, back up its database, e.g. with `mariadb-dump`, and copy `./config`.
 
+After an update, everybody sees once **What’s new** for them, above the page. It stays under **Account → What’s new**.
+
 ## Running from source
 
 You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [Node.js 22](https://nodejs.org).

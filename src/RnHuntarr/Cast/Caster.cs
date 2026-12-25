@@ -22,12 +22,15 @@ public sealed record CastVideo([property: JsonIgnore] Guid Session, Guid Instanc
 public sealed record CastNext(int ItemId, string Code, string? Title, Guid? InstanceId = null, string? App = null);
 /// <summary>CAST-10/11: how it goes on: Subtitles and Audio are languages ("off": none) for this show, the Any ones for everything else; Late moves this video's subtitles; null: as kept (WATCH-61).</summary>
 public sealed record CastWants(bool AutoNext = true, bool AutoSkip = false, string? Subtitles = null, string? Audio = null, string? AnySubtitles = null, string? AnyAudio = null, int? Height = null, long? List = null, double? Late = null);
+/// <summary>CAST-15: a video that waits its turn. It plays for whoever added it (User, By); By: null when that is who asks. Position: null: where they were in it.</summary>
+public sealed record CastLater(Guid Key, Guid InstanceId, int ItemId, string App, string Title, string? Detail, string? By, [property: JsonIgnore] int User, [property: JsonIgnore] int MediaId, [property: JsonIgnore] string? Certification,
+    [property: JsonIgnore] CastWants Wants, [property: JsonIgnore] double? Position);
 /// <summary>CAST-13: who asks: they see their own, and what plays on the shared devices within their age limit.</summary>
 public sealed record CastViewer(int Id, int? MaxAge = null, string Shared = "");
 
 /// <summary>What plays on a TV or speaker. State: opening, playing, paused, waiting or ended; Over: once it ended, finished, stopped or failed.
 /// By: whose it is, when it is someone else's; Asking: it waits for an answer to "Still watching?"; SleepAt, SleepEnd: when it stops by itself.</summary>
-public sealed record CastOut(Guid Id, string DeviceId, string Device, string State, string? Over, string? Error, double Position, double Duration, double? Volume, bool Muted, CastVideo? Video, CastSong? Song, int SongsLeft,
+public sealed record CastOut(Guid Id, string DeviceId, string Device, string State, string? Over, string? Error, double Position, double Duration, double? Volume, bool Muted, CastVideo? Video, CastSong? Song, int SongsLeft, List<CastLater> Later,
     string? By = null, bool Asking = false, DateTimeOffset? SleepAt = null, bool SleepEnd = false);
 
 /// <summary>CAST-03..13: tells TVs and speakers what to play, and follows it, so it goes on without the page it was started from.</summary>
@@ -35,7 +38,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
 {
     /// <summary>Google's own player, which every Chromecast has.</summary>
     public const string Player = "CC1AD845";
-    public const int MaxFailures = 3, MostSongs = 1000;
+    public const int MaxFailures = 3, MostSongs = 1000, MostLater = 50;
     /// <summary>CAST-10: so many start by themselves before it asks whether anyone is there, as in the player (WATCH-37).</summary>
     public const int Unattended = 3;
     private static readonly TimeSpan Patience = TimeSpan.FromMinutes(20);
@@ -50,12 +53,13 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     {
         public readonly Guid Id = Guid.NewGuid();
         public readonly DateTimeOffset Began = now;
-        public readonly int User = user;
-        public readonly string Name = name;
         public readonly CastDevice Device = device;
         public readonly SemaphoreSlim Doing = new(1, 1); // one command at a time; taken before Gate
         public readonly CancellationTokenSource Gone = new();
         public readonly Lock Gate = new(); // guards everything below
+        public int User = user; // whose video it is, or music; another's when theirs has its turn (CAST-15)
+        public string Name = name;
+        public List<CastLater> Later = [];
         public CastVideo? Video = video; // null: music, for good
         public CastWants Wants = wants;
         public bool Asking;
@@ -90,11 +94,13 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
 
     private bool Sees(CastViewer who, Cast c) => c.User == who.Id
         || who.Shared.Split(',').Contains(c.Device.Id) && (c.Video is not { } v || AgeLimit.Allows(who.MaxAge, v.Certification, ages.Of(v.InstanceId, v.MediaId)));
+    private bool Sees(CastViewer who, CastLater l) => l.User == who.Id || AgeLimit.Allows(who.MaxAge, l.Certification, ages.Of(l.InstanceId, l.MediaId));
 
     private CastOut Out(Cast c, CastViewer who)
     {
         lock (c.Gate)
             return new(c.Id, c.Device.Id, c.Device.Name, c.Over is null ? c.State : "ended", c.Over, c.Error, PositionOf(c), c.Duration, c.Volume, c.Muted, c.Video, c.Songs.FirstOrDefault(), c.Songs.Count,
+                [.. c.Later.Where(l => Sees(who, l)).Select(l => l.User == who.Id ? l with { By = null } : l)],
                 c.User == who.Id ? null : c.Name, c.Asking, c.SleepAt, c.SleepEnd);
     }
 
@@ -185,8 +191,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         else if (what == "sleep") lock (c.Gate) (c.SleepAt, c.SleepEnd) = (value > 0 ? clock.GetUtcNow().AddMinutes(Math.Min(value, 24 * 60)) : null, value < 0);
         else if (what == "next")
         {
-            if (c.Video is not { } video || (video.Next ?? await OnList(c, video)) is not { } next) error = "Nothing comes after this one.";
-            else error = await Next(c, video, next, ask: false);
+            error = c.Video is { } video && await GoOn(c, video, auto: true, ask: false) is (true, var why) ? why : "Nothing comes after this one.";
         }
         else await Do(c, async () =>
         {
@@ -227,6 +232,52 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         return (Out(c, who), error);
     }
 
+    /// <summary>CAST-15: puts a video after what plays, and what waits there already.</summary>
+    public (CastOut? Cast, string? Error) Add(CastViewer who, Guid id, CastLater later)
+    {
+        if (Find(who, id) is not { Video: not null } c) return default;
+        string? error;
+        lock (c.Gate)
+        {
+            error = c.Later.Exists(l => (l.InstanceId, l.ItemId) == (later.InstanceId, later.ItemId)) ? "It is waiting there already." : c.Later.Count >= MostLater ? $"At most {MostLater} can wait." : null;
+            if (error is null) (c.Alone, c.Later) = (0, [.. c.Later, later]);
+        }
+        return (Out(c, who), error);
+    }
+
+    /// <summary>CAST-15: up (below 0) or down past the next one they see, or with 0 off. One that isn't there any more is no error: it has its turn.</summary>
+    public CastOut? Rearrange(CastViewer who, Guid id, Guid key, int by)
+    {
+        if (Find(who, id) is not { } c) return null;
+        lock (c.Gate)
+        {
+            c.Alone = 0;
+            var (all, seen) = (c.Later.ToList(), c.Later.Where(l => Sees(who, l)).ToList());
+            var at = seen.FindIndex(l => l.Key == key);
+            if (at >= 0 && by == 0) all.Remove(seen[at]);
+            else if (at >= 0 && seen.ElementAtOrDefault(at + Math.Sign(by)) is { } other)
+                (all[all.IndexOf(seen[at])], all[all.IndexOf(other)]) = (other, seen[at]);
+            c.Later = all;
+        }
+        return Out(c, who);
+    }
+
+    /// <summary>What comes after a video: what was put there (CAST-15), else with auto what follows by itself. Any: something did, or, with what stood in the way, should have.</summary>
+    private async Task<(bool Any, string? Why)> GoOn(Cast c, CastVideo v, bool auto, bool ask)
+    {
+        string? why = null;
+        while (true)
+        {
+            CastLater? later;
+            lock (c.Gate) later = c.Later.FirstOrDefault();
+            if (later is null) break;
+            if ((why = await Move(c, v, new(later.ItemId, "", null, later.InstanceId), Asked(later.Wants), later.Wants, same: false, ask, later)) is null) return (true, null);
+            log.LogWarning("{Device} leaves out {What}: {Reason}", c.Device.Name, later.Title, why);
+            lock (c.Gate) c.Later = [.. c.Later.Where(l => l.Key != later.Key)];
+        }
+        return auto && (v.Next ?? await OnList(c, v)) is { } next ? (true, await Next(c, v, next, ask)) : (why is not null, why);
+    }
+
     private static WatchEndpoints.WatchBody Asked(CastWants w) => new(["h264"], ["aac"], Tv: true, Height: w.Height, AudioLanguage: w.Audio, BurnLanguage: w.Subtitles); // WATCH-58: what every TV plays
 
     /// <summary>CAST-10: what follows a video, on the same TV; ask: it waits there for someone to press play. What stood in the way; null: it plays.</summary>
@@ -239,14 +290,14 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     }
 
     /// <summary>Another video, or this one made anew, takes the place of `from`, unless something else did already.</summary>
-    private async Task<string?> Move(Cast c, CastVideo from, CastNext to, WatchEndpoints.WatchBody body, CastWants wants, bool same, bool ask)
+    private async Task<string?> Move(Cast c, CastVideo from, CastNext to, WatchEndpoints.WatchBody body, CastWants wants, bool same, bool ask, CastLater? later = null)
     {
         string? why = null;
         await Do(c, async () =>
         {
             if (c.Video!.Session != from.Session) return;
             CastVideo? made;
-            (made, why) = await Opened(c.User, to.InstanceId ?? from.InstanceId, to.ItemId, body, c.Gone.Token);
+            (made, why) = await Opened(later?.User ?? c.User, to.InstanceId ?? from.InstanceId, to.ItemId, body, c.Gone.Token);
             if (made is null) return;
             await Save(c); // of the one that was
             double position;
@@ -257,8 +308,9 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
                 {
                     if (same) made = made with { Next = c.Video.Next }; // a list's was looked up already
                     else c.Passed.Clear();
-                    (position, play) = same ? (PositionOf(c), c.State != "paused") : (made.Position, !ask);
+                    (position, play) = same ? (PositionOf(c), c.State != "paused") : (later?.Position ?? made.Position, !ask);
                     (c.Video, c.Wants, c.Saved, c.Asking, c.AskedAt) = (made, wants, -1, ask, clock.GetUtcNow());
+                    if (later is not null) (c.User, c.Name, c.Later) = (later.User, later.By!, [.. c.Later.Where(l => l.Key != later.Key)]);
                 }
                 else (position, play) = (0, false);
             }
@@ -470,18 +522,19 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     {
         if (c.Video is { } v)
         {
-            bool on, ask;
+            bool auto, over, ask;
             lock (c.Gate)
             {
-                on = c.Wants.AutoNext && !c.SleepEnd && !(c.SleepAt <= clock.GetUtcNow());
+                (auto, over) = (c.Wants.AutoNext, c.SleepEnd || c.SleepAt <= clock.GetUtcNow());
                 (c.State, c.Position, c.At) = ("opening", c.Duration, clock.GetUtcNow()); // WATCH-06: watched
                 ask = c.Alone >= Unattended;
                 c.Alone++;
             }
             try
             {
-                if (!on || (v.Next ?? await OnList(c, v)) is not { } next) await End(c, "finished", null);
-                else if (await Next(c, v, next, ask) is { } why) await End(c, "failed", $"The next one doesn't start: {why}");
+                var (any, why) = over ? default : await GoOn(c, v, auto, ask);
+                if (!any) await End(c, "finished", null);
+                else if (why is not null) await End(c, "failed", $"The next one doesn't start: {why}");
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -617,11 +670,13 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     /// <summary>WATCH-06: the place in the video, as the player in the browser saves it. What to say when the account's time is over (USERS-38).</summary>
     private async Task<string?> Save(Cast c)
     {
-        if (c.Video is not { } v) return null;
         double at, duration;
+        int user;
+        CastVideo v;
         lock (c.Gate)
         {
-            (at, duration) = (PositionOf(c), c.Duration);
+            if (c.Video is null) return null;
+            (v, user, at, duration) = (c.Video, c.User, PositionOf(c), c.Duration);
             if (duration <= 0 || Math.Abs(at - c.Saved) < 0.5 || at <= 0) return null;
             c.Saved = at;
         }
@@ -629,8 +684,8 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         {
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-            await WatchEndpoints.SavePlace(db, sessions, clock, c.User, v.InstanceId, v.ItemId, at, duration, null, default);
-            return (await ScreenTime.Now(await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == c.User), db, clock, default)).Why;
+            await WatchEndpoints.SavePlace(db, sessions, clock, user, v.InstanceId, v.ItemId, at, duration, null, default);
+            return (await ScreenTime.Now(await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == user), db, clock, default)).Why;
         }
         catch (Exception e) when (e is DbUpdateException or InvalidOperationException)
         {

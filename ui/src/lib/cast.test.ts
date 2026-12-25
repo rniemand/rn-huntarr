@@ -12,7 +12,7 @@ const { entry, next, player } = await import('./player.svelte');
 const { toasts } = await import('./toast.svelte');
 
 const song = (n: number) => entry({ instanceId: 'i', trackFileId: n, trackId: n, title: `Song ${n}`, artist: 'A', album: 'B', albumUrl: '/', cover: null });
-const there = (over: Partial<Cast> = {}): Cast => ({ id: 'c', device_id: 'd', device: 'Kitchen', state: 'playing', over: null, error: null, position: 10, duration: 200, volume: 0.5, muted: false, video: null, songs_left: 3, by: null, asking: false, sleep_at: null, sleep_end: false,
+const there = (over: Partial<Cast> = {}): Cast => ({ id: 'c', device_id: 'd', device: 'Kitchen', state: 'playing', over: null, error: null, position: 10, duration: 200, volume: 0.5, muted: false, video: null, songs_left: 3, later: [], by: null, asking: false, sleep_at: null, sleep_end: false,
   song: { key: player.queue[player.index]?.key ?? 'gone', instance_id: 'i', track_file_id: 1, track_id: 1, title: '', artist: '', album: '', cover: null }, ...over });
 let sent: [string, string, Record<string, unknown> | undefined][] = [];
 let answer: (method: string, path: string) => unknown;

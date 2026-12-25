@@ -57,6 +57,10 @@ Every failure is written there. The token is left out, but the text has your ser
 Titles are matched by their TMDB and TVDB numbers, so libraries on Plex's old agents don't match. What isn't in Sonarr or Radarr is skipped and
 named in the logs.
 
+## Coming back to a show
+
+When you go on with a show after two weeks or more, its page has **Where was I?**: the stories of the last episodes you watched, and nothing of what is ahead.
+
 ## Playing on a TV
 
 Press **On a TV** on a movie's or show's page, the TV button on a card in Continue watching, or **Play on a TV** in the player, and pick your Chromecast, or a TV with Google Cast.
@@ -67,6 +71,9 @@ A bar on every page is the remote: pause, seek, skip the intro, next episode, **
 
 The next episode, or the next title on the list you started, plays by itself, also with RnHuntarr closed. After three that nobody touched anything during, the TV asks
 **Still watching?** and waits. Press play, on the TV's remote or in RnHuntarr, to go on. Turn off the next episode by itself in the player before you start, or choose "At the end of this one" in the sleep timer, if you want only one.
+
+**The TV is playing something already?** The same menu also offers to play yours **after** it. The bar then says what comes next; press that to change the order or take something off. With a shared remote (below)
+everybody can add to the line, and each title plays for whoever added it, from where they were. Next goes to what waits first. Stopping the TV forgets the line.
 
 - **Your TV isn't in the list:** RnHuntarr in Docker usually can't see it by itself. An admin presses **Find devices** in the same menu, or under **Settings → General**, ticks
   the ones to use, and presses **Use these**. When none is found, enter the address of any device on your home network there. RnHuntarr follows a TV that gets another address later.

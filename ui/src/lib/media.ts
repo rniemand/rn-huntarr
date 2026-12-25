@@ -90,6 +90,13 @@ export function firstUp<T extends { season_number: number }>(episodes: T[], watc
   return list.find((e) => !watched(e)) ?? list[0];
 }
 
+/** MEDIA-79: the last watched episodes before the one to go on with, at most three, when the last time was at least 14 days ago; else none. The list is in order, specials first. */
+export function lastSeen<T extends { id: number; season_number: number; overview: string | null }>(episodes: T[], up: T | undefined, progress: Record<number, { watched: boolean; updated_at?: string } | undefined>, now: number): T[] {
+  const last = Math.max(0, ...Object.values(progress).map((p) => Date.parse(p?.updated_at ?? '') || 0));
+  if (!up || !last || now - last < 14 * 24 * 3600_000) return [];
+  return episodes.slice(0, episodes.findIndex((e) => e.id === up.id)).filter((e) => (e.season_number === 0) === (up.season_number === 0) && progress[e.id]?.watched && e.overview).slice(-3);
+}
+
 /** MEDIA-27: the episodes up to that one, as the server marks them: specials apart, and all in its file. */
 export const upTo = <T extends { season_number: number; episode_number: number; episode_file_id: number }>(episodes: T[], e: T) =>
   episodes.filter((x) => x.episode_file_id === e.episode_file_id || (x.season_number === 0) === (e.season_number === 0)

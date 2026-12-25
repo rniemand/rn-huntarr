@@ -10,9 +10,9 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr;
 
-/// <summary>Role: null when not signed in; OtherAccounts: besides the first (USERS-06), told to an admin and during setup only; ScreenTime: this account has one (USERS-38).</summary>
+/// <summary>Role: null when not signed in; OtherAccounts: besides the first (USERS-06), told to an admin and during setup only; ScreenTime: this account has one (USERS-38); CreatedAt: when it was made (UPD-03).</summary>
 public sealed record AuthModeInfo(string Mode, bool Authenticated, bool SetupRequired, string? Username, UserRole? Role = null,
-    bool MustChangePassword = false, bool OtherAccounts = false, bool ScreenTime = false);
+    bool MustChangePassword = false, bool OtherAccounts = false, bool ScreenTime = false, DateTime? CreatedAt = null);
 
 public sealed record Credentials(string? Username, string? Password, string? Code = null);
 
@@ -275,7 +275,7 @@ public static partial class Auth
             var admin = IsAdmin(ctx);
             return new AuthModeInfo(mode, ctx.User.Identity?.IsAuthenticated == true, setup, account?.Username,
                 account?.Role ?? (admin ? UserRole.Admin : null), account?.MustChangePassword == true,
-                (setup || admin) && await db.Users.AnyAsync(u => u.Id != User.FirstId), RnHuntarr.ScreenTime.Has(account));
+                (setup || admin) && await db.Users.AnyAsync(u => u.Id != User.FirstId), RnHuntarr.ScreenTime.Has(account), account?.CreatedAt);
         });
 
         // AUTH-02: only while there is no first account (USERS-05).

@@ -298,6 +298,80 @@ public sealed class CastVideoTests : IAsyncLifetime
         Assert.Equal("Up", (string)(await Until(_kid, n => (string)n["state"]! == "playing"))["video"]!["title"]!);
     }
 
+    private static Task<HttpResponseMessage> After(HttpClient who, JsonNode cast, Guid instance, int item, object? wants = null) =>
+        who.PostAsJsonAsync($"/api/cast/{cast["id"]}/later", new { instance_id = instance, item_id = item, wants });
+    private static string[] Waiting(JsonNode cast) => [.. cast["later"]!.AsArray().Select(l => $"{l!["title"]} {l["detail"]}".Split(" · ")[0])];
+    private static string KeyOf(JsonNode cast, int at) => (string)cast["later"]![at]!["key"]!;
+
+    [Fact] // CAST-15
+    public async Task What_waits_plays_first_and_for_whoever_added_it()
+    {
+        var cast = await Play(_anna, _sonarr, 71, new { auto_next = false });
+        await Plays(71);
+        Assert.Equal(HttpStatusCode.NotFound, (await After(_admin, cast, _radarr, 1)).StatusCode); // it isn't shared
+        (await _admin.PutAsJsonAsync("/api/cast/shared", new { id = "tv-1", shared = true })).EnsureSuccessStatusCode();
+        var now = await Read(await After(_admin, cast, _radarr, 1, new { subtitles = "de" }));
+        Assert.Equal((1, null), (now["later"]!.AsArray().Count, (string?)now["later"]![0]!["by"]));
+        Assert.False(now["later"]![0]!.AsObject().ContainsKey("user"));
+        Assert.Equal(HttpStatusCode.Conflict, (await After(_anna, cast, _radarr, 1)).StatusCode); // twice
+        Assert.Equal(HttpStatusCode.NotFound, (await After(_anna, cast, _radarr, 99)).StatusCode);
+        now = await Read(await After(_anna, cast, _sonarr, 74));
+        Assert.Equal(["Up 2009", "Bluey S01E04"], Waiting(now));
+        Assert.NotNull((string?)now["later"]![0]!["by"]);
+
+        await _tv.Ends("FINISHED"); // also without the next episode by itself
+        now = await Plays(1);
+        Assert.Equal(("s4", (string)cast["id"]!), ((string)now["video"]!["subtitle"]!, (string)now["id"]!));
+        Assert.NotNull((string?)now["by"]); // the admin's now
+        Assert.Null((string?)(await Now(_admin))!["by"]);
+        Assert.Equal(["Bluey S01E04"], Waiting(now));
+        await Do(_admin, cast, "seek", 500);
+        await Until(_admin, n => (double)n["position"]! >= 500);
+        Assert.Equal(HttpStatusCode.OK, (await Do(_admin, cast, "next")).StatusCode);
+        now = await Plays(74);
+        Assert.Null((string?)now["by"]);
+        Assert.Empty(Waiting(now));
+        var places = await With(db => db.WatchProgress.Join(db.Users, p => p.UserId, u => u.Id, (p, u) => new { u.Username, p.ItemId }).ToListAsync());
+        Assert.Equal("anna", places.Single(p => p.ItemId == 71).Username);
+        Assert.NotEqual("anna", places.Single(p => p.ItemId == 1).Username);
+
+        await _tv.Ends("FINISHED"); // Anna's own way for that one: the next by itself
+        await Plays(75);
+    }
+
+    [Fact] // CAST-15
+    public async Task What_waits_can_be_rearranged_and_is_left_out_when_it_cant_play()
+    {
+        (await _admin.PutAsJsonAsync("/api/cast/shared", new { id = "tv-1", shared = true })).EnsureSuccessStatusCode();
+        var cast = await Play(_anna, _radarr, 1);
+        await Plays(1);
+        foreach (var item in new[] { 71, 72, 73 }) (await After(_anna, cast, _sonarr, item)).EnsureSuccessStatusCode();
+        var now = await Read(await After(_kid, cast, _sonarr, 74));
+        Assert.Contains("isn't there", (string)now["error"]!); // TV-MA
+        now = (await Now(_kid))!;
+        Assert.Empty(Waiting(now)); // it isn't told what waits either
+
+        now = (await Now(_admin))!;
+        now = await Read(await _admin.PutAsJsonAsync($"/api/cast/{cast["id"]}/later/{KeyOf(now, 2)}", new { by = -1 }));
+        Assert.Equal(["Bluey S01E01", "Bluey S01E03", "Bluey S01E02"], Waiting(now));
+        now = await Read(await _admin.PutAsJsonAsync($"/api/cast/{cast["id"]}/later/{KeyOf(now, 2)}", new { by = 1 })); // the last one stays
+        Assert.Equal("Bluey S01E02", Waiting(now)[2]);
+        now = await Read(await _anna.DeleteAsync($"/api/cast/{cast["id"]}/later/{KeyOf(now, 0)}"));
+        Assert.Equal(["Bluey S01E03", "Bluey S01E02"], Waiting(now));
+
+        File.Delete(Path.Combine(_dir, "3.mp4"));
+        await _tv.Ends("FINISHED");
+        Assert.Empty(Waiting(await Plays(72)));
+
+        // the hours are for who has nothing there
+        (await _admin.PutAsJsonAsync("/api/cast/rule", new { id = "tv-1", ask = false, from = DateTime.Now.AddHours(-2).ToString("HH:mm"), until = DateTime.Now.AddHours(2).ToString("HH:mm") })).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.Conflict, (await After(_admin, cast, _radarr, 1)).StatusCode);
+        (await After(_anna, cast, _radarr, 1)).EnsureSuccessStatusCode();
+        await Do(_anna, cast, "sleep", -1);
+        await _tv.Ends("FINISHED"); // the timer goes first
+        Assert.Equal("finished", (string)(await Until(_anna, n => (string)n["state"]! == "ended"))["over"]!);
+    }
+
     [Fact] // USERS-38
     public async Task It_doesnt_go_on_past_the_accounts_screen_time()
     {

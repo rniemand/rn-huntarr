@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { castTitle } from '../lib/cast.svelte';
+  import { castAfter, castTitle } from '../lib/cast.svelte';
   import * as icons from '../lib/icons';
   import CastDevices from './CastDevices.svelte';
   import IconButton from './IconButton.svelte';
@@ -13,5 +13,6 @@
 <IconButton icon={icons.cast} {labelled} {plain} text={labelled ? 'On a TV' : ''} label={`Play ${title} on a TV`} onclick={() => (open = true)} />
 <Modal bind:open title="Play on a TV">
   <p>{title}</p>
-  <CastDevices what="TV" onpick={async (device, over) => { await castTitle(device, id, item, series, over, position); open = false; }} />
+  <CastDevices what="TV" onpick={async (device, over) => { await castTitle(device, id, item, series, over, position); open = false; }}
+    onafter={async (c) => { await castAfter(c, id, item, series, position); open = false; }} />
 </Modal>

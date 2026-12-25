@@ -711,6 +711,9 @@ Decisions and findings made during implementation (newest first). If one changes
 - **MariaDB:** the `general_settings` row is nearly at the 65,535 bytes a row may have (each `varchar(n)` counts 4n). A new text setting there gets no length, so it is a `longtext`; only the MariaDB tests show it.
 - **CAST-14:** a Chromecast says which app runs on it, not what the TV shows from another input, so a rule is the only sure way. It is checked where a request starts something, not in `Caster`: what goes on by itself
   must not stop when the hours begin. `busy` in a 409 means that it can be insisted on; without it, it can't.
+- **CAST-15:** a cast changes hands when another account’s title has its turn, so place, history and screen time need no second kind of owner. `Save` takes the video and whose it is in one go, so a place never lands with the next one's account.
+  A title leaves the line only once it plays or can't: two presses of Next at once would lose one otherwise. Order changes are steps, not a whole list, as someone may add meanwhile, or not see all of it.
+- **UPD-03:** the server doesn't know what an account was told; `rn-huntarr.news-seen` does (UI-24). Without that key the account's date (`created_at` in `GET /api/auth/mode`) against the release's tells what is new to it; saved choices can't, as every page load saves some.
 - **WATCH-61:** the timing's key is the file's size, date and stream, not the *arr's file id: that stays when RnHuntarr encodes the file, though the streams may change places.
 - **CAST-10..13:** opening a video (`WatchEndpoints.Open`) no longer needs a request: `Auth.For` stands for the account, so age limits, screen time and lists hold when nobody is there. A page only names the
   stream it opened; title, languages and next episode are the server's own. "Still watching?" loads the next one paused, so the TV's own remote can answer it. A new stream is loaded before the old one ends, as the TV

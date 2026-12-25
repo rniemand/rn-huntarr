@@ -8,7 +8,7 @@ using RnHuntarr.Watch;
 
 namespace RnHuntarr.Cast;
 
-/// <summary>CAST-01..14: Chromecasts. Everyone sees and controls what they started themselves, and what plays on a shared one.</summary>
+/// <summary>CAST-01..15: Chromecasts. Everyone sees and controls what they started themselves, and what plays on a shared one.</summary>
 public static class CastEndpoints
 {
     /// <param name="Shared">CAST-13: everyone has its remote.</param>
@@ -31,6 +31,10 @@ public static class CastEndpoints
     public sealed record TracksBody(string? Subtitle, int? AudioTrack);
     public sealed record SharedBody(string Id, bool Shared);
     public sealed record QueueBody(List<CastSong> Songs, string Repeat = "off");
+    /// <param name="Position">Null: where the account was in it, by then.</param>
+    public sealed record LaterBody(Guid InstanceId, int ItemId, double? Position = null, CastWants? Wants = null);
+    /// <param name="By">Below 0: up, above: down.</param>
+    public sealed record MoveBody(int By);
     public sealed record ControlBody(double Value = 0);
 
     public static void MapCastEndpoints(this IEndpointRouteBuilder app)
@@ -125,6 +129,36 @@ public static class CastEndpoints
 
         // CAST-11
         cast.MapPut("/{id:guid}/tracks", async (Guid id, TracksBody body, HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) => Said(await caster.Tracks(await Who(ctx, db, ct), id, body.Subtitle, body.AudioTrack)));
+
+        // CAST-15
+        cast.MapPost("/{id:guid}/later", async (Guid id, LaterBody body, HttpContext ctx, HuntarrDb db, Caster caster, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (body.Position is { } at && !double.IsFinite(at)) return Error(400, "That isn't a place in a video.");
+            var who = await Who(ctx, db, ct);
+            if (caster.Of(who).Find(c => c.Id == id && c.Over is null) is not { } now) return Gone();
+            if (!caster.Has(who.Id, now.DeviceId) && (await Rules(db, ct)).GetValueOrDefault(now.DeviceId)?.Closed(clock.GetLocalNow().DateTime) is { } until)
+                return Error(409, $"Nothing can be started on {now.Device} before {until}.");
+            var user = Auth.Account(ctx) ?? await db.Users.AsNoTracking().SingleAsync(u => u.Id == who.Id, ct);
+            var (services, cache) = (ctx.RequestServices, ctx.RequestServices.GetRequiredService<ArrCache>());
+            return await LibraryEndpoints.With(null, body.InstanceId, db, services.GetRequiredService<ArrClientFactory>(), ct, async (client, i) =>
+            {
+                CastLater? later = null;
+                CastLater Made(string title, string? detail, int media, string? rating) => new(Guid.NewGuid(), i.Id, body.ItemId, i.App.ToString().ToLowerInvariant(), title, detail, user.Username, who.Id, media, rating,
+                    (body.Wants ?? new()) with { Late = null }, body.Position is { } from ? Math.Max(0, from) : null);
+                // both lists are those this account may see (USERS-36)
+                if (i.App == ArrApp.Radarr)
+                {
+                    if ((await Media.MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == body.ItemId) is { HasFile: true } m) later = Made(m.Title, m.Year > 0 ? $"{m.Year}" : null, m.Id, m.Certification);
+                }
+                else if (i.App == ArrApp.Sonarr && await client.Get<SonarrEpisode>($"episode/{body.ItemId}", ct) is { HasFile: true } e
+                    && (await Media.MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == e.SeriesId) is { } s)
+                    later = Made(s.Title, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber) + (string.IsNullOrEmpty(e.Title) ? "" : $" · {e.Title}"), s.Id, s.Certification);
+                return later is null ? Error(404, "That can't be played: it isn't downloaded, or isn't there any more.") : Said(caster.Add(who, id, later));
+            });
+        });
+        cast.MapPut("/{id:guid}/later/{key:guid}", async (Guid id, Guid key, MoveBody body, HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) =>
+            body.By == 0 ? Error(400, "Up or down.") : Said((caster.Rearrange(await Who(ctx, db, ct), id, key, body.By), null)));
+        cast.MapDelete("/{id:guid}/later/{key:guid}", async (Guid id, Guid key, HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) => Said((caster.Rearrange(await Who(ctx, db, ct), id, key, 0), null)));
 
         cast.MapPost("/{id:guid}/{what}", async (Guid id, string what, ControlBody body, HttpContext ctx, HuntarrDb db, Caster caster, CancellationToken ct) =>
             what is not ("play" or "pause" or "stop" or "seek" or "volume" or "mute" or "next" or "sleep") || !double.IsFinite(body.Value) ? Results.NotFound()

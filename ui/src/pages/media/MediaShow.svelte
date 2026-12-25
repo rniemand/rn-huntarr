@@ -3,7 +3,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { type MediaMore, firstUp, genreLinks, isFact, lasts, near, nearDay, notHere, onDay, small, upTo } from '../../lib/media';
+  import { type MediaMore, firstUp, genreLinks, isFact, lastSeen, lasts, near, nearDay, notHere, onDay, small, upTo } from '../../lib/media';
   import { navigate, route } from '../../lib/router.svelte';
   import { askFor, loadRequests, requests } from '../../lib/requests.svelte';
   import { spokenText } from '../../lib/spoken';
@@ -82,6 +82,7 @@
   const listed = $derived(here.filter((e) => e.season_number === open));
   // MEDIA-54: the one to go on with, once something of the show was watched or begun
   const marked = $derived(up && !isWatched(up) && here.some((e) => isWatched(e) || resumeAt(progress[e.id])) ? up : undefined);
+  const recap = $derived(lastSeen(episodes, marked, progress, Date.now())); // MEDIA-79
   function toNext() {
     const link = document.querySelector<HTMLElement>('[data-next] .still');
     link?.closest('li')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
@@ -249,6 +250,17 @@
       </div>
     </MediaHero>
 
+    {#if recap.length}
+      <details class="card recap" open>
+        <summary>Where was I?</summary>
+        <p class="muted small">{recap.length === 1 ? 'The last episode' : `The last ${recap.length} episodes`} you watched, before {code(marked!)}.</p>
+        {#each recap as e (e.id)}
+          <h3>{code(e)}{e.title ? ` · ${e.title}` : ''}</h3>
+          <p>{e.overview}</p>
+        {/each}
+      </details>
+    {/if}
+
     {#if open !== undefined}
       <div class="season">
         {#if seasons.length > 1}
@@ -335,6 +347,10 @@
 
 <style>
   .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1.25rem; }
+  .recap { margin-bottom: 1.25rem; }
+  .recap summary { cursor: pointer; font-weight: 600; }
+  .recap p { margin: 0.25rem 0 0.9rem; max-width: 75ch; overflow-wrap: anywhere; }
+  .recap p:last-child { margin-bottom: 0; }
   .season { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.5rem; }
   .season h2 { margin: 0; }
   .whole { display: flex; flex-wrap: wrap; gap: 0.6rem; }

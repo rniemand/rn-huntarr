@@ -1,0 +1,31 @@
+// UPD-03: what people can do since a release, in their words, the newest first. Add a line for what someone would notice, not for fixes.
+export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
+
+export const all: News[] = [
+  { version: '0.2.317', date: '2026-12-25', title: 'Play after this', text: 'Is the TV busy? Play on a TV now also offers to put your movie or episode after what plays there. Everyone with that TV’s remote can add to the line and change it.' },
+  { version: '0.2.317', date: '2026-12-25', title: 'Where was I?', text: 'Come back to a show after two weeks or more, and its page tells what happened in the last episodes you watched.' },
+  { version: '0.2.316', date: '2026-12-24', title: 'Subtitle timing stays', text: 'Move subtitles that are early or late once, and they are right from then on, for everyone and on the TV.' },
+  { version: '0.2.316', date: '2026-12-24', title: 'Share a moment', text: 'Press L in the player, or More on a phone, for a link that opens the video at that very place.' },
+  { version: '0.2.316', date: '2026-12-24', title: 'Leave a TV alone', text: 'Have RnHuntarr always ask before it starts something on a TV, or set hours in which nothing can start there.', link: ['/settings#cast_devices', 'Settings → Video player'], admin: true },
+  { version: '0.2.315', date: '2026-12-24', title: 'Find a scene by what was said', text: 'Type a line you remember in My Media’s search, two words or more, and play from right there.', link: ['/media', 'Try it'] },
+  { version: '0.2.315', date: '2026-12-24', title: 'A full remote for the TV', text: 'The bar for what plays on a TV has subtitles, sound, Skip intro and a sleep timer, and the next episode starts by itself.' },
+  { version: '0.2.315', date: '2026-12-24', title: 'One remote for everyone', text: 'Share a TV’s remote, so everybody at home can pause it.', link: ['/settings#cast_devices', 'Settings → Video player'], admin: true },
+];
+
+const parts = (v: string) => v.split('.').map(Number);
+export function newer(a: string, b: string) {
+  const [x, y] = [parts(a), parts(b)];
+  const i = x.findIndex((n, k) => n !== (y[k] ?? 0));
+  return i >= 0 && x[i] > (y[i] ?? 0);
+}
+
+export const newsFor = (admin: boolean, since = '0') => all.filter((n) => (admin || !n.admin) && newer(n.version, since));
+
+const key = 'rn-huntarr.news-seen'; // the release told last; follows the account (UI-24)
+
+export const toldAll = () => localStorage.setItem(key, all[0].version);
+/** What this account hasn't been told; one that never was: nothing from before it was made (created; null: nobody signs in). */
+export function untold(admin: boolean, created: string | null): News[] {
+  const seen = localStorage.getItem(key);
+  return newsFor(admin, seen ?? undefined).filter((n) => seen !== null || !created || n.date >= created.slice(0, 10));
+}

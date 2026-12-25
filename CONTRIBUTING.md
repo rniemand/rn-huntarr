@@ -65,7 +65,8 @@ For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` 
 7. **Check UI changes in a browser**, on a desktop width and a phone width. UI styles live in `ui/src/app.css`;
    reuse the shared controls and components (`Tabs`, `Modal`, `IconButton`, …) rather than styling a page on
    its own.
-8. **Update `docs/PLAN.md`** with a short note on what you did and anything non-obvious.
+8. **Update `docs/PLAN.md`** with a short note on what you did and anything non-obvious. Can people do something new? Add a line in
+   plain words to `ui/src/lib/whatsNew.ts`, with the version it will be in; they are told once (UPD-03).
 9. **Write a clear commit message** that cites the requirement IDs it touches, e.g.
    `Add library counts to Home (STAT-05)`.
 

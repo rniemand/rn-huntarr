@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { afterFilm, near, notHere, about, first, firstUp, genreLinks, isFact, keep, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { afterFilm, near, notHere, about, first, firstUp, genreLinks, isFact, keep, lastSeen, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
   added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, place: 0, here: true, ...more });
@@ -123,4 +123,17 @@ test('episodes that are not here are still to come, without a date, or missing',
 test('after a film: at most four like it, none watched or begun (WATCH-57)', () => {
   const similar = [title('Seen', { watched: true }), title('Begun', { started: true }), ...['A', 'B', 'C', 'D', 'E'].map((n) => title(n))];
   expect(names(afterFilm({ similar }))).toEqual(['A', 'B', 'C', 'D']);
+});
+
+test('tells the last watched episodes before the one to go on with, after two weeks away (MEDIA-79)', () => {
+  const now = Date.parse('2026-06-30T00:00:00Z');
+  const episodes = [0, 1, 1, 1, 1, 1, 2].map((season_number, id) => ({ id, season_number, overview: id === 2 ? null : `story ${id}` }));
+  const seen = (ids: number[], day: string) => Object.fromEntries(ids.map((id) => [id, { watched: true, updated_at: `${day}T00:00:00Z` }]));
+  const ids = (progress: Parameters<typeof lastSeen>[2], up = 6) => lastSeen(episodes, episodes[up], progress, now).map((e) => e.id);
+  expect(ids(seen([0, 1, 2, 3, 4, 5], '2026-06-01'))).toEqual([3, 4, 5]);
+  expect(ids(seen([0, 1, 2, 3], '2026-06-01'), 4)).toEqual([1, 3]); // no story, and a special
+  expect(ids(seen([1, 3, 5], '2026-06-01'), 4)).toEqual([1, 3]); // nothing after it
+  expect(ids({ ...seen([1, 3], '2026-06-01'), ...seen([4], '2026-06-20') })).toEqual([]); // not long ago
+  expect(ids({ 5: { watched: false, updated_at: '2026-06-01T00:00:00Z' } })).toEqual([]);
+  expect(lastSeen(episodes, undefined, seen([1], '2026-06-01'), now)).toEqual([]);
 });
