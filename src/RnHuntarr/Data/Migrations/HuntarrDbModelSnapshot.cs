@@ -445,6 +445,18 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("calendar_key");
 
+                    b.Property<string>("CastDevices")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cast_devices");
+
+                    b.Property<string>("CastUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("cast_url");
+
                     b.Property<bool>("CheckForUpdates")
                         .HasColumnType("INTEGER")
                         .HasColumnName("check_for_updates");

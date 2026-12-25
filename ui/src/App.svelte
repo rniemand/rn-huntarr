@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Component } from 'svelte';
+  import { untrack, type Component } from 'svelte';
   import { setUnauthorizedHandler, message } from './lib/api';
   import { route, navigate, openView, interceptLinks, leaving, pageKey } from './lib/router.svelte';
   import Modal from './components/Modal.svelte';
@@ -10,6 +10,7 @@
   import { savedVideos, tellPlaces } from './lib/savedVideos.svelte';
   import { catchUpShows } from './lib/keepAhead.svelte'; // MEDIA-76
   import { catchUpPlays } from './lib/plays.svelte';
+  import { watchCasts } from './lib/cast.svelte';
   import { connection } from './lib/connection.svelte';
   import Remote from './components/Remote.svelte';
   import Login from './pages/Login.svelte';
@@ -92,6 +93,10 @@
     const t = setTimeout(run, 5000); // the page first
     document.addEventListener('visibilitychange', run);
     return () => { clearTimeout(t); document.removeEventListener('visibilitychange', run); };
+  });
+  // CAST-06
+  $effect(() => {
+    if (session.ready && session.authenticated && !session.mustChangePassword) return untrack(watchCasts);
   });
   // UI-24: signed in on this page (not when it loaded): bring in the user's prefs, reloading if they differ from this browser's.
   $effect(() => {

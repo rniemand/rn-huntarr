@@ -8,7 +8,8 @@
   import { clock } from '../lib/scrub.svelte';
   import { Party } from '../lib/party.svelte';
   import { linkTo, names, type RoomState } from '../lib/together';
-  import { HLS, isOnTv, watchTv } from '../lib/tv';
+  import { isOnTv, watchTv } from '../lib/tv';
+  import { castVideo } from '../lib/cast.svelte';
   import { nextOnList, type NextOnList } from '../lib/lists.svelte';
   import { toast } from '../lib/toast.svelte';
   import AfterFilm from '../components/media/AfterFilm.svelte';
@@ -64,7 +65,15 @@
   let late = $state(0); // WATCH-20: the subtitle shows this many seconds later than its file says, or earlier below 0
   let moved = 0; // how far the lines of the one that's loaded are moved already
   let subtitleState = $state(''); // WATCH-18: loading, or why it isn't there
-  // WATCH-58: tv: the stream is one a TV can fetch; onTv: it plays there
+  // WATCH-58: a Chromecast gets a stream of its own, and this page is done: every page has the remote for it
+  async function toTv(device: string, over: boolean) {
+    save();
+    await castVideo(device, { instance: id, item, app, burn: subtitle ?? null, audio, height, late, position: place }, over);
+    if (closed) return;
+    video?.pause();
+    close();
+  }
+  // AirPlay: tv: the stream is one a TV can fetch; onTv: it plays there
   let tv = $state(false);
   let onTv = $state(false);
   const burned = $derived.by(() => { const t = shown.subtitles.find((t) => t.key === subtitle); return t && (t.picture || tv) ? t.key : null; }); // WATCH-16
@@ -373,12 +382,6 @@
     try {
       const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio, height, tv ? { late } : null), import('hls.js')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
-      if (tv && started.mode !== 'direct' && !video.canPlayType(HLS)) {
-        endStream(started.session);
-        tv = false;
-        toast("This browser can't send this video to a TV, as it has to be converted. Update the browser, or use Safari or Chrome.", false);
-        return void open();
-      }
       stream = started;
       shown = started;
       screen = started.seconds_left;
@@ -578,7 +581,7 @@
       {party} onstart={together} onleave={apart}
       {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
-      onsaid={reads || moment ? whatSaid : null} {late} onlate={shift} {tv} {onTv} ontv={setTv} />
+      onsaid={reads || moment ? whatSaid : null} {late} onlate={shift} {tv} {onTv} ontv={setTv} oncast={toTv} />
   {/if}
   <ReportProblem bare bind:open={reporting} {id} itemId={report.item} title={report.title} about={report.about} first={report.first} />
   {#if left !== null && !error}

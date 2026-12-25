@@ -28,6 +28,7 @@
   import ConnectionBanner from './components/ConnectionBanner.svelte';
   import { downloadAlerts, watchDownloads } from './lib/downloadAlerts.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
+  import CastBar from './components/CastBar.svelte';
   import Toasts from './components/Toasts.svelte';
   import Modal from './components/Modal.svelte';
   import LoadWidget from './components/LoadWidget.svelte';
@@ -350,6 +351,7 @@
   <main class="content" tabindex="-1" bind:this={content} inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
     <ConnectionBanner />
     <PlayerBar />
+    <CastBar />
     {@render children()}
   </main>
 </div>

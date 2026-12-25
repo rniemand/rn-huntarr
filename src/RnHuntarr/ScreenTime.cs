@@ -31,9 +31,10 @@ public static class ScreenTime
 
     private static string Length(int minutes) => string.Join(" ", new[] { minutes >= 60 ? $"{minutes / 60} {(minutes / 60 == 1 ? "hour" : "hours")}" : "", minutes % 60 > 0 ? $"{minutes % 60} {(minutes % 60 == 1 ? "minute" : "minutes")}" : "" }.Where(t => t.Length > 0));
 
-    public static async Task<ScreenTimeOut> Now(HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct)
+    public static Task<ScreenTimeOut> Now(HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) => Now(Auth.Account(ctx), db, clock, ct);
+
+    public static async Task<ScreenTimeOut> Now(User? user, HuntarrDb db, TimeProvider clock, CancellationToken ct)
     {
-        var user = Auth.Account(ctx);
         if (!Has(user)) return new(null, null);
         return Of(user, await Today(db, user!.Id, clock, ct), clock.GetLocalNow().DateTime);
     }

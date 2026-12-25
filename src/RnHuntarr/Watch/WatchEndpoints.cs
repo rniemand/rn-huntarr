@@ -36,6 +36,41 @@ public static class WatchEndpoints
     public sealed record ProgressBody(double Position, double Duration, DateTimeOffset? At = null);
     public sealed record ProgressOut(int ItemId, int SeriesId, double Position, double Duration, bool Watched, DateTime UpdatedAt, List<DateTime> Before); // Before: WATCH-56, the last first
 
+    /// <summary>WATCH-06: how far a user is, in every episode of the file; <see cref="WatchSessions.Items"/> knows them. Late: when it was, told afterwards.</summary>
+    internal static async Task SavePlace(HuntarrDb db, WatchSessions sessions, TimeProvider clock, int user, Guid id, int itemId, double position, double duration, DateTime? late, CancellationToken ct)
+    {
+        var items = sessions.Items.TryGetValue((id, itemId), out var known) ? known : (Series: 0, Ids: [itemId]);
+        var now = late ?? clock.GetUtcNow().UtcDateTime;
+        if (late is null) sessions.Reached(user, id, itemId, position, duration);
+        try { await Save(); }
+        catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the first save from another browser got in between
+
+        async Task Save()
+        {
+            var rows = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && items.Ids.Contains(p.ItemId)).ToListAsync(ct);
+            if (late is not null && rows.Exists(p => p.UpdatedAt > now)) return; // watched elsewhere since
+            if (rows.Find(p => p.ItemId == itemId) is { } last && Media.Viewing.Between(last.Position, last.UpdatedAt, position, now) is > 0 and var seconds) // MEDIA-41
+            {
+                var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, clock.LocalTimeZone));
+                if (await db.WatchedTimes.SingleOrDefaultAsync(t => t.UserId == user && t.InstanceId == id && t.ItemId == itemId && t.Day == day, ct) is not { } spent)
+                    db.WatchedTimes.Add(spent = new() { UserId = user, InstanceId = id, ItemId = itemId, SeriesId = items.Series, Day = day });
+                spent.Seconds += seconds;
+                await ScreenTime.Add(db, user, seconds, clock, ct); // USERS-38
+            }
+            foreach (var item in items.Ids)
+            {
+                var row = rows.Find(p => p.ItemId == item);
+                if (row is null) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item });
+                var watched = position >= WatchPlan.WatchedAt * duration;
+                if (watched && Media.Rewatch.Over(row) && now - row.UpdatedAt > Media.Rewatch.Gap) continue; // only its end was looked at again
+                Media.Rewatch.Keep(db, row, now); // WATCH-56
+                (row.SeriesId, row.Position, row.Duration, row.Watched, row.UpdatedAt, row.Hidden) =
+                    (items.Series, watched ? 0 : row.Watched ? Math.Max(position, Media.Rewatch.Begun) : position, duration, row.Watched || watched, now, false);
+            }
+            await db.SaveChangesAsync(ct);
+        }
+    }
+
     public static void MapWatchEndpoints(this IEndpointRouteBuilder app)
     {
         // The item is Sonarr's episode or Radarr's movie; the paths come from the *arr, never the request (WATCH-19).
@@ -167,34 +202,7 @@ public static class WatchEndpoints
                     var e = await client.Get<SonarrEpisode>($"episode/{itemId}", ct);
                     sessions.Items[(id, itemId)] = items = Items(await Show(cache, instance, client, e.SeriesId, e, ct), e);
                 }
-                var user = LikeEndpoints.UserId(ctx);
-                if (!late) sessions.Reached(user, id, itemId, body.Position, body.Duration);
-                async Task Save()
-                {
-                    var rows = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && items.Ids.Contains(p.ItemId)).ToListAsync(ct);
-                    if (late && rows.Exists(p => p.UpdatedAt > now)) return; // watched elsewhere since
-                    if (rows.Find(p => p.ItemId == itemId) is { } last && Media.Viewing.Between(last.Position, last.UpdatedAt, body.Position, now) is > 0 and var seconds) // MEDIA-41
-                    {
-                        var day = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(now, clock.LocalTimeZone));
-                        if (await db.WatchedTimes.SingleOrDefaultAsync(t => t.UserId == user && t.InstanceId == id && t.ItemId == itemId && t.Day == day, ct) is not { } spent)
-                            db.WatchedTimes.Add(spent = new() { UserId = user, InstanceId = id, ItemId = itemId, SeriesId = items.Series, Day = day });
-                        spent.Seconds += seconds;
-                        await ScreenTime.Add(db, user, seconds, clock, ct); // USERS-38
-                    }
-                    foreach (var item in items.Ids)
-                    {
-                        var row = rows.Find(p => p.ItemId == item);
-                        if (row is null) db.WatchProgress.Add(row = new() { UserId = user, InstanceId = id, ItemId = item });
-                        var watched = body.Position >= WatchPlan.WatchedAt * body.Duration;
-                        if (watched && Media.Rewatch.Over(row) && now - row.UpdatedAt > Media.Rewatch.Gap) continue; // only its end was looked at again
-                        Media.Rewatch.Keep(db, row, now); // WATCH-56
-                        (row.SeriesId, row.Position, row.Duration, row.Watched, row.UpdatedAt, row.Hidden) =
-                            (items.Series, watched ? 0 : row.Watched ? Math.Max(body.Position, Media.Rewatch.Begun) : body.Position, body.Duration, row.Watched || watched, now, false);
-                    }
-                    await db.SaveChangesAsync(ct);
-                }
-                try { await Save(); }
-                catch (DbUpdateException) { db.ChangeTracker.Clear(); await Save(); } // the first save from another browser got in between
+                await SavePlace(db, sessions, clock, LikeEndpoints.UserId(ctx), id, itemId, body.Position, body.Duration, late ? now : null, ct);
                 return await ScreenTime.Now(ctx, db, clock, ct) is { SecondsLeft: not null } screen ? Results.Ok(screen) : Results.NoContent();
             }));
 
@@ -228,6 +236,7 @@ public static class WatchEndpoints
         // stream while it lasts. A Chromecast's player is a web page elsewhere, so it needs CORS; nothing here depends on cookies.
         var tvs = app.MapGroup("/api/tv/{key}").AllowAnonymous().AddEndpointFilter(async (c, next) =>
         {
+            if (c.HttpContext.Request.RouteValues["key"] is string asked) c.HttpContext.RequestServices.GetRequiredService<Cast.Caster>().Fetched(asked); // CAST-05
             var h = c.HttpContext.Response.Headers;
             (h.AccessControlAllowOrigin, h.AccessControlExposeHeaders, h.CacheControl) = ("*", "Content-Length, Content-Range, Accept-Ranges", "no-store");
             return await next(c);

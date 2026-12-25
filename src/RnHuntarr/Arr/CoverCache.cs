@@ -33,6 +33,9 @@ public sealed class CoverCache(AppPaths paths, TimeProvider clock)
         return (fetched.Bytes, fetched.ContentType);
     }
 
+    /// <summary>CAST-03: the file of a cover that was shown before; null: it isn't here.</summary>
+    public string? Kept(Guid instanceId, string path) => Path.Combine(Folder(instanceId), path.Replace('/', '_')) is var file && File.Exists(file) ? file : null;
+
     /// <summary>MEDIA-15: where the picture of an episode's file is kept; the id makes a replaced file get a new one.</summary>
     public string Episode(Guid instanceId, int fileId) => Path.Combine(Folder(instanceId), $"episode_{fileId}.jpg");
 

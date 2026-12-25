@@ -79,6 +79,9 @@ builder.Services.AddSingleton<RnHuntarr.Watch.PhoneVideos>(); // MEDIA-74
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.PhoneVideos>());
 builder.Services.AddSingleton<RnHuntarr.Watch.Together>(); // WATCH-45
 builder.Services.AddSingleton<RnHuntarr.Arr.SpeakerSongs>(); // PLAY-45
+builder.Services.AddSingleton<RnHuntarr.Cast.ICastFinder, RnHuntarr.Cast.MdnsFinder>(); // CAST-02
+builder.Services.AddSingleton<RnHuntarr.Cast.CastDevices>();
+builder.Services.AddSingleton<RnHuntarr.Cast.Caster>(); // CAST-03
 builder.Services.AddSingleton<RnHuntarr.Media.Picks>(); // MEDIA-77
 builder.Services.AddSingleton<RnHuntarr.Media.EpisodePictures>(); // MEDIA-15
 builder.Services.AddSingleton<RnHuntarr.Media.RemovedRows>(); // REQ-16, PROB-06
@@ -187,6 +190,7 @@ app.MapVideoEndpoints();
 RnHuntarr.Watch.PhoneVideoEndpoints.MapPhoneVideoEndpoints(app);
 RnHuntarr.Subtitles.SubtitleEndpoints.MapSubtitleEndpoints(app);
 RnHuntarr.Watch.WatchEndpoints.MapWatchEndpoints(app);
+RnHuntarr.Cast.CastEndpoints.MapCastEndpoints(app);
 RnHuntarr.Watch.TogetherEndpoints.MapTogetherEndpoints(app);
 RnHuntarr.Media.PickEndpoints.MapPickEndpoints(app);
 RnHuntarr.Media.MediaEndpoints.MapMediaEndpoints(app);

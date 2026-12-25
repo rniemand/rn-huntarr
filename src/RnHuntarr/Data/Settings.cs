@@ -122,6 +122,10 @@ public sealed class GeneralSettings : IValidatableObject
     public bool RemovalAutoDub { get; set; }
     /// <summary>WATCH-43, 60: intros and credits are found by comparing the sound of a season's episodes, for files that don't name theirs.</summary>
     public bool FindIntros { get; set; }
+    /// <summary>CAST-02: addresses of Chromecasts that aren't found by themselves: "192.168.1.20, 192.168.1.21".</summary>
+    [StringLength(1000)] public string CastDevices { get; set; } = "";
+    /// <summary>CAST-05: where a TV reaches RnHuntarr; empty: at the address the browser has it open at.</summary>
+    [StringLength(500)] public string CastUrl { get; set; } = "";
     /// <summary>REQ-11: the key RnHuntarr signs its messages to browsers with, made when it is first needed.</summary>
     [JsonIgnore] public string PushKey { get; set; } = "";
     /// <summary>WATCH-38: the player's seek bar shows a picture of the place under the pointer; ffmpeg makes each when it's asked for.</summary>
@@ -154,6 +158,8 @@ public sealed class GeneralSettings : IValidatableObject
     public IEnumerable<ValidationResult> Validate(ValidationContext context)
     {
         if (PublicUrl.Length > 0 && !Instance.IsHttpUrl(PublicUrl)) yield return new("Must be an http:// or https:// URL.", [nameof(PublicUrl)]);
+        if (CastUrl.Length > 0 && !Instance.IsHttpUrl(CastUrl)) yield return new("Must be an http:// or https:// URL.", [nameof(CastUrl)]);
+        if (Cast.CastDevices.Parse(CastDevices).Contains(null)) yield return new("Must be IP addresses, with commas between them: 192.168.1.20, 192.168.1.21.", [nameof(CastDevices)]);
         foreach (var p in TrustedProxies.Where(p => !IPAddress.TryParse(p, out _) && !IPNetwork.TryParse(p, out _)))
             yield return new($"'{p}' is not an IP address or CIDR.", [nameof(TrustedProxies)]);
         if (!Transcode.EncodeFormats.All.TryGetValue(EncodingFormat, out var format))

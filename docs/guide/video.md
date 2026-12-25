@@ -57,6 +57,19 @@ Every failure is written there. The token is left out, but the text has your ser
 Titles are matched by their TMDB and TVDB numbers, so libraries on Plex's old agents don't match. What isn't in Sonarr or Radarr is skipped and
 named in the logs.
 
+## Playing on a TV
+
+Choose the subtitles first, then **Play on a TV** in the player and pick your Chromecast, or a TV with Google Cast. RnHuntarr tells the TV what to play, so it works from
+every browser and goes on when you close it. A bar on every page is the remote: pause, seek, next episode, **Play here** to go on on your own screen, and Stop.
+The next episode starts by itself only while RnHuntarr is open somewhere.
+
+- **Your TV isn't in the list:** RnHuntarr in Docker usually can't look for one. Find the TV's IP address in its own network settings and enter it under
+  **Settings → General → Chromecast addresses**. Give the TV a fixed address in your router, so it stays right.
+- **"Can't reach RnHuntarr":** the TV gets the address you have RnHuntarr open at. If that only works on your computer, enter one your TV can use, such as
+  `http://192.168.1.10:9705`, under **Address for TVs**. A Chromecast also refuses `https` with a certificate it doesn't know.
+- **To change subtitles or sound:** Play here, choose, and send it to the TV again. Subtitles are drawn into the picture.
+- **AirPlay** is in the same menu in Safari. Get the video ready, then choose the TV, and keep the page open.
+
 ## With a TV remote
 
 Open RnHuntarr in the TV's browser. The arrows move between posters and buttons, OK picks, Back goes back. In the player, left and right seek, and up or down goes to
@@ -90,8 +103,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
   **Make them for every video beforehand** has them ready at once. It reads each file whole, once, in the background: a big library takes days, and about 3 MB a film.
 - **Watch together:** press the button at the top and send the link, or let the others press **Watch along** on My Media's Home. Everyone needs an account here.
   Pausing, seeking and the next episode then go for everyone, and players wait for one that has to load. Subtitles, sound and quality stay your own.
-- **Play on a TV** with AirPlay (Safari) or a Chromecast (Chrome or Edge), from the buttons at the top, or **More** on a phone. Get the video ready, then choose the TV. Your device becomes the remote; keep the page open.
-  Open RnHuntarr by an address the TV can reach too, not `localhost`. A Chromecast may not know names that exist only in your home, and refuses a certificate it doesn't trust.
+- **Play on a TV**, from the buttons at the top, or **More** on a phone: see [below](#playing-on-a-tv).
   If a video can't be sent, Chrome's own menu (**Cast**) can send the whole tab. Subtitles are drawn into the picture, which means converting; Chinese, Japanese, Korean and Thai ones don't show there.
 - **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection. Kept on this device.
   When the server can't keep up, **Play in lower quality** goes a size down for now.

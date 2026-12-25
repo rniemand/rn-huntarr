@@ -124,6 +124,12 @@ public sealed class WatchSessions : IDisposable
     /// <summary>WATCH-58: the stream a TV may fetch with this key: it can't sign in. As long as the stream lasts.</summary>
     public Guid? OfTv(string key) => _tvs.TryGetValue(key, out var id) ? id : null;
 
+    /// <summary>CAST-03: where a TV fetches this stream; null when it isn't one for a TV, or is over.</summary>
+    public (string Path, bool Direct, double Duration)? ForTv(Guid id) => Use(id) is { Tv: { } key } s ? ($"/api/tv/{key}/{(s.Folder is null ? "video.mp4" : "index.m3u8")}", s.Folder is null, s.Probe.Duration) : null;
+
+    /// <summary>CAST-03: it plays, or is paused, on a TV.</summary>
+    public void StillThere(Guid id) => Use(id);
+
     /// <summary>WATCH-58: a text subtitle as WebVTT, for a stream that isn't there yet.</summary>
     public Task<string> Words(WatchSubtitle track, CancellationToken ct) => Read(track, ct);
 

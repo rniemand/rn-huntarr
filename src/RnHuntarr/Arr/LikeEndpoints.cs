@@ -27,6 +27,34 @@ public static class LikeEndpoints
     /// <summary>PLAY-44: how long a device can have been away.</summary>
     public static readonly TimeSpan LatePlay = TimeSpan.FromDays(365);
 
+    /// <summary>PLAY-29: one more play of a song, at <paramref name="now"/>.</summary>
+    internal static void CountPlay(HuntarrDb db, TimeProvider clock, int user, Guid id, int trackId, DateTime now)
+    {
+        var mine = db.TrackPlays.Where(p => p.UserId == user && p.InstanceId == id && p.TrackId == trackId);
+        // Added to in the database, so plays from two browsers at once both count.
+        bool Bump() => mine.ExecuteUpdate(s => s.SetProperty(p => p.Count, p => p.Count + 1).SetProperty(p => p.LastPlayedAt, p => p.LastPlayedAt > now ? p.LastPlayedAt : now)) > 0;
+        var before = mine.AsNoTracking().Select(p => new { p.Count, p.LastPlayedAt }).SingleOrDefault();
+        if (!Bump())
+        {
+            db.TrackPlays.Add(new TrackPlay { UserId = user, InstanceId = id, TrackId = trackId, Count = 1, LastPlayedAt = now });
+            try { db.SaveChanges(); }
+            catch (DbUpdateException) when (Bump()) { db.ChangeTracker.Clear(); } // another browser's first play got in between
+        }
+        // PLAY-39
+        DateOnly Day(DateTime at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(at, DateTimeKind.Utc), clock.LocalTimeZone));
+        var days = db.ListenedDays.Where(d => d.UserId == user && d.InstanceId == id && d.TrackId == trackId);
+        void Heard(DateOnly day, int count)
+        {
+            bool More() => days.Where(d => d.Day == day).ExecuteUpdate(s => s.SetProperty(d => d.Count, d => d.Count + count)) > 0;
+            if (More()) return;
+            var row = db.ListenedDays.Add(new() { UserId = user, InstanceId = id, TrackId = trackId, Day = day, Count = count });
+            try { db.SaveChanges(); }
+            catch (DbUpdateException) when (More()) { row.State = EntityState.Detached; }
+        }
+        if (before is not null && !days.Any()) Heard(Day(before.LastPlayedAt), before.Count);
+        Heard(Day(now), 1);
+    }
+
     public static void MapLikeEndpoints(this WebApplication app)
     {
         // Every like on a Lidarr instance that still exists, newest first.
@@ -164,30 +192,8 @@ public static class LikeEndpoints
                 if (now - heard > LatePlay) return Results.ValidationProblem(new Dictionary<string, string[]> { ["at"] = ["That is too long ago."] });
                 now = heard;
             }
-            var mine = db.TrackPlays.Where(p => p.UserId == user && p.InstanceId == id && p.TrackId == trackId);
-            // Added to in the database, so plays from two browsers at once both count.
-            bool Bump() => mine.ExecuteUpdate(s => s.SetProperty(p => p.Count, p => p.Count + 1).SetProperty(p => p.LastPlayedAt, p => p.LastPlayedAt > now ? p.LastPlayedAt : now)) > 0;
-            var before = mine.AsNoTracking().Select(p => new { p.Count, p.LastPlayedAt }).SingleOrDefault();
-            if (!Bump())
-            {
-                db.TrackPlays.Add(new TrackPlay { UserId = user, InstanceId = id, TrackId = trackId, Count = 1, LastPlayedAt = now });
-                try { db.SaveChanges(); }
-                catch (DbUpdateException) when (Bump()) { db.ChangeTracker.Clear(); } // another browser's first play got in between
-            }
-            // PLAY-39
-            DateOnly Day(DateTime at) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(at, DateTimeKind.Utc), clock.LocalTimeZone));
-            var days = db.ListenedDays.Where(d => d.UserId == user && d.InstanceId == id && d.TrackId == trackId);
-            void Heard(DateOnly day, int count)
-            {
-                bool More() => days.Where(d => d.Day == day).ExecuteUpdate(s => s.SetProperty(d => d.Count, d => d.Count + count)) > 0;
-                if (More()) return;
-                var row = db.ListenedDays.Add(new() { UserId = user, InstanceId = id, TrackId = trackId, Day = day, Count = count });
-                try { db.SaveChanges(); }
-                catch (DbUpdateException) when (More()) { row.State = EntityState.Detached; }
-            }
-            if (before is not null && !days.Any()) Heard(Day(before.LastPlayedAt), before.Count);
-            Heard(Day(now), 1);
-            return Results.Ok(new PlaysOut(id, trackId, mine.AsNoTracking().Select(p => p.Count).Single()));
+            CountPlay(db, clock, user, id, trackId, now);
+            return Results.Ok(new PlaysOut(id, trackId, db.TrackPlays.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == id && p.TrackId == trackId).Select(p => p.Count).Single()));
         });
 
         // SKIP-01: the artists the signed-in user leaves out of Shuffle and continuous play, newest first (users as for ratings).

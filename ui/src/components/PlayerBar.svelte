@@ -28,7 +28,9 @@
   import { toSaved } from '../lib/savedTracks';
   import { played } from '../lib/recent.svelte';
   import { countPlay } from '../lib/plays.svelte';
-  import { canTv, isOnTv, onlyHere, pickTv, watchTv } from '../lib/tv';
+  import { canAirPlay, isOnTv, onlyHere, pickTv, watchTv } from '../lib/tv';
+  import { cast, castMusic, control, FarAudio, music as musicThere, placeOf, queueChanged, slide } from '../lib/cast.svelte';
+  import CastDevices from './CastDevices.svelte';
   import { Picker } from '../lib/pick.svelte';
   import { pickPage } from '../lib/pick';
   import { matches } from '../lib/library';
@@ -55,7 +57,39 @@
   const addresses = new Map<string, string>();
   const address = (q: QueueItem) => addresses.get(q.key) ?? (addresses.set(q.key, untrack(() => streamOf(q))), addresses.get(q.key)!);
   const lengthOf = (a: HTMLMediaElement) => (Number.isFinite(a.duration) ? a.duration : 0); // Infinity while a stream's length isn't known
-  // PLAY-45: on a TV or speaker. That goes with one element, so then a single one plays the whole queue, from addresses it can fetch without signing in.
+  // PLAY-45: on a Chromecast: RnHuntarr plays the queue there, and this is its remote
+  const far = $derived(musicThere());
+  const farAudio = $derived(cast.follow ? new FarAudio(cast.follow) : null);
+  $effect(() => {
+    void [player.queue.length, player.index, player.repeat, player.queue.map((q) => q.key)];
+    if (far) untrack(queueChanged);
+  });
+  $effect(() => {
+    if (!far || far.song?.key !== track?.key) return;
+    [time, duration] = [placeOf(far), far.duration];
+    if (Date.now() - untrack(() => savedAt) > 5000) {
+      savedAt = Date.now();
+      untrack(() => savePosition(time));
+    }
+  });
+  const farLength = $derived(far?.duration ?? 0);
+  $effect(() => {
+    if (!farLength || !track) return;
+    loadPlaying(track, farLength);
+    if (track.key !== lastPlayed) untrack(() => { lastPlayed = track!.key; played(track!); });
+  });
+  async function toSpeaker(device: string, over: boolean) {
+    if (speaker) setSpeaker(false);
+    await castMusic(device, time, over);
+    choosing = '';
+  }
+  async function backHere() {
+    if (!far) return;
+    choosing = '';
+    await control(far.id, 'stop');
+    player.paused = false;
+  }
+  // PLAY-45, AirPlay: on a TV or speaker. That goes with one element, so then a single one plays the whole queue, from addresses it can fetch without signing in.
   let speaker = $state(false); // a song it can fetch is, or is being, opened
   let there = $state(false); // it plays there
   let speakerProblem = $state('');
@@ -85,8 +119,8 @@
     for (const q of [track, player.queue[player.index + 1]]) if (q) untrack(() => void askSpeaker(q));
   });
   $effect(() => {
-    if (!speaker || !audio) return;
-    const a = audio;
+    if (!speaker || !audio || farAudio) return;
+    const a = audio as HTMLAudioElement;
     return watchTv(a, () => {
       const was = there;
       there = isOnTv(a);
@@ -154,7 +188,7 @@
   const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
   const track = $derived(current());
   let noCover = $state<string | null>(); // UI-81: it couldn't load
-  const audio = $derived(track ? elements[track.key] ?? undefined : undefined);
+  const audio = $derived<HTMLAudioElement | FarAudio | undefined>(farAudio ?? (track ? elements[track.key] ?? undefined : undefined));
   const upcoming = $derived(player.repeat !== 'one' && duration > 0 && duration - time < 30 ? player.queue[player.index + 1] ?? null : null);
   // The current element plays or pauses as player.paused says (an element that preloaded starts when it becomes current).
   $effect(() => {
@@ -169,7 +203,7 @@
   // A preloaded element already has its metadata when it becomes current.
   $effect(() => {
     const a = audio;
-    if (a && a.readyState >= 1) untrack(() => { duration = lengthOf(a); loaded(); });
+    if (a && a.readyState >= 1) untrack(() => { duration = lengthOf(a as HTMLAudioElement); loaded(); });
   });
   $effect(() => {
     if (!track) showQueue = false; // the queue emptied
@@ -273,11 +307,16 @@
   let volume = $state(Number.isFinite(storedVolume) ? Math.min(1, Math.max(0, storedVolume)) : 1);
   let muted = $state(false);
   $effect(() => {
-    if (!audio) return; // a new element per song: it gets the volume too
+    if (!audio || farAudio) return; // a new element per song: it gets the volume too
     audio.volume = level(track) * (fading ? levels(fadeLeft, fading.seconds).into : 1);
     audio.muted = muted;
   });
   $effect(() => localStorage.setItem(volumeKey, String(volume)));
+  // the slider is the TV's while the music is there
+  const volumeNow = $derived(far ? far.volume ?? 1 : volume);
+  const mutedNow = $derived(far ? far.muted : muted);
+  const setVolume = (to: number) => { if (far) void slide(far.id, 'volume', to); else [volume, muted] = [to, false]; };
+  const setMuted = (to: boolean) => { if (far) void control(far.id, 'mute', to ? 1 : 0); else muted = to; };
   const level = (song: QueueItem | null) => volume * (evens && song ? gain(loudness(song)) : 1);
 
   // PLAY-41: the song that is ending while the next one, by then the current one, already plays
@@ -286,7 +325,7 @@
   let fadeLeft = $state(0); // seconds of it
   function fadeOver() {
     const following = player.queue[player.index + 1];
-    if (!evenable || speaker || !crossfade || !track || !audio || player.repeat === 'one' || sleep === 'end' || fading || !blends(track, following, duration, crossfade)) return;
+    if (!evenable || speaker || farAudio || !crossfade || !track || !audio || player.repeat === 'one' || sleep === 'end' || fading || !blends(track, following, duration, crossfade)) return;
     const left = (duration - audio.currentTime) / rate;
     if (left > crossfade || left < 0.5 || (elements[following.key]?.readyState ?? 0) < 3) return; // the next one isn't here yet: it starts after this one, as without
     [fading, fadeLeft] = [{ song: track, to: following.key, seconds: left }, left];
@@ -316,7 +355,7 @@
   }
   // PLAY-40: this song's loudness and that of the next few, so they are known when they start
   const evenable = canTurnDown();
-  const evens = $derived(evenable && even.on && !speaker);
+  const evens = $derived(evenable && even.on && !speaker && !farAudio);
   $effect(() => {
     if (evens && !player.paused) void measure(player.queue.slice(player.index, player.index + 4).map(({ instanceId, trackFileId }) => ({ instanceId, trackFileId })));
   });
@@ -327,6 +366,7 @@
   // QUEUE-26: back at this page: what was listened to elsewhere goes on here. Leaving it: what changed here goes to the server at once.
   function looked() {
     if (document.visibilityState === 'hidden') return void savePrefs();
+    if (cast.follow) return; // the TV says where it is
     takeOver().then((moved) => { if (moved && audio && audio.readyState >= 1) loaded(); }).catch(() => {}); // out of reach: it stays as it is
   }
   // LYR-02: the expander shows while the song has lyrics; opened, it stays open for the next song that has them.
@@ -493,7 +533,7 @@
     const actions: Record<string, () => unknown> = {
       ' ': togglePlay, k: togglePlay, ArrowLeft: () => seekBy(-5), ArrowRight: () => seekBy(5),
       p: back, n: () => player.index < player.queue.length - 1 && next(),
-      m: () => (muted = !muted), r: repeat, s: shuffleRest,
+      m: () => setMuted(!mutedNow), r: repeat, s: shuffleRest,
       l: () => song.trackId != null && toggleLike(song).then(
         () => toast(isLiked(song) ? `Liked ${song.title}.` : `Unliked ${song.title}.`), (err) => toast(message(err), false)),
     };
@@ -514,10 +554,10 @@
     seek: (t) => { if (audio) audio.currentTime = t; },
     dislike: dislikeCurrent,
     back,
-    get volume() { return volume; },
-    set volume(v) { volume = v; },
-    get muted() { return muted; },
-    set muted(m) { muted = m; },
+    get volume() { return volumeNow; },
+    set volume(v) { setVolume(v); },
+    get muted() { return mutedNow; },
+    set muted(m) { setMuted(m); },
   };
   async function popOut() {
     const pip = pipApi();
@@ -651,7 +691,7 @@
 
 <!-- PLAY-32, 36: everything but the everyday controls, by name -->
 {#snippet moreMenuButton()}
-  <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1 || speaker} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
+  <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1 || speaker || far} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
     <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.more}")`}></span>
   </button>
 {/snippet}
@@ -668,7 +708,7 @@
     {#if track!.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
     {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
     {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
-    {#if canTv}{@render moreItem(icons.cast, 'Play on a TV or speaker…', () => choose('speaker'), there ? 'Playing there' : speaker ? 'Ready' : 'Off', speaker)}{/if}
+    {@render moreItem(icons.cast, 'Play on a TV or speaker…', () => choose('speaker'), far ? far.device : there ? 'Playing there' : speaker ? 'Ready' : 'Off', speaker || !!far)}
     {@render moreItem(icons.quality, 'Music quality…', () => choose('quality'), qualityName(), music.quality !== 'original')}
     {#if evenable}{@render moreItem(icons.even, 'Even volume', toggleEven, even.on ? 'On' : 'Off', even.on)}
       {@render moreItem(icons.crossfade, 'Crossfade…', () => choose('crossfade'), crossfade ? `${crossfade} s` : 'Off', crossfade > 0)}{/if}
@@ -705,13 +745,14 @@
     </div>
     <div class="tools">
       <div class="volume">
-        <IconButton plain icon={muted || volume === 0 ? icons.volumeMute : icons.volume} label={muted ? 'Unmute' : 'Mute'} onclick={() => (muted = !muted)} />
-        <input type="range" min="0" max="1" step="0.01" bind:value={volume} oninput={() => (muted = false)} aria-label="Volume"
-          style:--p={`${(muted ? 0 : volume) * 100}%`} />
+        <IconButton plain icon={mutedNow || volumeNow === 0 ? icons.volumeMute : icons.volume} label={mutedNow ? 'Unmute' : 'Mute'} onclick={() => setMuted(!mutedNow)} />
+        <input type="range" min="0" max="1" step="0.01" value={volumeNow} disabled={!!far && far.volume === null} oninput={(e) => setVolume(Number(e.currentTarget.value))} aria-label="Volume"
+          style:--p={`${(mutedNow ? 0 : volumeNow) * 100}%`} />
       </div>
       {@render lyricsButton()}
       <!-- PLAY-32: these three are set in the ⋮ menu, and shown here only while on -->
       <span class="active">
+        {#if far}<span class="on"><IconButton plain icon={icons.cast} label={`Playing on ${far.device}`} onclick={() => choose('speaker')} /></span>{/if}
         {#if player.continuous}{@render continuousButton()}{/if}
         {#if sleep !== null}{@render sleepButton()}{/if}
         {#if rate !== 1}{@render rateButton()}{/if}
@@ -764,6 +805,7 @@
       {@render seek()}
       {@render transport(true)}
       <div class="tools">
+        {#if far}<span class="on"><IconButton plain icon={icons.cast} label={`Playing on ${far.device}`} onclick={() => choose('speaker')} /></span>{/if}
         {@render lyricsButton()}
         {@render queueButton()}
         {@render shuffleButton()}
@@ -778,7 +820,7 @@
   </dialog>
 {/if}
 
-{#if track}
+{#if track && !farAudio}
   {#each (speaker ? [track] : [fading?.song, track, upcoming]).filter((q) => !!q) as q (speaker ? 'speaker' : q.key)}<!-- in this order: one that moves in the page stops -->
     {@const live = q.key === track.key}
     <audio bind:this={elements[q.key]} preload={live ? 'metadata' : 'auto'}
@@ -802,18 +844,19 @@
   {#if choosing === 'crossfade'}<p class="muted small">How long the end of a song and the start of the next one overlap. Songs of one album after another don't.</p>{/if}
   {#if choosing === 'quality'}<p class="muted small">Original plays the file as it is. Smaller uses about a fifth of the data of a FLAC; the first time, a song takes a few seconds to start. For this device only.</p>{/if}
   {#if choosing === 'speaker'}
-    {#if onlyHere(location.hostname)}
-      <p>A TV or speaker fetches the music from RnHuntarr itself, and can't reach “{location.hostname}”. Open RnHuntarr by its address on your network first.</p>
-    {:else}
-      <p class="muted small">With AirPlay or a Chromecast on the same network. This device becomes the remote; keep RnHuntarr open. Crossfade and even volume are off meanwhile.</p>
-    {/if}
+    {#if far}<p>Playing on {far.device}.</p>
+    {:else}<p class="muted small">The queue plays on there when you close RnHuntarr. Crossfade, even volume and playback speed are off meanwhile.</p>{/if}
     {#if speakerProblem}<p class="error" role="alert">{speakerProblem}</p>{/if}
   {/if}
   <div class="choices">
     {#if choosing === 'speaker'}
-      {#if !speaker}<button type="button" class="primary" disabled={onlyHere(location.hostname)} onclick={() => setSpeaker(true)}>Get the music ready</button>
+      {#if far}<button type="button" class="primary" onclick={backHere}>Play it here again</button>{/if}
+      {#if !speaker}<CastDevices what="TV or speaker" onpick={toSpeaker} />{/if}
+      {#if !canAirPlay || far}<!-- a Chromecast only -->
+      {:else if onlyHere(location.hostname)}<p>AirPlay can't reach “{location.hostname}”. Open RnHuntarr by its address on your network first.</p>
+      {:else if !speaker}<button type="button" onclick={() => setSpeaker(true)}>AirPlay: get the music ready</button>
       {:else}
-        <button type="button" class="primary" disabled={!speakerReady} onclick={async () => { speakerProblem = ''; if (audio) speakerProblem = await pickTv(audio); }}>{!speakerReady ? 'Getting it ready…' : there ? 'Choose another one, or stop' : 'Choose a TV or speaker'}</button>
+        <button type="button" class="primary" disabled={!speakerReady} onclick={() => audio && pickTv(audio as HTMLAudioElement)}>{!speakerReady ? 'Getting it ready…' : there ? 'Choose another one, or stop' : 'Choose a TV or speaker'}</button>
         {#if !there}<button type="button" onclick={() => setSpeaker(false)}>Play it here after all</button>{/if}
       {/if}
     {:else if choosing === 'quality'}

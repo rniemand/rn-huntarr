@@ -61,7 +61,7 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 - **Even volume** (in the ⋮ menu) turns loud songs down, so all sound about as loud. A song you play for the first time may need a moment to be measured. Not on iPhones and iPads.
 - **Crossfade** (in the ⋮ menu) lets songs overlap by 3, 6 or 10 seconds, except songs of one album in a row. Not on iPhones and iPads.
 - **On another device,** the queue goes on where you left it, also in a page that was open already: pause here, look there.
-- **Play on a TV or speaker** (in the ⋮ menu) with AirPlay or a Chromecast. Get the music ready, then choose one. Your device becomes the remote; keep RnHuntarr open, at an address the TV or speaker can reach too, not `localhost`.
+- **Play on a TV or speaker** (in the ⋮ menu): pick a Chromecast, and the queue plays there, also after you close RnHuntarr. The player is its remote. How to add one that isn't found is under [Playing on a TV](video.md#playing-on-a-tv). In Safari there is AirPlay too; keep RnHuntarr open for that.
 - Clearing or replacing the queue can be undone.
 - Download a song or a whole album.
 - On a phone, swipe the player left or right to change songs.

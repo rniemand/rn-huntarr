@@ -468,6 +468,18 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("calendar_key");
 
+                    b.Property<string>("CastDevices")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("varchar(1000)")
+                        .HasColumnName("cast_devices");
+
+                    b.Property<string>("CastUrl")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("cast_url");
+
                     b.Property<bool>("CheckForUpdates")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("check_for_updates");

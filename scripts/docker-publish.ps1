@@ -64,8 +64,10 @@ try {
     } else {
         $sln = Join-Path $root 'RnHuntarr.slnx'
         Write-Host 'Building and testing the solution' -ForegroundColor Cyan
-        # dotnet test builds first, so a compile error also stops here.
-        & dotnet test $sln -c Release --nologo
+        # Apart, so that a build that fails (a file that is in use, say) isn't taken for a failing test.
+        & dotnet build $sln -c Release --nologo
+        if ($LASTEXITCODE -ne 0) { throw "The build failed (exit $LASTEXITCODE), before any test ran; see the output above. Nothing tagged or pushed." }
+        & dotnet test $sln -c Release --no-build --nologo
         if ($LASTEXITCODE -ne 0) { throw "Tests failed (dotnet test exit $LASTEXITCODE); see the output above. Nothing tagged or pushed." }
         Write-Host 'All tests passed.' -ForegroundColor Green
     }
