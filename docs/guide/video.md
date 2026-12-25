@@ -87,6 +87,9 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
   **Make them for every video beforehand** has them ready at once. It reads each file whole, once, in the background: a big library takes days, and about 3 MB a film.
 - **Watch together:** press the button at the top and send the link, or let the others press **Watch along** on My Media's Home. Everyone needs an account here.
   Pausing, seeking and the next episode then go for everyone, and players wait for one that has to load. Subtitles, sound and quality stay your own.
+- **Play on a TV** with AirPlay (Safari) or a Chromecast (Chrome or Edge), from the buttons at the top, or **More** on a phone. Get the video ready, then choose the TV. Your device becomes the remote; keep the page open.
+  Open RnHuntarr by an address the TV can reach too, not `localhost`. A Chromecast may not know names that exist only in your home, and refuses a certificate it doesn't trust.
+  If a video can't be sent, Chrome's own menu (**Cast**) can send the whole tab. Subtitles are drawn into the picture, which means converting; Chinese, Japanese, Korean and Thai ones don't show there.
 - **Quality:** automatic, or converted to 1080p, 720p or 480p for a slow connection. Kept on this device.
   When the server can't keep up, **Play in lower quality** goes a size down for now.
 

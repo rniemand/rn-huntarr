@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.ComponentModel;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
@@ -12,9 +13,10 @@ namespace RnHuntarr.Watch;
 public static class WatchEndpoints
 {
     /// <summary>The codecs the browser decodes, by ffmpeg's names; Convert: don't play the file as it is; Burn: a picture subtitle's key;
-    /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); Height: convert to this size (WATCH-27); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21); ShowAudio: that of the shows with their own, by the show's id (WATCH-53).</summary>
+    /// HevcSegments: it also takes HEVC in segments (WATCH-23); Hdr: its screen shows HDR (WATCH-26); Height: convert to this size (WATCH-27); AudioTrack: the sound track picked; AudioLanguage: the one to take when none was (WATCH-21); ShowAudio: that of the shows with their own, by the show's id (WATCH-53);
+    /// Tv: for a TV that fetches it by itself, with every subtitle drawn in, Late seconds later (WATCH-58).</summary>
     public sealed record WatchBody(List<string>? Video, List<string>? Audio, bool Convert = false, string? Burn = null, int? AudioTrack = null, string? AudioLanguage = null,
-        bool HevcSegments = false, bool Hdr = false, int? Height = null, Dictionary<int, string>? ShowAudio = null);
+        bool HevcSegments = false, bool Hdr = false, int? Height = null, Dictionary<int, string>? ShowAudio = null, bool Tv = false, double Late = 0);
     public sealed record SubtitleOut(string Key, string? Language, string Label, bool Forced, bool Sdh, bool Picture)
     {
         public static List<SubtitleOut> Of(IEnumerable<WatchSubtitle> all) => [.. all.Select(t => new SubtitleOut(t.Key, t.Language, t.Label, t.Forced, t.Sdh, t.Picture))];
@@ -94,8 +96,15 @@ public static class WatchEndpoints
                     List<WatchSubtitle> Look() => WatchSubtitle.Of(path, original, SubtitleFiles.In(Path.GetDirectoryName(path)!) ?? []);
                     var subtitles = Look();
                     var burn = subtitles.Find(t => t.Picture && t.Key == body.Burn)?.Stream; // one that isn't there any more: without
+                    var written = body.Tv ? subtitles.Find(t => !t.Picture && t.Key == body.Burn) : null;
+                    (string, double)? words = null;
+                    try { if (written is not null) words = (await sessions.Words(written, ct), double.IsFinite(body.Late) ? Math.Clamp(body.Late, -600, 600) : 0); }
+                    catch (Exception e) when (e is EncodeException or IOException or UnauthorizedAccessException)
+                    {
+                        return Error(StatusCodes.Status409Conflict, "This subtitle can't be read, so it can't be drawn into the video for the TV. Turn it off, or choose another.");
+                    }
                     var quality = Array.Find(WatchPlan.Qualities, q => q.Height == body.Height && WatchPlan.Heights(original.Video).Contains(q.Height)); // WATCH-55: kept from another video, which may have been larger
-                    var convert = body.Convert || quality is not null;
+                    var convert = body.Convert || quality is not null || words is not null || body.Tv && original.Video is { Width: > 1920 } or { Height: > 1088 }; // many TVs and sticks stop at 1080p
                     if (!convert && burn is null)
                     {
                         var copies = instance.App == ArrApp.Radarr ? paths.Versions(path).Select(v => v.Path)
@@ -122,11 +131,12 @@ public static class WatchEndpoints
                     if (s.FindIntros && seriesId > 0 && !skips.Exists(p => p.Kind == "intro") && await IntroFinder.Of(db, id, fileId, path, ct) is { } intro) skips = [.. skips.Append(intro).OrderBy(p => p.From)]; // WATCH-43
                     var user = LikeEndpoints.UserId(ctx);
                     var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
-                    var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality);
+                    var tv = body.Tv ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)) : null;
+                    var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality, tv, words);
                     if (added is not null) sessions.Opened(user, id, itemId, detail is null ? title : $"{title} {detail}");
                     return added is not { } session
                         ? Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.")
-                        : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/watch/{session}/{(direct ? "file" : "index.m3u8")}", title, detail, probe.Duration,
+                        : Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/{(tv is null ? $"watch/{session}" : $"tv/{tv}")}/{(direct ? tv is null ? "file" : "video.mp4" : "index.m3u8")}", title, detail, probe.Duration,
                             WatchPlan.StartAt(place, probe.Duration), next, SubtitleOut.Of(subtitles),
                             WatchAudio.Of(original), track, previous, fileId, WatchPlan.Heights(original.Video), skips, seriesId, s.VideoSeekPictures && probe.Video is not null, WatchPlan.Chapters(original), nextFilm, SearchIndex.Cover(id, images, "poster"), screen.SecondsLeft));
                 }
@@ -210,15 +220,38 @@ public static class WatchEndpoints
                 return WatchPlan.Continue(await Show(cache, instance, client, seriesId, null, ct), rows) is { } e ? Results.Ok(Named(e)) : Results.NoContent();
             }));
 
-        app.MapGet("/api/watch/{session:guid}/file", (Guid session, WatchSessions sessions) =>
+        app.MapGet("/api/watch/{session:guid}/file", DirectFile);
+        app.MapGet("/api/watch/{session:guid}/index.m3u8", Playlist);
+        app.MapGet("/api/watch/{session:guid}/{n:int}.ts", Segment);
+
+        // WATCH-58: the same for a TV, which fetches the video itself and can't sign in: the key in the address is the permission, for this one
+        // stream while it lasts. A Chromecast's player is a web page elsewhere, so it needs CORS; nothing here depends on cookies.
+        var tvs = app.MapGroup("/api/tv/{key}").AllowAnonymous().AddEndpointFilter(async (c, next) =>
+        {
+            var h = c.HttpContext.Response.Headers;
+            (h.AccessControlAllowOrigin, h.AccessControlExposeHeaders, h.CacheControl) = ("*", "Content-Length, Content-Range, Accept-Ranges", "no-store");
+            return await next(c);
+        });
+        string[] read = ["GET", "HEAD"];
+        tvs.MapMethods("video.mp4", read, (string key, WatchSessions sessions) => sessions.OfTv(key) is { } session ? DirectFile(session, sessions) : Ended());
+        tvs.MapMethods("index.m3u8", read, (string key, WatchSessions sessions) => sessions.OfTv(key) is { } session ? Playlist(session, sessions) : Ended());
+        tvs.MapMethods("{n:int}.ts", read, async (string key, int n, WatchSessions sessions, HttpContext ctx, CancellationToken ct) =>
+            sessions.OfTv(key) is { } session ? await Segment(session, n, sessions, ctx, ct) : Ended());
+        tvs.MapMethods("{**file}", ["OPTIONS"], (HttpContext ctx) =>
+        {
+            (ctx.Response.Headers.AccessControlAllowMethods, ctx.Response.Headers.AccessControlAllowHeaders) = ("GET, HEAD", "Range, Content-Type, Accept-Encoding");
+            return Results.NoContent();
+        });
+
+        static IResult DirectFile(Guid session, WatchSessions sessions) =>
             sessions.DirectFile(session) is not { } path || !File.Exists(path) ? Ended()
                 : TypedResults.PhysicalFile(path, Path.GetExtension(path).Equals(".webm", StringComparison.OrdinalIgnoreCase) ? "video/webm" : "video/mp4",
-                    enableRangeProcessing: true));
+                    enableRangeProcessing: true);
 
-        app.MapGet("/api/watch/{session:guid}/index.m3u8", (Guid session, WatchSessions sessions) =>
-            sessions.Playlist(session) is { } playlist ? Results.Text(playlist, "application/vnd.apple.mpegurl") : Ended());
+        static IResult Playlist(Guid session, WatchSessions sessions) =>
+            sessions.Playlist(session) is { } playlist ? Results.Text(playlist, "application/vnd.apple.mpegurl") : Ended();
 
-        app.MapGet("/api/watch/{session:guid}/{n:int}.ts", async (Guid session, int n, WatchSessions sessions, HttpContext ctx, CancellationToken ct) =>
+        static async Task<IResult> Segment(Guid session, int n, WatchSessions sessions, HttpContext ctx, CancellationToken ct)
         {
             ctx.Response.Headers.CacheControl = "no-store";
             var (state, value) = await sessions.Segment(session, n, ct);
@@ -238,7 +271,7 @@ public static class WatchEndpoints
             {
                 return Error(StatusCodes.Status503ServiceUnavailable, "Another place was asked for.");
             }
-        });
+        }
 
         // WATCH-25: read again, once one was fetched.
         app.MapGet("/api/watch/{session:guid}/subtitles", (Guid session, WatchSessions sessions) =>

@@ -278,6 +278,15 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.DoesNotContain("-canvas_size", text);
     }
 
+    [Fact] // WATCH-58
+    public void A_text_subtitle_is_drawn_in_by_the_films_clock()
+    {
+        string Vf(int first, double late, string file) => WatchPlan.Arguments("/a.mkv", Film("ac3"), first, "/tmp/x", words: (file, late)) is var a ? a[a.IndexOf("-vf") + 1] : "";
+        Assert.EndsWith(",setpts=PTS+(40)/TB,subtitles=filename=/tmp/words.vtt,setpts=PTS-(40)/TB", Vf(10, 0, "/tmp/words.vtt"));
+        Assert.Contains("PTS+(-1.5)/TB", Vf(0, 1.5, "/tmp/words.vtt"));
+        Assert.Contains(@"filename=C\\:/it\\\'s\, a/words.vtt,", Vf(0, 0, @"C:\it's, a\words.vtt"));
+    }
+
     [Fact] // WATCH-40
     public void Chapters_are_told_from_where_the_video_starts_and_one_is_none()
     {
@@ -759,6 +768,31 @@ public sealed class WatchTests : IAsyncLifetime
         Assert.Equal("converted", (string)(await Play(sonarr, 101, convert: true)).Body["mode"]!);
 
         _ffmpeg.Instant = 1;
+        // WATCH-58: a TV fetches its stream without a sign-in, that one only, and while it lasts
+        var television = app.Api(signIn: false);
+        async Task<JsonNode> OnTv(int item, string instance, string? burn = null)
+        {
+            using var r = await http.PostAsJsonAsync($"/api/instances/{instance}/watch/{item}", new { video = new[] { "h264" }, audio = new[] { "aac" }, tv = true, burn, late = 2 });
+            return (await r.Content.ReadFromJsonAsync<JsonNode>())!;
+        }
+        var shown = await OnTv(101, sonarr);
+        Assert.Matches("^/api/tv/[0-9a-f]{64}/video.mp4$", (string)shown["url"]!);
+        using (var part = await television.SendAsync(new(HttpMethod.Get, (string)shown["url"]!) { Headers = { Range = new(1, 2) } }))
+        {
+            Assert.Equal((HttpStatusCode.PartialContent, "il", "*"), (part.StatusCode, await part.Content.ReadAsStringAsync(), part.Headers.GetValues("Access-Control-Allow-Origin").Single()));
+        }
+        Assert.Equal(HttpStatusCode.OK, (await television.SendAsync(new(HttpMethod.Head, (string)shown["url"]!))).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await television.SendAsync(new(HttpMethod.Options, (string)shown["url"]!))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await television.GetAsync($"/api/watch/{shown["session"]}/file")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await television.GetAsync($"/api/tv/{shown["session"]}/video.mp4")).StatusCode);
+        (await http.DeleteAsync($"/api/watch/{shown["session"]}")).EnsureSuccessStatusCode();
+        Assert.Equal(HttpStatusCode.NotFound, (await television.GetAsync((string)shown["url"]!)).StatusCode);
+        shown = await OnTv(101, sonarr, "f0"); // its text is drawn in
+        Assert.Equal("converted", (string)shown["mode"]!);
+        Assert.Contains("#EXTM3U", await television.GetStringAsync((string)shown["url"]!));
+        Assert.Equal("segment 9", await television.GetStringAsync(((string)shown["url"]!).Replace("index.m3u8", "9.ts")));
+        Assert.EndsWith("hello", File.ReadAllText(Path.Combine(_ffmpeg.Runs[^1].Folder, "..", "words.vtt")));
+        (await http.DeleteAsync($"/api/watch/{shown["session"]}")).EnsureSuccessStatusCode();
         // WATCH-53: the show's own language, before the usual one
         _ffmpeg.Mp4 = new(1000, [new(0, "video", "h264", "yuv420p"), new(1, "audio", "aac", Language: "eng", Default: true), new(2, "audio", "aac", Language: "jpn")]);
         async Task<int> Sound(int show)

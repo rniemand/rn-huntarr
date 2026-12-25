@@ -218,7 +218,8 @@ public static partial class WatchPlan
     /// <summary>WATCH-10: ffmpeg's arguments to convert from segment <paramref name="first"/> to the end, into <paramref name="folder"/>.</summary>
     /// <param name="burn">WATCH-16: a picture subtitle's stream, drawn into the video.</param>
     /// <param name="quality">WATCH-27; null: the first.</param>
-    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder, int? burn = null, string encoder = Cpu, Quality? quality = null)
+    /// <param name="words">WATCH-58: a text subtitle's file, drawn into the video, and how many seconds later than it says.</param>
+    public static List<string> Arguments(string path, MediaProbe probe, int first, string folder, int? burn = null, string encoder = Cpu, Quality? quality = null, (string File, double Late)? words = null)
     {
         quality ??= Qualities[0];
         var video = probe.Video ?? throw new ArgumentException("No video stream.", nameof(probe));
@@ -231,7 +232,7 @@ public static partial class WatchPlan
         if (probe.Streams.Find(s => s.Index == burn) is { Codec: "hdmv_pgs_subtitle", Width: 0 }) args.AddRange(["-canvas_size", "1920x1080"]);
         args.AddRange(["-i", $"file:{path}", "-output_ts_offset", offset]);
         // the subtitle goes on last, so HDR's conversion leaves it alone; as wide as the video and from the bottom, since a film without its black bars is lower than it
-        args.AddRange(burn is null ? ["-map", $"0:{video.Index}", "-vf", Filters(video, quality.Width, quality.Height)]
+        args.AddRange(burn is null ? ["-map", $"0:{video.Index}", "-vf", Filters(video, quality.Width, quality.Height) + (words is { } w ? Words(w.File, first * SegmentSeconds - w.Late) : "")]
             : ["-filter_complex", $"[0:{video.Index}]{Filters(video, quality.Width, quality.Height)}[v];[0:{burn}]scale={OutputWidth(video, quality)}:-1[s];[v][s]overlay=0:H-h:eof_action=pass[out]", "-map", "[out]"]);
         if (probe.Audio is { } audio) args.AddRange(["-map", $"0:{audio.Index}", "-c:a", "aac", "-ac", "2", "-b:a", "192k"]);
         args.AddRange([.. Encoder(encoder, quality), "-maxrate", $"{quality.Kbits}k", "-bufsize", $"{quality.Kbits * 2}k",
@@ -241,6 +242,17 @@ public static partial class WatchPlan
             "-start_number", first.ToString(CultureInfo.InvariantCulture), "-hls_segment_filename", Path.Combine(folder, "%d.ts"), Path.Combine(folder, "ffmpeg.m3u8")]);
         return args;
     }
+
+    /// <summary>WATCH-58: ffmpeg counts from where it starts, and the subtitle from the film's start: the clock is put right for it, and back.</summary>
+    private static string Words(string file, double from)
+    {
+        var at = from.ToString("0.###", CultureInfo.InvariantCulture);
+        // escaped twice: as an option's value, and that in a list of filters
+        var name = Special().Replace(file.Replace('\\', '/').Replace("'", @"\'").Replace(":", @"\:"), @"\$0");
+        return $",setpts=PTS+({at})/TB,subtitles=filename={name},setpts=PTS-({at})/TB";
+    }
+    [GeneratedRegex(@"[\\'\[\],;]")]
+    private static partial Regex Special();
 
     private static int OutputWidth(MediaStream v, Quality q) =>
         (v.Width == 0 ? q.Width : (int)(v.Width * Math.Min(1, Math.Min((double)q.Width / v.Width, (double)q.Height / Math.Max(1, v.Height))))) / 2 * 2;

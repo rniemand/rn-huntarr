@@ -12,15 +12,18 @@
   import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
   import TogetherMenu from './TogetherMenu.svelte';
+  import TvMenu from './TvMenu.svelte';
+  import { canTv } from '../lib/tv';
   import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, onlower, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
+  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, onlower, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave, tv, onTv, ontv }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
     converted: boolean; failed: boolean; next: string | null; follows: string; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onreport: () => void; reporting: boolean; onfind: ((language: string, own?: File) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void; single: Spoken[]; oneverywhere: (what: Spoken) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; onlower: (to: number) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
-    filled: boolean; onfilled: (on: boolean) => void; pictures: string | null; party: Party | null; onstart: () => void; onleave: () => void } = $props();
+    filled: boolean; onfilled: (on: boolean) => void; pictures: string | null; party: Party | null; onstart: () => void; onleave: () => void;
+    tv: boolean; onTv: boolean; ontv: (on: boolean) => void } = $props();
 
   let time = $state(0);
   let duration = $state(0);
@@ -82,7 +85,7 @@
   let night = $state(canNight && localStorage.getItem(nightKey) === '1');
   let sound: ReturnType<typeof takeSound> | undefined;
   $effect(() => {
-    if (night && !paused) sound ??= takeSound(video);
+    if (night && !paused && !tv) sound ??= takeSound(video); // WATCH-58: a TV gets the sound itself
     sound?.set(night);
   });
   $effect(() => () => sound?.close());
@@ -148,7 +151,7 @@
   }
   $effect(() => () => { if (document.fullscreenElement) void document.exitFullscreen(); });
 
-  type Menu = 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes' | 'chapters' | 'together' | 'more';
+  type Menu = 'tv' | 'subtitles' | 'audio' | 'quality' | 'speed' | 'sleep' | 'episodes' | 'chapters' | 'together' | 'more';
   const phone = new MediaQuery('max-width: 600px'); // WATCH-51: the buttons at the top would leave the title no room
   let menu = $state<'' | Menu>(''); // WATCH-15, WATCH-21, WATCH-27, WATCH-24
   const open = (which: Menu, any: boolean) => (menu = menu === which || !any ? '' : which);
@@ -301,12 +304,13 @@
       <div class="tools">
         {#if phone.current}
           <div class="pick">
-            <IconButton icon={icons.more} on={!!party || sleep !== null} label="More" onclick={() => open('more', true)} />
+            <IconButton icon={icons.more} on={!!party || sleep !== null || tv} label="More" onclick={() => open('more', true)} />
             {#if menu === 'more'}
               <div class="menu down" role="group" aria-label="More">
                 {#if episodes}<button type="button" onclick={() => (menu = 'episodes')} {@attach (b) => b.focus()}>Episodes</button>{/if}
                 {#if chapters.length}<button type="button" disabled={!ready} onclick={() => (menu = 'chapters')}>Chapters{#if chapter}<span class="muted">{chapter.name}</span>{/if}</button>{/if}
-                <button type="button" aria-pressed={!!party} disabled={!ready && !party} onclick={() => (menu = 'together')}>Watch together{#if party}<span class="muted">{party.heard?.state.members.length ?? 1} watching</span>{/if}</button>
+                <button type="button" aria-pressed={!!party} disabled={(!ready && !party) || tv} onclick={() => (menu = 'together')}>Watch together{#if party}<span class="muted">{party.heard?.state.members.length ?? 1} watching</span>{/if}</button>
+                {#if canTv}<button type="button" aria-pressed={tv} disabled={!ready && !tv} onclick={() => (menu = 'tv')}>Play on a TV{#if onTv}<span class="muted">Playing there</span>{/if}</button>{/if}
                 {#if canNight}<button type="button" aria-pressed={night} onclick={() => { setNight(); menu = ''; }}>Night mode<span class="muted">Quiet speech louder, loud scenes quieter</span></button>{/if}
                 <button type="button" aria-pressed={filled} onclick={() => { onfilled(!filled); menu = ''; }}>Fill the screen<span class="muted">Cuts off the edges</span></button>
                 <button type="button" aria-pressed={sleep !== null} onclick={() => (menu = 'sleep')}>Sleep timer{#if sleep !== null}<span class="muted">{sleepName.replace('Sleep timer: p', 'P')}</span>{/if}</button>
@@ -338,13 +342,21 @@
           </div>
         {/if}
         <div class="pick"><!-- WATCH-45 -->
-          {#if !phone.current}<IconButton icon={icons.users} on={!!party} label={party ? `Watching together: ${party.heard?.state.members.length ?? 1}` : 'Watch together'} disabled={!ready && !party} onclick={() => open('together', true)} />{/if}
+          {#if !phone.current}<IconButton icon={icons.users} on={!!party} label={party ? `Watching together: ${party.heard?.state.members.length ?? 1}` : 'Watch together'} disabled={(!ready && !party) || tv} onclick={() => open('together', true)} />{/if}
           {#if menu === 'together'}
             <div class="menu down" role="group" aria-label="Watch together">
               <TogetherMenu {party} {onstart} onleave={() => { menu = ''; onleave(); }} />
             </div>
           {/if}
         </div>
+        {#if canTv}
+          <div class="pick"><!-- WATCH-58 -->
+            {#if !phone.current}<IconButton icon={icons.cast} on={tv} label={onTv ? 'Playing on the TV' : 'Play on a TV'} disabled={!ready && !tv} onclick={() => open('tv', true)} />{/if}
+            {#if menu === 'tv'}
+              <div class="menu down" role="group" aria-label="Play on a TV"><TvMenu {video} {tv} {onTv} {ready} together={!!party} {ontv} /></div>
+            {/if}
+          </div>
+        {/if}
         {#if canNight && !phone.current}<IconButton icon={icons.night} on={night} label={night ? 'Night mode is on. Turn off (V)' : 'Night mode: quiet speech louder, loud scenes quieter (V)'} onclick={setNight} />{/if}
         <!-- WATCH-36 -->
         {#if !phone.current}<IconButton icon={icons.fillScreen} on={filled} label={filled ? 'Show the whole picture (Z)' : 'Fill the screen: cuts off the edges (Z)'} onclick={() => onfilled(!filled)} />{/if}

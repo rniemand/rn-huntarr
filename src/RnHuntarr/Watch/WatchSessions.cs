@@ -79,6 +79,8 @@ public sealed class WatchSessions : IDisposable
         public volatile IReadOnlyList<WatchSubtitle> Subtitles = subtitles; // replaced whole, under Gate
         public readonly int? Burn = burn;
         public readonly WatchPlan.Quality? Quality = quality;
+        public string? Tv { get; init; } // WATCH-58: the key in the address a TV gets
+        public (string Text, double Late)? Words { get; init; } // WATCH-58: drawn into the picture
         public readonly CancellationTokenSource Gone = new(); // the stream ended
         public readonly Dictionary<string, Task<string>> Texts = []; // subtitles read, by key; guarded by Gate
         public readonly string Path = path;
@@ -99,7 +101,7 @@ public sealed class WatchSessions : IDisposable
     /// <summary>Starts a stream; null when <see cref="MaxConverting"/> others are converting. Nothing is converted until a segment is asked for.</summary>
     /// <param name="look">WATCH-25: reads the subtitles again.</param>
     public Guid? Add(string path, MediaProbe probe, bool direct, IReadOnlyList<WatchSubtitle>? subtitles = null, int? burn = null, double[]? cuts = null, Func<List<WatchSubtitle>>? look = null,
-        WatchPlan.Quality? quality = null)
+        WatchPlan.Quality? quality = null, string? tv = null, (string Text, double Late)? words = null)
     {
         var id = Guid.NewGuid();
         lock (_adding)
@@ -111,11 +113,19 @@ public sealed class WatchSessions : IDisposable
                 if (now - converting[0].Value.Used < MayReplace) return null;
                 End(converting[0].Key);
             }
-            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, cuts, look, quality, now);
+            _streams[id] = new(path, probe, direct ? null : Path.Combine(_root, id.ToString("N")), subtitles ?? [], burn, cuts, look, quality, now) { Tv = tv, Words = words };
+            if (tv is not null) _tvs[tv] = id;
         }
         _ = Tend(id);
         return id;
     }
+
+    private readonly ConcurrentDictionary<string, Guid> _tvs = new();
+    /// <summary>WATCH-58: the stream a TV may fetch with this key: it can't sign in. As long as the stream lasts.</summary>
+    public Guid? OfTv(string key) => _tvs.TryGetValue(key, out var id) ? id : null;
+
+    /// <summary>WATCH-58: a text subtitle as WebVTT, for a stream that isn't there yet.</summary>
+    public Task<string> Words(WatchSubtitle track, CancellationToken ct) => Read(track, ct);
 
     /// <summary>MEDIA-15: whether an ffmpeg is converting for a player right now.</summary>
     public bool Converting => _streams.Values.Any(s => { lock (s.Gate) return s.Run is { Exited.IsCompleted: false }; });
@@ -319,8 +329,10 @@ public sealed class WatchSessions : IDisposable
             (s.Head, s.Kept, s.Finished) = (n - 1, n, false);
         }
         Directory.CreateDirectory(s.RunFolder);
+        (string, double)? words = s.Words is { } w ? (System.IO.Path.Combine(s.Folder!, "words.vtt"), w.Late) : null;
+        if (words is { } file && !File.Exists(file.Item1)) File.WriteAllText(file.Item1, s.Words!.Value.Text);
         s.Run = _ffmpeg.Start(s.Cuts is { } cuts ? WatchPlan.KeepArguments(s.Path, s.Probe, n, s.RunFolder, cuts)
-            : WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!, s.Quality));
+            : WatchPlan.Arguments(s.Path, s.Probe, n, s.RunFolder, s.Burn, s.Encoder!, s.Quality, words));
     }
 
     /// <summary>Looks after a stream each second: holds ffmpeg when it is far ahead, deletes what was watched, and ends the stream when it's left alone.</summary>
@@ -355,6 +367,7 @@ public sealed class WatchSessions : IDisposable
     public bool End(Guid id)
     {
         if (!_streams.TryRemove(id, out var s)) return false;
+        if (s.Tv is not null) _tvs.TryRemove(s.Tv, out _);
         IFfmpegRun? run;
         lock (s.Gate) (run, s.Run, s.Ended) = (s.Run, null, true);
         run?.Kill();

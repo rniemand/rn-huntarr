@@ -8,6 +8,7 @@
   import { clock } from '../lib/scrub.svelte';
   import { Party } from '../lib/party.svelte';
   import { linkTo, names, type RoomState } from '../lib/together';
+  import { HLS, isOnTv, watchTv } from '../lib/tv';
   import { nextOnList, type NextOnList } from '../lib/lists.svelte';
   import { toast } from '../lib/toast.svelte';
   import AfterFilm from '../components/media/AfterFilm.svelte';
@@ -63,7 +64,33 @@
   let late = $state(0); // WATCH-20: the subtitle shows this many seconds later than its file says, or earlier below 0
   let moved = 0; // how far the lines of the one that's loaded are moved already
   let subtitleState = $state(''); // WATCH-18: loading, or why it isn't there
-  const burned = $derived(shown.subtitles.find((t) => t.key === subtitle)?.picture ? subtitle! : null); // WATCH-16
+  // WATCH-58: tv: the stream is one a TV can fetch; onTv: it plays there
+  let tv = $state(false);
+  let onTv = $state(false);
+  const burned = $derived.by(() => { const t = shown.subtitles.find((t) => t.key === subtitle); return t && (t.picture || tv) ? t.key : null; }); // WATCH-16
+  function setTv(on: boolean) {
+    still = !!video?.paused;
+    tv = on;
+    void open();
+  }
+  $effect(() => {
+    if (!video) return;
+    const v = video;
+    return watchTv(v, () => {
+      const was = onTv;
+      onTv = isOnTv(v);
+      if (!was || onTv || !stream) return; // while the next one opens, the TV may let go
+      setTv(false);
+      still = true; // the TV was turned off, or it was stopped there: not out loud here
+    });
+  });
+  let shifting: ReturnType<typeof setTimeout> | undefined;
+  function shift(seconds: number) {
+    late = seconds;
+    clearTimeout(shifting);
+    if (burned) shifting = setTimeout(() => void open(), 1500); // drawn in: after the last press
+    else retime();
+  }
   let fromStart = false; // MEDIA-11: opened with ?start=0: from the start, whatever place was saved
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
 
@@ -313,8 +340,14 @@
     error = '';
     lost = false;
     try {
-      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio, height), import('hls.js')]);
+      const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio, height, tv ? { late } : null), import('hls.js')]);
       if (closed || mine !== attempt || !video) return endStream(started.session);
+      if (tv && started.mode !== 'direct' && !video.canPlayType(HLS)) {
+        endStream(started.session);
+        tv = false;
+        toast("This browser can't send this video to a TV, as it has to be converted. Update the browser, or use Safari or Chrome.", false);
+        return void open();
+      }
       stream = started;
       shown = started;
       screen = started.seconds_left;
@@ -329,7 +362,7 @@
       }
       if (saved === null) saved = place = resumed = fromStart ? 0 : started.position;
       if (party) [place, resumed] = [Math.min(party.position(), Math.max(0, started.duration - 1)), 0];
-      if (started.mode !== 'direct' && lib.default.isSupported()) {
+      if (started.mode !== 'direct' && !tv && lib.default.isSupported()) {
         const Lib = lib.default;
         hls = new Lib({
           enableWorker: false, // the CSP has no blob: scripts
@@ -348,6 +381,7 @@
         current.loadSource(started.url);
         current.attachMedia(video);
       } else {
+        if (tv) video.disableRemotePlayback = false; // hls.js turns it off in Safari
         video.src = started.url;
         video.currentTime = place;
       }
@@ -438,6 +472,7 @@
       late = at = 0;
       clearTimeout(offer);
       clearTimeout(forget);
+      clearTimeout(shifting);
       [skipped, passed] = [null, []];
       still = false;
       [place, saved, resumed, renewals, left, asking] = [0, null, 0, 0, null, false];
@@ -457,6 +492,7 @@
     addEventListener('pagehide', leave);
     return () => {
       closed = true;
+      clearTimeout(shifting);
       party?.leave();
       removeEventListener('pagehide', leave);
       drop();
@@ -480,6 +516,7 @@
       {/if}
     {/key}
   </video>
+  {#if onTv && !error}<p class="on-tv" role="status">Playing on the TV</p>{/if}
   <div class="offers">
     {#if party && !error && (party.blocked || waitingFor)}
       <div class="resumed" role="status">{#if party.blocked}You are in. <button type="button" onclick={() => void video?.play().catch(() => {})}>Play along</button>{:else}<span class="pad">Waiting for {waitingFor}…</span>{/if}</div>
@@ -510,7 +547,7 @@
       {party} onstart={together} onleave={apart}
       {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
-      {late} onlate={(seconds) => { late = seconds; retime(); }} />
+      {late} onlate={shift} {tv} {onTv} ontv={setTv} />
   {/if}
   <ReportProblem bare bind:open={reporting} {id} itemId={report.item} title={report.title} about={report.about} first={report.first} />
   {#if left !== null && !error}
@@ -542,6 +579,7 @@
 </main>
 
 <style>
+  .on-tv { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; font-size: 1.2rem; color: #fff; pointer-events: none; }
   /* Always dark, whatever the theme: it's a cinema. */
   .watch { position: fixed; inset: 0; overflow: hidden; color-scheme: dark; background: #000; color: var(--text);
     --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; }
