@@ -800,5 +800,11 @@ public sealed class TrackStreamTests : IAsyncLifetime
         var then = await Year("?year=2020");
         Assert.Equal((3, 300, "Lucky", "Radiohead", "Rock"), ((int)then["plays"]!, (int)then["months"]![4]!, (string)then["top"]![0]!["title"]!, (string)then["artists"]![0]!["title"]!, (string)then["genres"]![0]!["name"]!));
         Assert.Equal(["Airbag 4", "Lucky 1"], (await Year())["top"]!.AsArray().Select(s => $"{s!["title"]} {s["plays"]}"));
+        // PLAY-52
+        var respond = _app.Arr.Respond;
+        _app.Arr.Respond = (path, m) => path.StartsWith("track?trackIds=") ? Task.FromResult(Json("""[{"id": 1, "albumId": 1, "title": "Airbag", "hasFile": true, "trackFileId": 11}, {"id": 2, "albumId": 2, "title": "Lucky", "hasFile": true, "trackFileId": 12}]"""))
+            : path.StartsWith("album?albumIds=") ? Task.FromResult(Json("[]")) : respond(path, m);
+        async Task<string> Songs(string q) { var r = JsonNode.Parse(await _http.GetStringAsync($"/api/media/listening/songs{q}"))!; return $"{r["name"]}: {string.Join(",", r["tracks"]!.AsArray().Select(t => (int)t!["track_id"]!))}"; }
+        Assert.Equal((("Most played in " + DateTime.Now.Year + ": 1,2"), "Most played in 2020: 2"), (await Songs(""), await Songs("?year=2020")));
     }
 }

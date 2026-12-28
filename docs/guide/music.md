@@ -17,6 +17,8 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 - **Pick songs** by genre, artist or maximum length.
 - **Continuous play** keeps adding random songs, so the music never runs out. The button beside My Songs starts it.
 - **Made for you** on the Music page has mixes from what you play, like and rate. A click plays one, with other songs each time.
+- **All albums** on the Music page: sort them by name, artist, age or how often you play them, or pick a genre.
+- **Your listening** (from the Music page) shows what you play most by year. **Play** starts those songs, **Save as playlist** keeps them.
 - **An artist's page** shows the songs of theirs you play most, and similar artists you have. **Not here yet** has their albums you can ask for.
 - **Radio** goes on from the current song with more by the same artist or in the same genre. **Start a radio…** in a song's ⋮ menu begins with that song, and **Radio** on an artist's page with the artist.
 - **Skip an artist or album** so shuffle and continuous play leave it out.

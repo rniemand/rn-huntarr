@@ -52,6 +52,9 @@ public sealed record MediaArtist(Guid InstanceId, string? InstanceName, int Id, 
 public sealed record MediaArtists(List<MediaArtist> Artists, List<MediaUnreachable> Unreachable);
 /// <summary>MEDIA-36: Added: when Lidarr got to know it.</summary>
 public sealed record MediaAlbumCard(Guid InstanceId, string? InstanceName, int Id, string Title, int ArtistId, string Artist, string? Cover, DateTimeOffset? Added);
+/// <summary>MEDIA-102: Genres are its artist's; Plays: this account's, of all its songs.</summary>
+public sealed record MediaAlbumRow(Guid InstanceId, string? InstanceName, int Id, string Title, int ArtistId, string Artist, string? Cover, DateTimeOffset? Added, DateTimeOffset? Released, List<string> Genres, int Plays);
+public sealed record MediaAllAlbums(List<MediaAlbumRow> Albums, List<MediaUnreachable> Unreachable);
 public sealed record MediaAlbums(List<MediaAlbumCard> Added, List<MediaAlbumCard> Recent, List<MediaAlbumCard> Most, List<MediaUnreachable> Unreachable);
 public sealed record MediaArtistPage(int Id, string Name, string? Overview, string? Poster, List<MediaArtistAlbum> Albums, List<string> Genres);
 public sealed record MediaArtistAlbum(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, int Songs);
@@ -64,7 +67,8 @@ public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, str
 public sealed record PastBody(int SeriesId, DateTimeOffset At, List<PastItem> Items);
 public sealed record PastItem(int ItemId, double Duration);
 public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched, double? Position, double? Duration, DateTimeOffset? UpdatedAt,
-    bool UpTo = false); // MEDIA-27: watched, with every downloaded episode before it
+    bool UpTo = false, // MEDIA-27: watched, with every downloaded episode before it
+    DateTimeOffset? On = null); // MEDIA-101: when it was, if not now; with Watched false that time is taken back
 
 /// <summary>My Media: every Sonarr and Radarr instance's playable titles together.</summary>
 public static class MediaEndpoints
@@ -499,10 +503,7 @@ public static class MediaEndpoints
         // MEDIA-36: albums: the newest here, and by what this user played.
         app.MapGet("/api/media/albums", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
-            var user = LikeEndpoints.UserId(ctx);
-            var plays = (await db.TrackPlays.AsNoTracking().Where(p => p.UserId == user)
-                .Join(db.Songs, p => new { p.InstanceId, p.TrackId }, s => new { s.InstanceId, s.TrackId }, (p, s) => new { p.InstanceId, s.AlbumId, p.Count, p.LastPlayedAt }).ToListAsync(ct))
-                .GroupBy(p => (p.InstanceId, p.AlbumId)).ToDictionary(g => g.Key, g => (Count: g.Sum(p => p.Count), Last: g.Max(p => p.LastPlayedAt)));
+            var plays = await AlbumPlays(LikeEndpoints.UserId(ctx), db, ct);
             var read = await Every<List<MediaAlbumCard>>(db, arr, ct, async (i, name, client) =>
             {
                 var artists = LibraryEndpoints.Artists(cache, i, client, refresh == true, ct);
@@ -517,6 +518,22 @@ public static class MediaEndpoints
             (int Count, DateTime Last) Of(MediaAlbumCard a) => plays[(a.InstanceId, a.Id)];
             return new MediaAlbums([.. all.Where(a => a.Added is not null).OrderByDescending(a => a.Added).Take(MediaPlan.Most)], [.. played.OrderByDescending(a => Of(a).Last).Take(MediaPlan.Most)],
                 [.. played.OrderByDescending(a => Of(a).Count).ThenByDescending(a => Of(a).Last).Take(MediaPlan.Most)], Unreachable(ctx.Response, read));
+        });
+
+        // MEDIA-102
+        app.MapGet("/api/media/albums/all", async (bool? refresh, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var plays = await AlbumPlays(LikeEndpoints.UserId(ctx), db, ct);
+            var read = await Every<List<MediaAlbumRow>>(db, arr, ct, async (i, name, client) =>
+            {
+                var artists = LibraryEndpoints.Artists(cache, i, client, refresh == true, ct);
+                var albums = LibraryEndpoints.AllAlbums(cache, i, client, refresh == true, ct);
+                await Task.WhenAll(artists, albums);
+                var by = artists.Result.Value.ToDictionary(a => a.Id);
+                return ([artists.Result, albums.Result], [.. albums.Result.Value.Where(a => a.Statistics?.TrackFileCount > 0 && by.ContainsKey(a.ArtistId)).Select(a => new MediaAlbumRow(i.Id, name, a.Id, a.Title, a.ArtistId,
+                    by[a.ArtistId].ArtistName, SearchIndex.Cover(i.Id, a.Images, "cover"), a.Added, a.ReleaseDate, by[a.ArtistId].Genres ?? [], plays.GetValueOrDefault((i.Id, a.Id)).Count))]);
+            }, music: true);
+            return new MediaAllAlbums([.. read.SelectMany(r => r.Value ?? [])], Unreachable(ctx.Response, read));
         });
 
         // USERS-27
@@ -718,6 +735,8 @@ public static class MediaEndpoints
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["watched"] = ["watched and either movie_id or series_id are required."] });
                 if (body.UpdatedAt is not null && (body.MovieId is null && body.EpisodeId is null || body.Position is not >= 0 || body.Duration is not >= 0))
                     return Results.ValidationProblem(new Dictionary<string, string[]> { ["updated_at"] = ["Needs a movie or an episode, with its position and duration."] });
+                if (body.On is { } on && (body.UpdatedAt is not null || body.UpTo || on > clock.GetUtcNow() || on.Year < 1900))
+                    return Results.ValidationProblem(new Dictionary<string, string[]> { ["on"] = ["Pick a day that has been."] });
                 if (instance.App != (body.MovieId is > 0 ? ArrApp.Radarr : ArrApp.Sonarr)) return Results.NotFound();
                 var (series, ids) = (body.SeriesId ?? 0, new List<int>());
                 if (body.MovieId is { } movie) ids.Add(movie);
@@ -737,7 +756,18 @@ public static class MediaEndpoints
                 }
                 var user = LikeEndpoints.UserId(ctx);
                 var rows = db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && ids.Contains(p.ItemId));
-                if (!watched && body.UpdatedAt is null) await rows.ExecuteDeleteAsync(ct);
+                if (body.On is { } day)
+                {
+                    var then = day.UtcDateTime;
+                    if (!watched) await db.PastViewings.Where(v => v.UserId == user && v.InstanceId == id && ids.Contains(v.ItemId) && v.At == then).ExecuteDeleteAsync(ct);
+                    else
+                    {
+                        // of a season or show only what wasn't watched yet
+                        var seen = body.MovieId is null && body.EpisodeId is null ? await rows.Where(p => p.Watched).Select(p => p.ItemId).ToListAsync(ct) : [];
+                        await Rewatch.Merge(db, user, [.. ids.Except(seen).Select(item => new Viewed(then, true, 0, 0, id, series, item))], ct);
+                    }
+                }
+                else if (!watched && body.UpdatedAt is null) await rows.ExecuteDeleteAsync(ct);
                 else
                 {
                     var now = clock.GetUtcNow().UtcDateTime; // one moment for all: the show goes on after the last of them
@@ -765,6 +795,11 @@ public static class MediaEndpoints
                 return Results.NoContent();
             }));
     }
+
+    private static async Task<Dictionary<(Guid, int), (int Count, DateTime Last)>> AlbumPlays(int user, HuntarrDb db, CancellationToken ct) =>
+        (await db.TrackPlays.AsNoTracking().Where(p => p.UserId == user)
+            .Join(db.Songs, p => new { p.InstanceId, p.TrackId }, s => new { s.InstanceId, s.TrackId }, (p, s) => new { p.InstanceId, s.AlbumId, p.Count, p.LastPlayedAt }).ToListAsync(ct))
+            .GroupBy(p => (p.InstanceId, p.AlbumId)).ToDictionary(g => g.Key, g => (g.Sum(p => p.Count), g.Max(p => p.LastPlayedAt)));
 
     /// <summary>MEDIA-32: a cast and a trailer hardly change.</summary>
     private static readonly TimeSpan MoreFor = TimeSpan.FromDays(7);

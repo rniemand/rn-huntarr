@@ -13,6 +13,7 @@
   import Who from '../../components/Who.svelte';
   import InvitePeople from '../../components/media/InvitePeople.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
+  import PlanNight from '../../components/media/PlanNight.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
 
   // MEDIA-77: choosing something to watch with others, each on their own device: the first title everybody says yes to.
@@ -158,7 +159,8 @@
         <a href={link(now.match)}>{@render picture(now.match)}</a>
         <div><p>You all like</p><h2>{now.match.title}</h2><p class="muted">{facts(now.match)}</p>
           <div class="actions">{#if others}<IconButton labelled tone="primary" icon={icons.users} disabled={busy} label={`Watch ${now.match.title} together`} text="Watch together" onclick={together} />{/if}
-            <IconButton labelled sameTab icon={icons.play} href={link(now.match)} label={`Open ${now.match.title}`} text="Open it" /><button type="button" onclick={again}>Not this one, go on</button></div>
+            <IconButton labelled sameTab icon={icons.play} href={link(now.match)} label={`Open ${now.match.title}`} text="Open it" />
+            <PlanNight id={now.match.instance_id} itemId={String(now.match.id)} title={now.match.title} who={now.members.map((m) => m.name)} /><button type="button" onclick={again}>Not this one, go on</button></div>
           {#if others}<p class="muted small">Watch together plays it on everybody's own device, in step. On one TV? Open it instead.</p>{/if}</div>
       </div>
     {:else if card}

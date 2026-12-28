@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { alongside, secondOf, timeLeft, chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
+import { alongside, eveningOf, secondOf, timeLeft, chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -106,4 +106,10 @@ test('WATCH-64: another language along with the chosen subtitle, of the text one
 
 test('time left is in whole minutes', () => {
   expect([timeLeft(20), timeLeft(62), timeLeft(290)]).toEqual(['Less than a minute left for now', '1 minute left for now', '5 minutes left for now']);
+});
+
+test('a day it was watched is that evening, or now while that is to come', () => {
+  const now = new Date(2026, 11, 28, 12, 0, 7);
+  expect(eveningOf('2026-12-24', now)).toBe(new Date(2026, 11, 24, 20, 0, 7).toISOString());
+  expect(eveningOf('2026-12-28', now)).toBe(now.toISOString());
 });

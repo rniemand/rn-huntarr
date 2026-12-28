@@ -86,7 +86,7 @@
   <p class="muted small">{search.trim() ? `${formatCount(shown.length)} of ${formatCount(songs.length)}` : formatCount(songs.length)} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
   <div class="card table-wrap">
     <table class="stack">
-      <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
+      <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th class="extra">Rating</th><th class="extra">Plays</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
       <tbody>
         {#each paged.rows as song (`${song.instance_id}:${song.track_id}`)}
           {@const on = playingHere(song) && !player.paused}
@@ -95,8 +95,8 @@
             <td class="primary">{song.title || 'Track'}{#if !song.track_file_id} <span class="badge bad">Can't play</span>{/if}</td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}/${song.album_id}`}>{song.album}</a></td>
-            <td class="rate"><RatingStars item={{ instanceId: song.instance_id, trackId: song.track_id }} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
-            <td class="muted" data-label="Plays"><PlayCount item={{ instanceId: song.instance_id, trackId: song.track_id }} /></td>
+            <td class="rate extra"><RatingStars item={{ instanceId: song.instance_id, trackId: song.track_id }} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
+            <td class="muted extra" data-label="Plays"><PlayCount item={{ instanceId: song.instance_id, trackId: song.track_id }} /></td>
             <td class="muted" data-label="Disliked">{date(song.disliked_at)}</td>
             <td class="row-actions">
               <IconButton plain icon={icons.clear} text="Remove" label={`Remove the dislike from ${song.title}`} onclick={() => remove(song)} />
@@ -115,5 +115,8 @@
   .row-actions { white-space: nowrap; text-align: right; width: 1%; }
   .rate, .play { white-space: nowrap; width: 1%; }
   @media (max-width: 600px) { table.stack td.play:not(:empty) ~ td.primary { flex: 1 1 calc(100% - 4rem); } }
+  /* beside the menu on a small window there is no room for all of it; stacked (MOB-10) there is */
+  .table-wrap { container-type: inline-size; }
+  @media (min-width: 601px) { @container (max-width: 680px) { .extra { display: none; } } }
   .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 </style>

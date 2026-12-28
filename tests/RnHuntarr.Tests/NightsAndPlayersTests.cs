@@ -182,6 +182,38 @@ public sealed class NightsAndPlayersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task More_people_are_invited_to_a_movie_night_later()
+    {
+        var at = _clock.GetUtcNow().AddDays(1);
+        var url = $"/api/media/nights/{(long)(await Send(_anna, "POST", "/api/media/nights", new { instance_id = _radarr, item_id = 1, at, users = new[] { _ids[TestApp.Username] } })).Body!["id"]!}";
+        async Task<string> Guests() => string.Join(",", (await Send(_anna, "GET", "/api/media/nights")).Body![0]!["guests"]!.AsArray().Select(g => (string)g!["name"]!));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", url, new { at, note = "", users = new[] { _ids["kid"] } })).Status);
+        Assert.Equal("tester", await Guests()); // over the kid's age limit
+        await Send(_anna, "DELETE", url);
+
+        url = $"/api/media/nights/{(long)(await Send(_anna, "POST", "/api/media/nights", new { instance_id = _radarr, item_id = 2, at, users = new[] { _ids[TestApp.Username] } })).Body!["id"]!}";
+        for (var i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", url, new { at, note = "", users = new[] { _ids["kid"], _ids[TestApp.Username] } })).Status);
+        Assert.Equal("kid,tester", await Guests());
+        await Db(async db => Assert.Equal(["anna invites you to Up (2009)"], await db.InboxMessages.Where(m => m.UserId == _ids["kid"]).Select(m => m.Title).ToListAsync())); // once
+    }
+
+    [Fact] // MEDIA-101
+    public async Task A_movie_can_be_marked_as_watched_on_another_day_and_that_taken_back()
+    {
+        var url = $"/api/media/{_radarr}/watched";
+        var (now, on) = (_clock.GetUtcNow(), _clock.GetUtcNow().AddDays(-6));
+        async Task<string> History() => string.Join(",", (await Send(_anna, "GET", "/api/media/history")).Body!["items"]!.AsArray().Select(i => (now - DateTimeOffset.Parse((string)i!["at"]!, null)).Days));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(_anna, "PUT", url, new { movie_id = 2, watched = true, on = now.AddDays(1) })).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", url, new { movie_id = 2, watched = true, on })).Status);
+        Assert.Equal("6", await History());
+        await Send(_anna, "PUT", url, new { movie_id = 2, watched = true }); // and today
+        await Send(_anna, "PUT", url, new { movie_id = 2, watched = true, on = on.AddDays(3) }); // and in between
+        Assert.Equal("0,3,6", await History());
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", url, new { movie_id = 2, watched = false, on = on.AddDays(3) })).Status);
+        Assert.Equal("0,6", await History());
+    }
+
+    [Fact]
     public async Task Calling_off_a_movie_night_tells_who_would_come()
     {
         var id = (long)(await Send(_anna, "POST", "/api/media/nights", new { instance_id = _sonarr, item_id = 7, at = _clock.GetUtcNow().AddDays(1), users = new[] { _ids["kid"] } })).Body!["id"]!;

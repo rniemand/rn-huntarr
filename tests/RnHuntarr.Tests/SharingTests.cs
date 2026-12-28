@@ -133,6 +133,9 @@ public sealed class SharingTests : IAsyncLifetime
         var kept = Assert.Single((await Send(_anna, "GET", moments)).Body!.AsArray())!;
         Assert.Equal(("Alien", "The table scene", 61.5, "radarr"), ((string)kept["title"]!, (string)kept["note"]!, (double)kept["position"]!, (string)kept["app"]!));
         Assert.Equal((0, HttpStatusCode.NotFound), (await Count(_admin, moments), (await Send(_admin, "DELETE", $"{moments}/{id}")).Status));
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.BadRequest), ((await Send(_admin, "PUT", $"{moments}/{id}", new { note = "Mine" })).Status, (await Send(_anna, "PUT", $"{moments}/{id}", new { note = new string('x', 201) })).Status));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", $"{moments}/{id}", new { note = " Dinner " })).Status);
+        Assert.Equal("Dinner", (string)(await Send(_anna, "GET", moments)).Body![0]!["note"]!);
         Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "DELETE", $"{moments}/{id}")).Status);
         Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NoContent), ((await Send(_admin, "POST", $"{moments}/{id}/restore")).Status, (await Send(_anna, "POST", $"{moments}/{id}/restore")).Status));
         Assert.Equal(1, await Count(_anna, moments));

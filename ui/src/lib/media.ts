@@ -24,6 +24,8 @@ export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] 
 export interface MediaArtist { instance_id: string; instance_name: string | null; id: number; name: string; poster: string | null; songs: number; genres: string[] }
 export interface MediaArtists { artists: MediaArtist[]; unreachable: Unreachable[] }
 export interface ArtistAlbum { id: number; title: string; type: string | null; release_date: string | null; cover: string | null; songs: number }
+/** MEDIA-102 */
+export interface AlbumRow extends AlbumCard { released: string | null; genres: string[]; plays: number }
 /** MEDIA-36 */
 export interface AlbumCard { instance_id: string; instance_name: string | null; id: number; title: string; artist_id: number; artist: string; cover: string | null; added: string | null }
 export interface MediaAlbums { added: AlbumCard[]; recent: AlbumCard[]; most: AlbumCard[]; unreachable: Unreachable[] }

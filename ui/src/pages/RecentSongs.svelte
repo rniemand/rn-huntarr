@@ -52,7 +52,7 @@
 {#if all.length && !songs.length}
   <p class="muted">No recently played song matches. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button></p>
 {:else if !songs.length}
-  <p class="muted">Nothing played yet in this browser. The last 50 songs you play show up here.</p>
+  <p class="muted">Nothing played yet. The last 50 songs you play show up here.</p>
 {:else}
   <SongBulk items={items.filter((i) => picker.ids.has(keyOf(i)))} onclear={() => picker.clear()} />
   <div class="card table-wrap">

@@ -84,6 +84,7 @@
           {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
       {/if}
+      <IconButton labelled sameTab icon={icons.skipAlbum} href="/media/albums" label="Every album, to sort and filter" text="All albums" />
       <IconButton labelled sameTab icon={icons.history} href="/media/listening" label="Your listening: hours, songs and artists by year" text="Your listening" />
       <IconButton labelled sameTab icon={icons.follow} href="/media/following" label="The artists you follow" text="Following" />
       <IconButton icon={icons.refresh} label="Reload from Lidarr" busy={artists.read.reloading} onclick={() => { artists.read.load(true).catch(failed); albums.read.load(true).catch(() => {}); }} />
@@ -102,8 +103,8 @@
     {#if albums.data && !genre}
       {@const key = (a: AlbumCard) => `${a.instance_id}/${a.id}`}
       <MediaRow title="Recently played" list={albums.data.recent} {key} card={album} />
-      <MediaRow title="Recently added albums" list={albums.data.added} {key} card={album} />
-      <MediaRow title="Most played" list={albums.data.most} {key} card={album} />
+      <MediaRow title="Recently added albums" href="/media/albums?sort=added" list={albums.data.added} {key} card={album} />
+      <MediaRow title="Most played" href="/media/albums?sort=plays" list={albums.data.most} {key} card={album} />
     {/if}
     {#if (albums.data || mixes.length) && !genre}<h2>Artists</h2>{/if}
     {#if !all.length}<p class="muted">No artist has this genre. <button type="button" class="link" onclick={() => (genre = '')}>Show all</button></p>{/if}

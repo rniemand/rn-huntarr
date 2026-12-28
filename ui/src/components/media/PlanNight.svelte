@@ -10,7 +10,7 @@
   import Who from '../Who.svelte';
 
   // MEDIA-99: invites others to watch this together at a day and time. Those whose age limit keeps it from them aren't listed.
-  let { id, itemId, title }: { id: string; itemId: string; title: string } = $props();
+  let { id, itemId, title, who = [] }: { id: string; itemId: string; title: string; who?: string[] } = $props(); // who: ticked to begin with
   let open = $state(false);
   let others = $state<{ id: number; username: string }[]>([]);
   let users = $state<number[]>([]);
@@ -23,7 +23,7 @@
     try {
       others = await get<typeof others>(`/api/media/${id}/recommend/${itemId}`);
       const now = new Date();
-      [users, note, at, least] = [others.length === 1 ? [others[0].id] : [], '', localInput(evening(now)), localInput(now)];
+      [users, note, at, least] = [others.length === 1 ? [others[0].id] : others.filter((o) => who.includes(o.username)).map((o) => o.id), '', localInput(evening(now)), localInput(now)];
       open = true;
     } catch (e) {
       toast(message(e), false);

@@ -230,15 +230,15 @@
   {:else if list && named?.rules && !all.length}
     <p class="muted">Nothing fits its rules now.</p>
   {:else if list && !all.length}
-    <p class="muted">Nothing here yet. Press Lists on a movie's or show's page to add it.</p>
+    <p class="muted">Nothing here yet. Press Lists on a movie's or show's page to add it, or Select under <a href="/media/movies">Movies</a> or <a href="/media/shows">Shows</a> to add several.</p>
   {:else if !all.length && kind === 'list'}
-    <p class="muted">Nothing here yet. Press My List on a movie's or show's page to keep it here for later.</p>
+    <p class="muted">Nothing here yet. Press My List on a movie's or show's page to keep it here for later, or Select under <a href="/media/movies">Movies</a> or <a href="/media/shows">Shows</a> to add several.</p>
   {:else if !all.length}
     {#if !data.unreachable.length}<p class="muted">No {noun} to play yet. They show here once {kind === 'movie' ? 'Radarr' : 'Sonarr'} has downloaded one.</p>{/if}
   {:else if !shown.length}
     <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = seen = length = decade = rating = sound = subtitles = ''; }}>Clear the filters</button></p>
   {:else}
-    <MediaBulk {picker} {shown} list={named} />
+    <MediaBulk {picker} {shown} list={named} mine={kind === 'list' && !list} />
     <Scrubber names={lettered ? shown.map((t) => t.title) : []} {items} label={`Jump to ${noun} by letter`}>
       <MediaTiles titles={shown} kinds={kind === 'list'} bind:items {picker} />
     </Scrubber>

@@ -13,7 +13,8 @@ public sealed record NightGuest(string Name, bool? Coming);
 public sealed record NightOut(long Id, string Kind, Guid InstanceId, int ItemId, string Title, string Note, DateTimeOffset At, string Host, bool Mine, bool? Coming, List<NightGuest> Guests, bool Open);
 public sealed record NightBody(Guid InstanceId, int ItemId, DateTimeOffset At, List<int>? Users, string? Note);
 public sealed record NightAnswer(bool? Coming);
-public sealed record NightChange(DateTimeOffset At, string? Note);
+/// <summary>Users: who is invited too, now.</summary>
+public sealed record NightChange(DateTimeOffset At, string? Note, List<int>? Users = null);
 
 /// <summary>MEDIA-99: watching together, planned. The room (WATCH-45) is made when the first one presses Start; which it is, is kept in memory.</summary>
 public sealed class MovieNights(Together rooms, TimeProvider clock)
@@ -113,19 +114,33 @@ public sealed class MovieNights(Together rooms, TimeProvider clock)
         });
 
         // Another time, or another note. Who said yes still comes, and is told; who said no is asked again, as it may suit them now.
-        app.MapPut("/api/media/nights/{nightId:long}", async (long nightId, NightChange body, HttpContext ctx, HuntarrDb db, WebPush push, TimeProvider clock, CancellationToken ct) =>
+        app.MapPut("/api/media/nights/{nightId:long}", async (long nightId, NightChange body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, WebPush push, TimeProvider clock, CancellationToken ct) =>
         {
             var (user, now, at, note) = (LikeEndpoints.UserId(ctx), clock.GetUtcNow().UtcDateTime, body.At.UtcDateTime, body.Note?.Trim() ?? "");
             if (await db.MovieNights.SingleOrDefaultAsync(n => n.Id == nightId && n.UserId == user, ct) is not { } night || night.At <= now - Over) return Gone();
             var moved = Math.Abs((at - night.At).TotalMinutes) >= 1; // the page's field has whole minutes
             if (Wrong(moved ? at : now, note, now) is { } wrong) return wrong;
+            var invited = await db.MovieNightGuests.Where(g => g.NightId == nightId).Select(g => g.UserId).ToListAsync(ct);
+            List<int> more = [];
+            if (body.Users is { Count: > 0 } users)
+            {
+                var asked = await LibraryEndpoints.With(null, night.InstanceId, db, arr, ct, async (client, i) =>
+                {
+                    if (await Inbox.Title(ctx, cache, i, client, night.ItemId, false, ct) is not { } title) return Results.NotFound();
+                    more = [.. (await Inbox.Others(db, ctx, Inbox.Sees(title, ages.Of(i.Id, night.ItemId)), ct)).Select(o => o.Id).Intersect(users).Except(invited)];
+                    return Results.NoContent();
+                });
+                if (asked is not Microsoft.AspNetCore.Http.HttpResults.NoContent) return asked;
+            }
+            db.MovieNightGuests.AddRange(more.Select(u => new MovieNightGuest { NightId = nightId, UserId = u }));
             night.Note = note;
             if (moved) (night.At, night.Reminded) = (at, at <= now + Remind);
             await db.SaveChangesAsync(ct);
+            var text = $"{When(night.At, clock)}{(note.Length > 0 ? $". “{note}”" : "")}";
+            if (more.Count > 0) await push.Tell(PushKinds.Recommended, more, $"{Name(ctx)} invites you to {night.Title}", $"{text}. Open this to answer.", Page(nightId), user);
             if (!moved) return Results.NoContent();
             await db.MovieNightGuests.Where(g => g.NightId == nightId && g.Coming == false).ExecuteUpdateAsync(u => u.SetProperty(g => g.Coming, (bool?)null), CancellationToken.None);
-            var to = await db.MovieNightGuests.Where(g => g.NightId == nightId).Select(g => g.UserId).ToListAsync(CancellationToken.None);
-            await push.Tell(PushKinds.Recommended, to, $"{Name(ctx)} moved {night.Title}", $"Now {When(at, clock)}{(note.Length > 0 ? $". “{note}”" : "")}. Open this if you can't come, or now can.", Page(nightId), user);
+            await push.Tell(PushKinds.Recommended, invited, $"{Name(ctx)} moved {night.Title}", $"Now {text}. Open this if you can't come, or now can.", Page(nightId), user);
             return Results.NoContent();
         });
 

@@ -17,7 +17,7 @@ public static partial class UserAccess
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
         "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/languages", "GET /api/media/{id}/coming/{itemId}", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
-        "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening", "GET /api/media/ratings",
+        "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening", "GET /api/media/listening/songs", "GET /api/media/ratings",
         "PUT /api/media/{id}/hidden/{itemId}", "DELETE /api/media/{id}/hidden/{itemId}", // MEDIA-97
         "GET /api/media/nights", "POST /api/media/nights", "PUT /api/media/nights/{nightId}", "DELETE /api/media/nights/{nightId}", "POST /api/media/nights/{nightId}/answer", "POST /api/media/nights/{nightId}/start", // MEDIA-99
         "GET /api/players", "PUT /api/players/{playerId}", "DELETE /api/players/{playerId}", "POST /api/players/{playerId}/take", "POST /api/players/{playerId}/give", // PLAY-49
@@ -55,12 +55,12 @@ public static partial class UserAccess
         "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "POST /api/media/picks/{code}/watch", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
         "GET /api/media/invite/{what}/{code}", "POST /api/media/invite/{what}/{code}", // MEDIA-83
         "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "POST /api/watch-together/{code}/react", "GET /api/watch-together/{code}/events",
-        "GET /api/media/moments", "POST /api/media/moments", "DELETE /api/media/moments/{momentId}", "POST /api/media/moments/{momentId}/restore", // WATCH-65
+        "GET /api/media/moments", "POST /api/media/moments", "PUT /api/media/moments/{momentId}", "DELETE /api/media/moments/{momentId}", "POST /api/media/moments/{momentId}/restore", // WATCH-65
         "POST /api/media/history/import", // MEDIA-90
         "GET /api/listen-together", "POST /api/listen-together", "POST /api/listen-together/{code}", "GET /api/listen-together/{code}/events", // PLAY-47
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music
-        "GET /api/media/artists", "GET /api/media/albums", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",
+        "GET /api/media/artists", "GET /api/media/albums", "GET /api/media/albums/all", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",
         $"GET {I}/trackfiles/{{fileId}}/stream", $"GET {I}/trackfiles/{{fileId}}/loudness", $"POST {I}/trackfiles/{{fileId}}/speaker", $"GET {I}/albums/{{albumId}}/download", $"GET {I}/artists/{{artistId}}/tracks",
         $"GET {I}/shuffle", $"GET {I}/song-filters", $"GET {I}/songs/{{trackId}}/genres", $"POST {I}/lyrics/{{trackId}}/lookup",
         // songs lists

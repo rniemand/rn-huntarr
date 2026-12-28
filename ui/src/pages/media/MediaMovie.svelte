@@ -35,6 +35,7 @@
   import MoreLike from '../../components/media/MoreLike.svelte';
   import Overview from '../../components/Overview.svelte';
   import TvButton from '../../components/TvButton.svelte';
+  import WatchedOn from '../../components/media/WatchedOn.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
 
   // MEDIA-11: a movie to watch. Its files are managed in the Radarr library.
@@ -117,6 +118,7 @@
         {/if}
         <TitleMenu title={movie.title}><!-- MEDIA-73 -->
           <NamedLists {id} itemId={movieId} title={movie.title} />
+          {#if movie.has_file && known}<WatchedOn {id} {movieId} title={movie.title} was={progress} onmarked={reread} />{/if}
           {#if movie.has_file}<Recommend {id} itemId={movieId} title={movie.title} />{/if}
           {#if progress?.watched}<Recommend together {id} itemId={movieId} title={movie.title} />{/if}
           {#if movie.has_file}<PlanNight {id} itemId={movieId} title={movie.title} />{/if}

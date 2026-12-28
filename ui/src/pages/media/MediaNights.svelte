@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, message, post, put } from '../../lib/api';
+  import { api, get, message, post, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { loadNights, localInput, nights, whenOf, type Night } from '../../lib/nights.svelte';
   import { poller } from '../../lib/poll';
@@ -38,17 +38,21 @@
   const start = (n: Night) => run(n, async () => navigate((await post<{ url: string }>(`/api/media/nights/${n.id}/start`)).url));
   let changing = $state.raw<Night | null>(null);
   let [at, least, note] = $state(['', '', '']);
+  let others = $state.raw<{ id: number; username: string }[]>([]); // who could be asked too
+  let more = $state<number[]>([]);
   function change(n: Night) {
+    [others, more] = [[], []];
+    get<typeof others>(`/api/media/${n.instance_id}/recommend/${n.item_id}`).then((all) => { if (changing === n) others = all.filter((o) => !n.guests.some((g) => g.name === o.username)); }).catch(() => {}); // an extra
     const now = localInput(new Date());
     [changing, at, note] = [n, localInput(new Date(n.at)), n.note];
     least = at < now ? at : now; // one that has begun can have another note
   }
   const save = (n: Night) => run(n, async () => {
     const moved = at !== localInput(new Date(n.at));
-    await put(`/api/media/nights/${n.id}`, { at: moved ? new Date(at).toISOString() : n.at, note });
+    await put(`/api/media/nights/${n.id}`, { at: moved ? new Date(at).toISOString() : n.at, note, users: more });
     changing = null;
     await loadNights();
-    toast(moved ? `Moved ${n.title}: ${whenOf(new Date(at).toISOString())}. Everyone you invited gets a message.` : 'Changed the note.');
+    toast(moved ? `Moved ${n.title}: ${whenOf(new Date(at).toISOString())}. Everyone you invited gets a message.` : more.length ? `Invited ${more.length === 1 ? others.find((o) => o.id === more[0])?.username : `${more.length} more`} to ${n.title}.` : 'Changed the note.');
   });
   const callOff = (n: Night) => run(n, async () => {
     await api('DELETE', `/api/media/nights/${n.id}`);
@@ -99,6 +103,12 @@
   <form onsubmit={(e) => { e.preventDefault(); if (changing) void save(changing); }}>
     <label>When <input type="datetime-local" bind:value={at} min={least} required /></label>
     <label>Note <input bind:value={note} maxlength="200" placeholder="I bring popcorn (optional)" /></label>
+    {#if others.length}
+      <fieldset>
+        <legend>Invite too</legend>
+        {#each others as o (o.id)}<label class="check"><input type="checkbox" bind:group={more} value={o.id} /> <Who name={o.username} /></label>{/each}
+      </fieldset>
+    {/if}
     <p class="muted small">With another time, everyone you invited gets a message. Who comes, still comes; who couldn't is asked again.</p>
     <div class="actions"><button type="button" onclick={() => (changing = null)}>Cancel</button> <button class="primary" disabled={busy !== 0 || !at}>Save</button></div>
   </form>
@@ -111,5 +121,7 @@
   h2 a { color: inherit; }
   ul { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; list-style: none; margin: 0.5rem 0 0; padding: 0; }
   .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }
+  legend { margin-bottom: 0.4rem; font-weight: 600; }
   .actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
 </style>

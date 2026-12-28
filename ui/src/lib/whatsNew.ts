@@ -2,6 +2,11 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.328', date: '2026-12-28', title: 'All your albums', text: 'On one page, by name, artist, age or how often you play them.', link: ['/media/albums', 'Albums'] },
+  { version: '0.2.328', date: '2026-12-28', title: 'Play your most played', text: 'Your listening can play the songs you played most in a year, or make a playlist of them.', link: ['/media/listening', 'Your listening'] },
+  { version: '0.2.328', date: '2026-12-28', title: 'Watched it last week?', text: 'Under More on a movie’s page you can say on which day.' },
+  { version: '0.2.328', date: '2026-12-28', title: 'One more for movie night', text: 'Change can invite more people. Picked something together? Plan a night for it right there.', link: ['/media/nights', 'Movie nights'] },
+  { version: '0.2.328', date: '2026-12-28', title: 'Find that moment', text: 'Search your saved moments, and change their notes.', link: ['/media/moments', 'Your moments'] },
   { version: '0.2.327', date: '2026-12-28', title: 'Move a movie night', text: 'Change sets another time or note. Everyone you invited hears of it, and who couldn’t come is asked again.', link: ['/media/nights', 'Movie nights'] },
   { version: '0.2.327', date: '2026-12-28', title: 'Radio from anywhere', text: 'Start one from a song’s ⋮ menu, or from an artist’s page.' },
   { version: '0.2.327', date: '2026-12-28', title: 'Albums that aren’t here', text: 'An artist’s page shows them under Not here yet, and you can ask for one.' },

@@ -10,7 +10,7 @@
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { loadContinue, loadProgress, resumeAt, restorePlace, restorePlaces, type Next, type Progress } from '../../lib/watch';
+  import { loadContinue, loadProgress, resumeAt, restorePlace, restorePlaces, eveningOf, today, unmarkOn, type Next, type Progress } from '../../lib/watch';
   import { session } from '../../lib/session.svelte';
   import { hideSpoilers, spoilers } from '../../lib/spoilers.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
@@ -135,6 +135,8 @@
   // MEDIA-63: once for a season whose episodes are all alike, else at each
   const alike = $derived(new Set(listed.map((e) => spokenText(e).whole)).size === 1);
   let marking = $state<string | null>(null); // what is being marked: an episode's id, 'season' or 'show'
+  let day = $state('');
+  $effect(() => { if (!asking) day = ''; });
   let asking = $state<'' | 'season' | 'show'>(''); // marking forgets the place in each episode
   const all = $derived(asking === 'season' ? listed : here); // of what is asked about
   const unmark = $derived(done(all));
@@ -167,10 +169,11 @@
     const [what, season, watched] = [asking as 'season' | 'show', asking === 'season' ? open : undefined, !unmark];
     const was = episodes.filter((e) => (e.has_file || !watched) && (season === undefined || e.season_number === season))
       .map((e): [number, Progress | undefined] => [e.id, progress[e.id]]).filter(([, p]) => watched || p);
-    if (!(await mark(what, watched, { season }))) return;
+    const on = watched && day ? eveningOf(day) : undefined; // MEDIA-101
+    if (!(await mark(what, watched, { season, on }))) return;
     toast(`Marked ${season === undefined ? show!.title : named(season)} as ${watched ? 'watched' : 'not watched'}.`, true, { label: 'Undo', run: async () => {
       marking = what;
-      await restorePlaces(id, { series_id: Number(seriesId), season }, was).catch(failed);
+      await restorePlaces(id, { series_id: Number(seriesId), season }, was).then(async () => { if (on) await unmarkOn(id, { series_id: Number(seriesId), season }, on); }).catch(failed);
       await reread().catch(failed);
       marking = null;
     } });
@@ -198,7 +201,7 @@
       again = false;
     }
   }
-  async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number; up_to?: boolean } = {}) {
+  async function mark(what: string, watched: boolean, of: { season?: number; episode_id?: number; up_to?: boolean; on?: string } = {}) {
     marking = what;
     try {
       await put(`/api/media/${id}/watched`, { series_id: Number(seriesId), watched, ...of });
@@ -343,6 +346,8 @@
 <Modal bind:open={() => asking !== '', (v) => { if (!v) asking = ''; }} title={`Mark ${asking || 'show'} as ${unmark ? 'not watched' : 'watched'}`}>
   <p>Mark {all.length === 1 ? 'the' : 'all'} <Count n={all.length} /> {unmark ? '' : 'downloaded '}{all.length === 1 ? 'episode' : 'episodes'} of
     <strong>{show?.title}{asking === 'season' && open !== undefined ? ` · ${named(open)}` : ''}</strong> as {unmark ? 'not watched' : 'watched'}? Where you were in each is forgotten.</p>
+  {#if !unmark}<label>Watched on another day? <input type="date" bind:value={day} max={today()} min="1900-01-01" /></label>
+    {#if day}<p class="muted small">Episodes that are marked as watched already keep their day.</p>{/if}{/if}
   <div class="buttons">
     <button type="button" onclick={() => (asking = '')}>Cancel</button>
     <button type="button" class="primary" disabled={marking !== null} onclick={markAll}>{unmark ? 'Mark as not watched' : 'Mark as watched'}</button>

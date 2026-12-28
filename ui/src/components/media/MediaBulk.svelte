@@ -15,9 +15,10 @@
   import IconButton from '../IconButton.svelte';
   import Modal from '../Modal.svelte';
   import Whose from '../Whose.svelte';
+  import TitleMenu from './TitleMenu.svelte';
 
-  // MEDIA-30: the bar shown while selecting in My Media: marks the ticked titles, or puts them on My List or another one, together. list: the one shown.
-  let { picker, shown, list: here }: { picker: Picker<string>; shown: MediaTitle[]; list?: NamedList } = $props(); // shown: only these count as ticked
+  // MEDIA-30: the bar shown while selecting in My Media: marks the ticked titles, or puts them on My List or another one, together. list: the one shown; mine: that is My List.
+  let { picker, shown, list: here, mine = false }: { picker: Picker<string>; shown: MediaTitle[]; list?: NamedList; mine?: boolean } = $props(); // shown: only these count as ticked
 
   const picked = $derived(shown.filter((t) => picker.ids.has(keyOf(t))));
   const count = (n: number) => `${formatCount(n)} title${n === 1 ? '' : 's'}`;
@@ -90,8 +91,12 @@
     }));
     await reread();
   }
+  const taking = $derived(mine || (!!here && !here.rules)); // on a list, taking off comes first
   const ask = (watched: boolean) => (shows ? (asking = watched) : void mark(watched));
 </script>
+
+{#snippet onOne()}<IconButton labelled icon={icons.playlist} text="Put on a list…" label="Put the selected titles on a list with a name" disabled={!picked.length} onclick={() => { choosing = true; void rereadLists(); }} />{/snippet}
+{#snippet offMine()}<IconButton labelled icon={icons.clear} text="Off My List" label="Take the selected titles off My List" disabled={!picked.some((t) => t.listed)} onclick={() => list(false)} />{/snippet}
 
 {#if picker.on}
   <div class="bulk edit" bind:offsetHeight={height} role="toolbar" aria-label="Selected titles">
@@ -102,13 +107,17 @@
     {:else}
       <strong class="small" role="status"><Count n={picked.length} /> selected</strong>
       <button type="button" class="link small" disabled={!shown.length} onclick={() => (picker.ids = pickPage(picker.ids, shown.map(keyOf)))}>{shown.length > 0 && picked.length === shown.length ? 'Select none' : 'Select all'}</button>
-      <IconButton labelled icon={icons.markWatched} text="Watched" label="Mark the selected titles as watched" disabled={!picked.length} onclick={() => ask(true)} />
-      <IconButton labelled icon={icons.reset} text="Not watched" label="Mark the selected titles as not watched" disabled={!picked.length} onclick={() => ask(false)} />
-      <IconButton labelled icon={icons.playlistAdd} text="Add to My List" label="Add the selected titles to My List" disabled={!picked.some((t) => !t.listed)} onclick={() => list(true)} />
-      <IconButton labelled icon={icons.clear} text="Off My List" label="Take the selected titles off My List" disabled={!picked.some((t) => t.listed)} onclick={() => list(false)} />
-      <IconButton labelled icon={icons.playlist} text="Put on a list…" label="Put the selected titles on a list with a name" disabled={!picked.length} onclick={() => { choosing = true; void rereadLists(); }} />
-      {#if here && !here.rules}<IconButton labelled icon={icons.clear} text="Off this list" label={`Take the selected titles off ${here.name}`} disabled={!picked.length} onclick={() => onList(here, false)} />{/if}
       <button type="button" class="link small" onclick={() => picker.toggle()}>Done</button>
+      <span class="row"></span>
+      <IconButton labelled icon={icons.markWatched} text="Watched" label="Mark the selected titles as watched" disabled={!picked.length} onclick={() => ask(true)} />
+      {#if taking}{#if here}<IconButton labelled icon={icons.clear} text="Off this list" label={`Take the selected titles off ${here.name}`} disabled={!picked.length} onclick={() => onList(here, false)} />{:else}{@render offMine()}{/if}
+      {:else}{@render onOne()}{/if}
+      <TitleMenu title="the selected titles">
+        {#if taking}{@render onOne()}{/if}
+        <IconButton labelled icon={icons.playlistAdd} text="Add to My List" label="Add the selected titles to My List" disabled={!picked.some((t) => !t.listed)} onclick={() => list(true)} />
+        {#if !mine}{@render offMine()}{/if}
+        <IconButton labelled icon={icons.reset} text="Not watched" label="Mark the selected titles as not watched" disabled={!picked.length} onclick={() => ask(false)} />
+      </TitleMenu>
     {/if}
   </div>
 {/if}
@@ -133,5 +142,8 @@
 
 <style>
   /* as BulkEdit's: in view while the posters scroll */
+  .row { flex-basis: 100%; height: 0; } /* on a phone what to do is a line of its own */
+  @media (min-width: 601px) { .row { display: none; } }
+  @media (max-width: 600px) { .bulk { column-gap: 0.4rem; } .bulk > :global(.icon-btn.labelled) { padding-inline: 0.55rem; } }
   .edit { position: sticky; top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.25rem); z-index: 6; margin-bottom: 1rem; }
 </style>

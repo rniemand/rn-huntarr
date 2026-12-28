@@ -14,6 +14,7 @@ public sealed record ListeningYear(int Year, List<int> Years, double Seconds, in
 public static class Listening
 {
     private const int Most = 10;
+    public const int MostSongs = 50;
 
     /// <summary>What was counted by day, and of what was only counted (from before PLAY-39) all of it on the day it was last played.</summary>
     public static List<ListenedDay> All(IEnumerable<ListenedDay> daily, IEnumerable<TrackPlay> plays, TimeZoneInfo zone)
@@ -28,14 +29,32 @@ public static class Listening
         return all;
     }
 
-    public static void MapListeningEndpoints(this IEndpointRouteBuilder app) =>
+    /// <summary>What an account played in a year (null: the last with something), and the years there are.</summary>
+    private static async Task<(int Year, List<int> Years, List<ListenedDay> Rows)> Of(int user, int? year, HuntarrDb db, TimeProvider clock, CancellationToken ct)
+    {
+        var all = All(await db.ListenedDays.AsNoTracking().Where(d => d.UserId == user).ToListAsync(ct), await db.TrackPlays.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct), clock.LocalTimeZone);
+        var years = all.Select(d => d.Day.Year).Distinct().OrderDescending().ToList();
+        var shown = year ?? years.FirstOrDefault(clock.GetLocalNow().Year);
+        return (shown, years, all.FindAll(d => d.Day.Year == shown));
+    }
+
+    public static void MapListeningEndpoints(this IEndpointRouteBuilder app)
+    {
+        // PLAY-52: the songs played most that year, to play
+        app.MapGet("/api/media/listening/songs", async (int? year, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (shown, _, rows) = await Of(LikeEndpoints.UserId(ctx), year, db, clock, ct);
+            // twice as many: some may be gone since
+            var most = rows.GroupBy(d => (d.InstanceId, d.TrackId)).Select(g => (g.Key, Count: g.Sum(d => d.Count))).OrderByDescending(s => s.Count).ThenBy(s => s.Key.TrackId).Take(2 * MostSongs).ToList();
+            var ids = most.ConvertAll(s => s.Key.TrackId);
+            var songs = (await db.Songs.AsNoTracking().Where(s => ids.Contains(s.TrackId)).ToListAsync(ct)).ToDictionary(s => (s.InstanceId, s.TrackId));
+            var (tracks, errors) = await TrackLookup.Resolve([.. most.Select(s => songs.GetValueOrDefault(s.Key)).OfType<Song>().Select(s => new TrackRef(s.InstanceId, s.TrackId, s.ArtistId, s.AlbumId, s.Title, s.Artist, s.Album))], db, arr, ct);
+            return new MixSongs($"Most played in {shown}", [.. tracks.OfType<ResolvedTrack>().Where(t => t.TrackFileId > 0).Take(MostSongs)], errors);
+        });
+
         app.MapGet("/api/media/listening", async (int? year, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct) =>
         {
-            var user = LikeEndpoints.UserId(ctx);
-            var all = All(await db.ListenedDays.AsNoTracking().Where(d => d.UserId == user).ToListAsync(ct), await db.TrackPlays.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct), clock.LocalTimeZone);
-            var years = all.Select(d => d.Day.Year).Distinct().OrderDescending().ToList();
-            var shown = year ?? years.FirstOrDefault(clock.GetLocalNow().Year);
-            var rows = all.Where(d => d.Day.Year == shown).ToList();
+            var (shown, years, rows) = await Of(LikeEndpoints.UserId(ctx), year, db, clock, ct);
             var ids = rows.Select(d => d.TrackId).Distinct().ToList();
             var songs = new Dictionary<(Guid, int), Song>();
             foreach (var some in ids.Chunk(500))
@@ -67,4 +86,5 @@ public static class Listening
                 [.. known.SelectMany(h => h.Song.Genres.Split('|', StringSplitOptions.RemoveEmptyEntries).Distinct().Select(g => (Genre: g, h.Seconds))).GroupBy(g => g.Genre)
                     .Select(g => new ListenedGenre(g.Key, g.Sum(x => x.Seconds))).OrderByDescending(g => g.Seconds).ThenBy(g => g.Name, StringComparer.Ordinal).Take(Most)], Viewing.Streak(rows.Select(d => d.Day)));
         });
+    }
 }

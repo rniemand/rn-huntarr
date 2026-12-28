@@ -48,6 +48,7 @@
     MediaMusic: () => import('./pages/media/MediaMusic.svelte'),
     MediaArtist: () => import('./pages/media/MediaArtist.svelte'),
     MediaHistory: () => import('./pages/media/MediaHistory.svelte'),
+    MediaAlbums: () => import('./pages/media/MediaAlbums.svelte'),
     MediaListening: () => import('./pages/media/MediaListening.svelte'),
     MediaViewing: () => import('./pages/media/MediaViewing.svelte'),
     Offline: () => import('./pages/Offline.svelte'), // PLAY-42
@@ -277,6 +278,8 @@
       {@render page(lazy.MediaHistory)}
     {:else if route.path === '/media/viewing'}
       {@render page(lazy.MediaViewing)}
+    {:else if route.path === '/media/albums'}
+      {@render page(lazy.MediaAlbums)}
     {:else if route.path === '/media/listening'}
       {@render page(lazy.MediaListening)}
     {:else if route.path === '/media/downloads'}

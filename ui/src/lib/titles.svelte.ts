@@ -3,7 +3,7 @@
 import { get } from './api';
 import { Cached } from './cache.svelte';
 import type { Spoken } from './spoken';
-import type { Files, MediaAlbums, MediaArtists, MediaBecause, MediaCollections, MediaHome, MediaTitle, MediaTitles } from './media';
+import type { AlbumRow, Unreachable, Files, MediaAlbums, MediaArtists, MediaBecause, MediaCollections, MediaHome, MediaTitle, MediaTitles } from './media';
 
 class Kept<T> {
   data = $state.raw<T | null>(null);
@@ -34,6 +34,7 @@ export const because = new Kept<MediaBecause[]>('/api/media/because'); // MEDIA-
 export const collections = new Kept<MediaCollections>('/api/media/collections'); // MEDIA-38
 export const artists = new Kept<MediaArtists>('/api/media/artists'); // USERS-26
 export const albums = new Kept<MediaAlbums>('/api/media/albums'); // MEDIA-36
+export const allAlbums = new Kept<{ albums: AlbumRow[]; unreachable: Unreachable[] }>('/api/media/albums/all'); // MEDIA-102
 /** USERS-25: the enabled libraries, which say what My Media has; null until known. */
 export const sources = $state<{ list: { instance_id: string; app: string; name: string; primary: boolean }[] | null }>({ list: null });
 let asking: Promise<void> | null = null; // the side panel and the page ask at the same moment

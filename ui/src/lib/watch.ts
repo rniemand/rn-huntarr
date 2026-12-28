@@ -215,6 +215,26 @@ export async function restorePlaces(instance: string, of: { series_id: number; s
   for (const [episode_id, p] of [...was.filter(([, p]) => !p?.updated_at), ...had]) await restorePlace(instance, { series_id: of.series_id, episode_id }, p);
 }
 
+/** MEDIA-101: today, for the day's field, which wants 2026-12-28 (as Swedish has it). */
+export const today = () => new Date().toLocaleDateString('sv-SE');
+/** That evening, or now when it is still to come. */
+export function eveningOf(day: string, now = new Date()): string {
+  const at = new Date(`${day}T20:00`);
+  at.setSeconds(now.getSeconds(), now.getMilliseconds()); // unlike another one that day, so Undo takes back only this one
+  return (at > now ? now : at).toISOString();
+}
+/** MEDIA-101: watched on a day (2026-12-24) in place of now; the moment it got. */
+export async function markOn(instance: string, of: { movie_id: number } | { series_id: number; season?: number }, day: string): Promise<string> {
+  const on = eveningOf(day);
+  await put(`/api/media/${instance}/watched`, { ...of, watched: true, on });
+  return on;
+}
+/** Takes markOn back: the place as it was, and out of the history. A season's or show's places are put back apart (restorePlaces). */
+export async function unmarkOn(instance: string, of: Parameters<typeof markOn>[1], on: string, was?: Progress) {
+  if ('movie_id' in of) await restorePlace(instance, of, was);
+  await put(`/api/media/${instance}/watched`, { ...of, watched: false, on });
+}
+
 /** Once the place saved last is there. */
 export const saved = () => saving;
 

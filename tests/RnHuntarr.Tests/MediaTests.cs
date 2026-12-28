@@ -356,7 +356,7 @@ public sealed class MediaTests : IAsyncLifetime
     public async Task Albums_are_the_newest_and_what_was_played()
     {
         var lidarr = await Create("lidarr", "music");
-        _more["artist"] = """[{"id": 1, "artistName": "Band", "statistics": {"trackFileCount": 2}}]""";
+        _more["artist"] = """[{"id": 1, "artistName": "Band", "genres": ["Rock"], "statistics": {"trackFileCount": 2}}]""";
         _more["album"] = """
             [{"id": 1, "artistId": 1, "title": "Old", "added": "2020-01-01T00:00:00Z", "statistics": {"trackFileCount": 1}}, {"id": 2, "artistId": 1, "title": "New", "added": "2024-01-01T00:00:00Z", "statistics": {"trackFileCount": 1}},
              {"id": 3, "artistId": 1, "title": "Empty", "added": "2025-01-01T00:00:00Z", "statistics": {"trackFileCount": 0}}]
@@ -375,6 +375,8 @@ public sealed class MediaTests : IAsyncLifetime
         var albums = JsonNode.Parse(await _http.GetStringAsync("/api/media/albums"))!;
         string Names(string row) => string.Join(", ", albums[row]!.AsArray().Select(a => (string)a!["title"]!));
         Assert.Equal(("New, Old", "New, Old", "Old, New", "Band"), (Names("added"), Names("recent"), Names("most"), (string?)albums["added"]![0]!["artist"]));
+        var all = JsonNode.Parse(await _http.GetStringAsync("/api/media/albums/all"))!["albums"]!.AsArray(); // MEDIA-102
+        Assert.Equal(["Old 4 Rock", "New 3 Rock"], all.Select(a => $"{a!["title"]} {a["plays"]} {a["genres"]![0]}"));
     }
 
     [Fact] // MEDIA-37, MEDIA-38

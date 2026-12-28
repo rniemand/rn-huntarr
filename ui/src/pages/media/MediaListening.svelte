@@ -1,9 +1,16 @@
 <script lang="ts">
-  import { get, message } from '../../lib/api';
+  import { get, message, post } from '../../lib/api';
   import { formatCount } from '../../lib/count';
   import { lasts } from '../../lib/media';
+  import { copyName } from '../../lib/copyName';
+  import * as icons from '../../lib/icons';
+  import { playNow } from '../../lib/player.svelte';
+  import { loadPlaylists, playlists, songCount } from '../../lib/playlists.svelte';
+  import { navigate } from '../../lib/router.svelte';
+  import { savedOf, toItem, type SavedTrack } from '../../lib/savedTracks';
   import { toast } from '../../lib/toast.svelte';
   import Count from '../../components/Count.svelte';
+  import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import GenreShares from '../../components/media/GenreShares.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -27,6 +34,28 @@
     }
   }
   load();
+  // PLAY-52: the 50 songs played most that year
+  let busy = $state('');
+  async function songs(what: string, then: (name: string, tracks: SavedTrack[]) => unknown) {
+    busy = what;
+    try {
+      const { name, tracks, errors } = await get<{ name: string; tracks: SavedTrack[]; errors: string[] }>(`/api/media/listening/songs?year=${data!.year}`);
+      if (tracks.length) await then(name, tracks);
+      else toast(errors[0] ?? 'None of these songs can be played now.', false);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      busy = '';
+    }
+  }
+  const play = () => songs('play', (_, tracks) => playNow(tracks.map(toItem)));
+  const keep = () => songs('save', async (name, tracks) => {
+    await loadPlaylists();
+    const taken = (playlists.list ?? []).map((p) => p.name);
+    const made = await post<{ id: number; name: string }>('/api/saved-queues', { name: taken.some((t) => t.toLowerCase() === name.toLowerCase()) ? copyName(name, taken) : name, tracks: tracks.map(savedOf) });
+    void loadPlaylists();
+    toast(`Saved ${songCount(tracks.length)} as “${made.name}”.`, true, { label: 'Open it', run: () => navigate(`/queues/${made.id}`) });
+  });
   const time = (seconds: number) => lasts(Math.round(seconds / 60)) ?? (seconds > 0 ? 'under a minute' : 'nothing');
   const lists = $derived(data ? ([['Songs', data.top], ['Artists', data.artists], ['Albums', data.albums]] as const).filter(([, l]) => l.length) : []);
   const page = (h: Heard) => `/media/music/${h.instance_id}/${h.artist_id}${h.album_id ? `/${h.album_id}` : ''}`;
@@ -56,7 +85,9 @@
     <div class="lists">
       {#each lists as [name, list] (name)}
         <section class="card">
-          <h2>{name}</h2>
+          <div class="top"><h2>{name}</h2>
+            {#if name === 'Songs'}<div class="acts"><IconButton labelled icon={icons.play} text="Play" busy={busy === 'play'} disabled={!!busy} label={`Play the songs you played most in ${data.year}, up to 50`} onclick={play} />
+              <IconButton labelled icon={icons.playlistAdd} text="Save as playlist" busy={busy === 'save'} disabled={!!busy} label={`Make a playlist of the songs you played most in ${data.year}, up to 50`} onclick={keep} /></div>{/if}</div>
           <ol>
             {#each list as h, i (i)}
               <li><a href={page(h)}>
@@ -75,7 +106,9 @@
 
 <style>
   section { margin-top: 1rem; }
-  h2 { margin: 0 0 0.75rem; font-size: 1rem; }
+  h2 { margin: 0; font-size: 1rem; }
+  .top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.5rem; margin-bottom: 0.75rem; }
+  .acts { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   .page-head select { width: auto; }
   ol { list-style: none; margin: 0; padding: 0; }
   .lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); gap: 0 1rem; align-items: start; }
