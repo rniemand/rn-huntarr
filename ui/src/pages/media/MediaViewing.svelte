@@ -1,6 +1,7 @@
 <script lang="ts">
   import { get, message } from '../../lib/api';
   import { lasts, type Unreachable } from '../../lib/media';
+  import { monthOf } from '../../lib/months';
   import { toast } from '../../lib/toast.svelte';
   import { saved } from '../../lib/watch';
   import Count from '../../components/Count.svelte';
@@ -53,7 +54,7 @@
       <div><dt>Movies</dt><dd><Count n={data.movies} /></dd></div>
       <div><dt>Episodes</dt><dd><Count n={data.episodes} /></dd></div>
     </dl>
-    <Months months={data.months} />
+    <Months months={data.months} href={(m) => `/media/history?month=${monthOf(data!.year, m)}`} what="Watched in" />
     <div class="lists">
       {#if data.titles.length}
         <section class="card">

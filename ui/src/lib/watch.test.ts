@@ -1,7 +1,16 @@
 import { expect, test, vi } from 'vitest';
-import { alongside, eveningOf, sameTimeOn, secondOf, timeLeft, chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
+import { alongside, eveningOf, sameTimeOn, secondOf, timeLeft, chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, viewings, watchedText, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
+
+test('says when an episode was watched (MEDIA-111)', () => {
+  const p = { item_id: 1, position: 0, duration: 100, watched: true, updated_at: '2026-12-20T12:00:00Z' };
+  expect(viewings({ ...p, before: ['2025-01-02T12:00:00Z'] })).toEqual(['2026-12-20T12:00:00Z', '2025-01-02T12:00:00Z']);
+  expect(viewings({ ...p, position: 40, before: ['2025-01-02T12:00:00Z'] })).toEqual(['2025-01-02T12:00:00Z']); // being watched again
+  expect([watchedText(undefined), watchedText({ ...p, watched: false })]).toEqual(['', '']);
+  expect(watchedText(p)).toMatch(/^Watched on .*2026/);
+  expect(watchedText({ ...p, before: Array(6).fill('2025-01-02T12:00:00Z') })).toMatch(/^Watched 7 times: .* and earlier$/);
+});
 
 test('names the chapter at a time (WATCH-40)', () => {
   const chapters = [{ from: 5, title: 'Opening' }, { from: 300, title: null }];

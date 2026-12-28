@@ -47,6 +47,7 @@ public sealed class GuestsAndWakeUpsTests : IAsyncLifetime
             "artist" => Json("""[{"id": 5, "artistName": "Portishead", "foreignArtistId": "p"}]"""),
             "artist/5" => Json("""{"id": 5, "artistName": "Portishead", "foreignArtistId": "p"}"""),
             "album" => Json("""[{"id": 51, "artistId": 5, "title": "Dummy", "foreignAlbumId": "d"}]"""),
+            "album/51" => Json("""{"id": 51, "artistId": 5, "title": "Dummy", "foreignAlbumId": "d", "artist": {"id": 5, "artistName": "Portishead"}}"""),
             "track" => Json("""[{"id": 91, "title": "Roads", "hasFile": true, "trackFileId": 9, "albumId": 51, "artistId": 5}, {"id": 92, "title": "Glory Box", "hasFile": true, "trackFileId": 10, "albumId": 51, "artistId": 5}, {"id": 93, "title": "Roads (lost)", "hasFile": false, "trackFileId": 0, "albumId": 51, "artistId": 5}]"""),
             "trackfile/9" => new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(new { id = 9, path = _song }) },
             _ => Json("[]"),
@@ -251,6 +252,23 @@ public sealed class GuestsAndWakeUpsTests : IAsyncLifetime
         await Send(_anna, "PUT", $"/api/instances/{_lidarr}/likes/91", song);
         Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "POST", url)).Status);
         await Until(async () => (string?)(await Send(_anna, "GET", "/api/cast")).Body!.AsArray().LastOrDefault()?["song"]?["title"] == "Roads");
+    }
+
+    [Fact] // CAST-19
+    public async Task An_album_can_wake_you_up()
+    {
+        await _anna.GetAsync("/api/cast/devices");
+        object Body(Guid? instance, int album, long playlist = 0) => new { playlist_id = playlist, album_instance_id = instance, album_id = album, device = "tv-1", at = "07:00:00", days = 127, volume = 23, shuffle = false, enabled = true };
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(_anna, "POST", "/api/wake-ups", Body(Guid.Parse($"{_radarr}"), 51))).Status); // no music there
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(_anna, "POST", "/api/wake-ups", Body(Guid.Parse($"{_lidarr}"), -1))).Status);
+        var url = $"/api/wake-ups/{(long)(await Send(_anna, "POST", "/api/wake-ups", Body(Guid.Parse($"{_lidarr}"), 51))).Body!["id"]!}";
+        async Task<JsonNode> Mine() => (await Send(_anna, "GET", "/api/wake-ups")).Body!["list"]![0]!;
+        var mine = await Mine();
+        Assert.Equal(("Dummy by Portishead", 51), ((string)mine["playlist"]!, (int)mine["album_id"]!));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "POST", $"{url}/try")).Status);
+        await Until(async () => (string?)(await Send(_anna, "GET", "/api/cast")).Body!.AsArray().LastOrDefault()?["song"]?["title"] == "Roads");
+        await Send(_anna, "PUT", url, Body(null, 0)); // and back to a playlist
+        Assert.Equal(("Liked songs", 0), ((string)(await Mine())["playlist"]!, (int)(await Mine())["album_id"]!));
     }
 
     [Fact] // CAST-17

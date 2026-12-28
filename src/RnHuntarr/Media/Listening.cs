@@ -10,11 +10,17 @@ public sealed record ListenedGenre(string Name, double Seconds);
 /// <summary>Months: the seconds of each, January first; Songs: how many different ones. Years: those with something, the last first.</summary>
 public sealed record ListeningYear(int Year, List<int> Years, double Seconds, int Plays, int Songs, double[] Months, List<Listened> Top, List<Listened> Artists, List<Listened> Albums, List<ListenedGenre> Genres, int Streak = 0);
 
+/// <summary>PLAY-53: a song played on a day, and how often.</summary>
+public sealed record DaySong(ResolvedTrack Song, int Plays);
+public sealed record ListenedOn(DateOnly Day, int Plays, List<DaySong> Songs);
+/// <summary>Months: those with something ("2026-12"), the last first; More: there are earlier days.</summary>
+public sealed record ListenedDays(List<ListenedOn> Days, bool More, List<string> Months, List<string> Errors);
+
 /// <summary>PLAY-39: what music an account played in a year.</summary>
 public static class Listening
 {
     private const int Most = 10;
-    public const int MostSongs = 50;
+    public const int MostSongs = 50, DaysAtOnce = 7;
 
     /// <summary>What was counted by day, and of what was only counted (from before PLAY-39) all of it on the day it was last played.</summary>
     public static List<ListenedDay> All(IEnumerable<ListenedDay> daily, IEnumerable<TrackPlay> plays, TimeZoneInfo zone)
@@ -40,6 +46,26 @@ public static class Listening
 
     public static void MapListeningEndpoints(this IEndpointRouteBuilder app)
     {
+        // PLAY-53: what was played on which day, a week with something at a time; before: only days before that one
+        app.MapGet("/api/media/listening/days", async (DateOnly? before, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, TimeProvider clock, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            var all = All(await db.ListenedDays.AsNoTracking().Where(d => d.UserId == user).ToListAsync(ct), await db.TrackPlays.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct), clock.LocalTimeZone);
+            var days = all.Where(d => before is null || d.Day < before).GroupBy(d => d.Day).OrderByDescending(g => g.Key).Take(DaysAtOnce + 1).ToList();
+            var shown = days.Take(DaysAtOnce).ToList();
+            var ids = shown.SelectMany(g => g).Select(d => d.TrackId).Distinct().ToList();
+            var known = new Dictionary<(Guid, int), Song>();
+            foreach (var some in ids.Chunk(500))
+                foreach (var s in await db.Songs.AsNoTracking().Where(s => some.Contains(s.TrackId)).ToListAsync(ct)) known[(s.InstanceId, s.TrackId)] = s;
+            var refs = shown.SelectMany(g => g).Select(d => known.GetValueOrDefault((d.InstanceId, d.TrackId))).OfType<Song>().Distinct()
+                .Select(s => new TrackRef(s.InstanceId, s.TrackId, s.ArtistId, s.AlbumId, s.Title, s.Artist, s.Album)).ToList();
+            var (tracks, errors) = await TrackLookup.Resolve(refs, db, arr, ct);
+            var songs = tracks.OfType<ResolvedTrack>().ToDictionary(t => (t.InstanceId, t.TrackId));
+            return new ListenedDays([.. shown.Select(g => new ListenedOn(g.Key, g.Sum(d => d.Count), [.. g.Where(d => songs.ContainsKey((d.InstanceId, d.TrackId)))
+                    .Select(d => new DaySong(songs[(d.InstanceId, d.TrackId)], d.Count)).OrderByDescending(s => s.Plays).ThenBy(s => s.Song.Artist, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Song.Album, StringComparer.OrdinalIgnoreCase).ThenBy(s => s.Song.TrackId)]))],
+                days.Count > DaysAtOnce, [.. all.Select(d => $"{d.Day:yyyy-MM}").Distinct().OrderDescending()], errors);
+        });
+
         // PLAY-52: the songs played most that year, to play
         app.MapGet("/api/media/listening/songs", async (int? year, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, TimeProvider clock, CancellationToken ct) =>
         {

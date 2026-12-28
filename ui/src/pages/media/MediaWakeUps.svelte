@@ -2,6 +2,8 @@
   import { api, get, message, post, put } from '../../lib/api';
   import type { Device } from '../../lib/cast.svelte';
   import { loadPlaylists, playlists } from '../../lib/playlists.svelte';
+  import { matches } from '../../lib/library';
+  import { allAlbums } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { daysText, nextText, week, type WakeUp } from '../../lib/wakeUps';
   import LoadError from '../../components/LoadError.svelte';
@@ -23,7 +25,7 @@
   loadPlaylists();
 
   let open = $state(false);
-  let edit = $state<Pick<WakeUp, 'playlist_id' | 'device' | 'at' | 'days' | 'volume' | 'shuffle'> & { id: number }>({ id: 0, playlist_id: 0, device: '', at: '07:00', days: 62, volume: 30, shuffle: true });
+  let edit = $state<Pick<WakeUp, 'playlist_id' | 'device' | 'at' | 'days' | 'volume' | 'shuffle' | 'album_instance_id' | 'album_id'> & { id: number; album: string }>({ id: 0, album: '', album_instance_id: null, album_id: 0, playlist_id: 0, device: '', at: '07:00', days: 62, volume: 30, shuffle: true });
   let was = $state.raw<WakeUp | null>(null);
   let devices = $state.raw<{ id: string; name: string }[] | null>(null);
   let problem = $state('');
@@ -37,13 +39,19 @@
       [devices, problem] = [[], message(e)];
     }
   }
+  // CAST-19: an album in place of a playlist: found by a few words
+  const anAlbum = -2;
+  let words = $state('');
+  const found = $derived(words.trim() ? (allAlbums.data?.albums ?? []).filter((a) => matches(`${a.title} ${a.artist}`, words)) : []);
+  $effect(() => { if (open && edit.playlist_id === anAlbum) allAlbums.read.load().catch((e) => (problem = message(e))); });
   function start(w: WakeUp | null) {
+    words = '';
     [was, problem, open] = [w, '', true];
-    edit = w ? { id: w.id, playlist_id: w.playlist === null ? -1 : w.playlist_id, device: w.device, at: w.at.slice(0, 5), days: w.days, volume: w.volume, shuffle: w.shuffle }
-      : { id: 0, playlist_id: playlists.list?.[0]?.id ?? 0, device: '', at: '07:00', days: 62, volume: 30, shuffle: true };
+    edit = w ? { id: w.id, album: w.album_id ? (w.playlist ?? '') : '', album_instance_id: w.album_instance_id, album_id: w.album_id, playlist_id: w.album_id ? anAlbum : w.playlist === null ? -1 : w.playlist_id, device: w.device, at: w.at.slice(0, 5), days: w.days, volume: w.volume, shuffle: w.shuffle }
+      : { id: 0, album: '', album_instance_id: null, album_id: 0, playlist_id: playlists.list?.[0]?.id ?? 0, device: '', at: '07:00', days: 62, volume: 30, shuffle: true };
     void look(false);
   }
-  const body = (w: Omit<typeof edit, 'id'>, enabled: boolean) => ({ playlist_id: w.playlist_id, device: w.device, at: `${w.at.slice(0, 5)}:00`, days: w.days, volume: w.volume, shuffle: w.shuffle, enabled });
+  const body = (w: Omit<typeof edit, 'id' | 'album'>, enabled: boolean) => ({ ...(w.album_id ? { playlist_id: 0, album_instance_id: w.album_instance_id, album_id: w.album_id } : { playlist_id: w.playlist_id }), device: w.device, at: `${w.at.slice(0, 5)}:00`, days: w.days, volume: w.volume, shuffle: w.shuffle, enabled });
   async function save(e: SubmitEvent) {
     e.preventDefault();
     [busy, problem] = [-1, ''];
@@ -73,7 +81,7 @@
 
 <MediaHeader>
   <div class="page-head"><h1>Wake up to music</h1><div class="tools"><button type="button" class="primary" onclick={() => start(null)}>Add a time</button></div></div>
-  <p class="muted">A playlist, or your liked songs, starts by itself on a speaker or TV, quietly, and gets louder in three minutes. No phone or browser has to be on, but RnHuntarr, the speaker and your network do. So don't rely on it alone when you can't be late.</p>
+  <p class="muted">A playlist, an album or your liked songs starts by itself on a speaker or TV, quietly, and gets louder in three minutes. No phone or browser has to be on, but RnHuntarr, the speaker and your network do. So don't rely on it alone when you can't be late.</p>
   {#if error}
     <LoadError text={error} retry={load} />
   {:else if !read}
@@ -112,10 +120,22 @@
       <div class="days">{#each week as [bit, name] (bit)}<button type="button" aria-pressed={(edit.days & bit) > 0} onclick={() => (edit.days ^= bit)}>{name}</button>{/each}</div>
       <p class="muted small">{edit.days ? daysText(edit.days) : 'No day picked: it plays once, the next time it is that late.'}</p>
     </fieldset>
-    <label>Playlist <select required bind:value={edit.playlist_id}>
+    <label>Music <select required bind:value={edit.playlist_id} onchange={() => { [edit.album, edit.album_instance_id, edit.album_id] = ['', null, 0]; edit.shuffle = edit.playlist_id !== anAlbum; }}>
       {#if edit.playlist_id < 0}<option value={-1} disabled>Pick one</option>{/if}
       <option value={0}>Liked songs</option>
+      <option value={anAlbum}>An album…</option>
       {#each playlists.list ?? [] as p (p.id)}<option value={p.id}>{p.name}</option>{/each}</select></label>
+    {#if edit.playlist_id === anAlbum}
+      {#if edit.album_id}<p>{edit.album} <button type="button" class="link" onclick={() => (edit.album_id = 0)}>Another album</button></p>
+      {:else}
+        <label>Which album? <input type="search" placeholder="Title or artist" bind:value={words} /></label>
+        {#if !allAlbums.data}<p class="muted small" role="status">Loading your albums…</p>
+        {:else if found.length}
+          <div class="found">{#each found.slice(0, 8) as a (`${a.instance_id}/${a.id}`)}<button type="button" onclick={() => { edit.album = `${a.title} by ${a.artist}`; edit.album_instance_id = a.instance_id; edit.album_id = a.id; }}>{a.title} <span class="muted small">{a.artist}</span></button>{/each}</div>
+          {#if found.length > 8}<p class="muted small">There are more: type a little more of it.</p>{/if}
+        {:else if words.trim()}<p class="muted small">No album matches.</p>{/if}
+      {/if}
+    {/if}
     <label class="check"><input type="checkbox" bind:checked={edit.shuffle} /> Shuffle it</label>
     <label>Speaker or TV <select required disabled={!devices?.length} bind:value={edit.device}>{#each devices ?? [] as d (d.id)}<option value={d.id}>{d.name}</option>{/each}</select></label>
     {#if !devices}<p class="muted small" role="status">Looking for speakers and TVs…</p>
@@ -123,7 +143,7 @@
     <label>Volume in the end: {edit.volume}% <input type="range" min="5" max="100" step="5" bind:value={edit.volume} /></label>
     {#if was && !was.enabled}<p class="muted small">This time is off, and stays off until you press Turn on.</p>{/if}
     {#if problem}<p class="error" role="alert">{problem}</p>{/if}
-    <div class="actions"><button type="button" onclick={() => (open = false)}>Cancel</button> <button class="primary" disabled={busy !== 0 || !edit.device || edit.playlist_id < 0}>Save</button></div>
+    <div class="actions"><button type="button" onclick={() => (open = false)}>Cancel</button> <button class="primary" disabled={busy !== 0 || !edit.device || (edit.playlist_id === anAlbum ? !edit.album_id : edit.playlist_id < 0)}>Save</button></div>
   </form>
 </Modal>
 
@@ -133,6 +153,8 @@
   .what { min-width: 0; overflow-wrap: anywhere; }
   h2, .what p { margin: 0 0 0.25rem; }
   .buttons, .days { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .found { display: grid; gap: 0.35rem; }
+  .found button { text-align: left; overflow-wrap: anywhere; }
   fieldset { margin: 0; padding: 0; border: 0; }
   fieldset p { margin: 0.4rem 0 0; }
   .days button { padding: 0.35rem 0.6rem; }

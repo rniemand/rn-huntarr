@@ -3319,6 +3319,19 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("address");
 
+                    b.Property<int>("AlbumId")
+                        .HasColumnType("int")
+                        .HasColumnName("album_id");
+
+                    b.Property<Guid?>("AlbumInstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("album_instance_id");
+
+                    b.Property<string>("AlbumName")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("album_name");
+
                     b.Property<TimeSpan>("At")
                         .HasColumnType("time(6)")
                         .HasColumnName("at");

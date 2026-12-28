@@ -92,6 +92,8 @@
   let foreign = $state<NonEnglishTracks>(); // SUBS-07/11: of the one open
   let gallery = $state<HTMLDivElement>();
   const picker = new Picker(); // LIB-68
+  const narrowed = $derived(!!(filter.trim() || status || missing || favorites));
+  const everything = () => { filter = ''; status = ''; missing = favorites = false; };
   const shown = $derived(sortGallery(visible(series ?? []).filter((s) => keep(s, filter, missing, status, favorites)), sorts[sort]?.[1], (s) => s.title));
 
   // LIB-53: the Browser tab (the gallery), and a table of the monitored seasons of monitored shows.
@@ -154,7 +156,7 @@
       <option value="">A–Z</option>
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
-    {#if filter.trim() || status || missing || favorites}<button type="button" class="link" onclick={() => { filter = ''; status = ''; missing = favorites = false; }}>Clear</button>{/if}
+    {#if narrowed}<button type="button" class="link" onclick={everything}>Clear</button>{/if}
   </div>
 {/if}
 <CacheNotice meta={tab === 'encoded' ? tree.meta : data.meta} app="Sonarr" />
@@ -204,6 +206,6 @@
     {/each}
   </div>
   </Scrubber>
-  {#if !shown.length}<p class="muted">No shows match.</p>{/if}
+  {#if !shown.length}<p class="muted">No shows match.{#if narrowed} <button type="button" class="link" onclick={everything}>Show all shows</button>{/if}</p>{/if}
   </div>
 {/if}

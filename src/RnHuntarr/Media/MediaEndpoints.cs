@@ -66,6 +66,8 @@ public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, str
 /// <summary>Position, Duration and UpdatedAt: MEDIA-24's Undo, for one movie or episode: exactly as it was before it was marked.</summary>
 /// <summary>WATCH-56: what was watched at a moment before the last time; SeriesId: 0 for a movie.</summary>
 public sealed record PastBody(int SeriesId, DateTimeOffset At, List<PastItem> Items);
+/// <summary>MEDIA-109: what Clear history removed.</summary>
+public sealed record ClearedHistory(List<WatchProgress> Places, List<PastViewing> Past, List<WatchedTime> Times);
 /// <summary>MEDIA-105: an entry of the history that was at another time.</summary>
 public sealed record MovedBody(int? SeriesId, int? MovieId, DateTimeOffset At, DateTimeOffset To);
 public sealed record PastItem(int ItemId, double Duration);
@@ -226,7 +228,7 @@ public static class MediaEndpoints
         });
 
         // MEDIA-31
-        app.MapGet("/api/media/history", (int? page, string? q, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) => History(LikeEndpoints.UserId(ctx), page, q, ctx, db, arr, cache, ct));
+        app.MapGet("/api/media/history", (int? page, string? q, string? kind, string? month, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) => History(LikeEndpoints.UserId(ctx), page, q, kind, month, ctx, db, arr, cache, ct));
 
         // MEDIA-35: out of the history. An entry is all with its moment. When it was the last time, the title goes back to the time before (WATCH-56), or without one is no longer watched.
         app.MapDelete("/api/media/{id:guid}/history", async (Guid id, [FromQuery(Name = "series_id")] int? seriesId, [FromQuery(Name = "movie_id")] int? movieId, DateTimeOffset at,
@@ -305,12 +307,36 @@ public static class MediaEndpoints
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
-        app.MapDelete("/api/media/history", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        app.MapDelete("/api/media/history", async (HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
+            removed.Keep(user, new ClearedHistory(await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct), await db.PastViewings.AsNoTracking().Where(v => v.UserId == user).ToListAsync(ct),
+                await db.WatchedTimes.AsNoTracking().Where(t => t.UserId == user).ToListAsync(ct)), user); // MEDIA-109
             await db.WatchedTimes.Where(t => t.UserId == user).ExecuteDeleteAsync(ct); // MEDIA-41
             await db.PastViewings.Where(v => v.UserId == user).ExecuteDeleteAsync(ct); // WATCH-56
             await db.WatchProgress.Where(p => p.UserId == user).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        });
+        // MEDIA-109: takes clearing back. What was played since stays, and is the last time.
+        app.MapPost("/api/media/history/restore", async (HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (removed.Take<ClearedHistory>(user, user) is not { } was) return Results.Json(new { error = "It can't be brought back any more." }, statusCode: StatusCodes.Status404NotFound);
+            var places = await db.WatchProgress.Where(p => p.UserId == user).ToDictionaryAsync(p => (p.InstanceId, p.ItemId), ct);
+            var past = (await db.PastViewings.AsNoTracking().Where(v => v.UserId == user).Select(v => new { v.InstanceId, v.ItemId, v.At }).ToListAsync(ct)).Select(v => (v.InstanceId, v.ItemId, v.At)).ToHashSet();
+            var times = await db.WatchedTimes.Where(t => t.UserId == user).ToDictionaryAsync(t => (t.InstanceId, t.ItemId, t.Day), ct);
+            foreach (var p in was.Places)
+                if (!places.TryGetValue((p.InstanceId, p.ItemId), out var now)) { p.Id = 0; db.Add(p); }
+                else
+                {
+                    now.Watched |= p.Watched;
+                    if (Rewatch.Over(p) && past.Add((p.InstanceId, p.ItemId, p.UpdatedAt))) db.Add(Rewatch.Of(p));
+                }
+            foreach (var v in was.Past.Where(v => past.Add((v.InstanceId, v.ItemId, v.At)))) { v.Id = 0; db.Add(v); }
+            foreach (var t in was.Times)
+                if (times.TryGetValue((t.InstanceId, t.ItemId, t.Day), out var today)) today.Seconds += t.Seconds;
+                else { t.Id = 0; db.Add(t); }
+            await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
 
@@ -858,19 +884,21 @@ public static class MediaEndpoints
     internal sealed record Read<T>(Instance Instance, IReadOnlyList<ICacheResult> Parts, T? Value, string? Error);
 
     /// <summary>MEDIA-31: what <paramref name="user"/> watched, of what whoever asks may see (USERS-43).</summary>
-    internal static async Task<MediaHistory> History(int user, int? page, string? q, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct)
+    internal static async Task<MediaHistory> History(int user, int? page, string? q, string? kind, string? month, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct)
     {
         const int size = 50;
+        var zone = ctx.RequestServices.GetRequiredService<TimeProvider>().LocalTimeZone;
+        string Month(DateTime at) => $"{TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(at, DateTimeKind.Utc), zone):yyyy-MM}";
         var search = string.IsNullOrWhiteSpace(q) ? null : new SearchQuery(q); // MEDIA-57
         var progress = Rewatch.All(await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct), await db.PastViewings.AsNoTracking().Where(v => v.UserId == user).ToListAsync(ct)).ToLookup(p => p.InstanceId); // WATCH-56
         // each entry with what makes its card, which only this page's need: a show's episodes are a call the first time
-        var read = await Every<List<(DateTime At, string Title, Func<Task<MediaCard>> Card)>>(db, arr, ct, async (i, name, client) =>
+        var read = await Every<List<(DateTime At, string Title, bool Movie, Func<Task<MediaCard>> Card)>>(db, arr, ct, async (i, name, client) =>
         {
             if (i.App == ArrApp.Radarr)
             {
                 var movies = await Films(ctx, cache, i, client, false, ct);
                 var films = movies.Value.ToDictionary(m => m.Id);
-                return ([movies], [.. MediaPlan.Watched(progress[i.Id], films.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, films[g[0].ItemId].Title, (Func<Task<MediaCard>>)(() =>
+                return ([movies], [.. MediaPlan.Watched(progress[i.Id], films.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, films[g[0].ItemId].Title, true, (Func<Task<MediaCard>>)(() =>
                 {
                     var (m, p) = (films[g[0].ItemId], g[0]);
                     return Task.FromResult(new MediaCard("movie", i.Id, name, m.Id, 0, m.Title, m.Year, MediaPlan.Utc(p.UpdatedAt), SearchIndex.Cover(i.Id, m.Images, "poster"), null, null,
@@ -879,7 +907,7 @@ public static class MediaEndpoints
             }
             var series = await Series(ctx, cache, i, client, false, ct);
             var shows = series.Value.ToDictionary(s => s.Id);
-            return ([series], [.. MediaPlan.Watched(progress[i.Id], shows.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, shows[g[0].SeriesId].Title, (Func<Task<MediaCard>>)(async () =>
+            return ([series], [.. MediaPlan.Watched(progress[i.Id], shows.Keys.ToHashSet()).Select(g => (g[0].UpdatedAt, shows[g[0].SeriesId].Title, false, (Func<Task<MediaCard>>)(async () =>
             {
                 List<SonarrEpisode> episodes = [];
                 try { episodes = (await LibraryEndpoints.Episodes(cache, i, client, g[0].SeriesId, false, ct)).Value.Episodes; }
@@ -887,10 +915,11 @@ public static class MediaEndpoints
                 return MediaPlan.Seen(i, name, shows[g[0].SeriesId], g, episodes);
             })))]);
         });
-        var all = read.SelectMany(r => r.Value ?? []).Where(e => search is null || search.Score(SearchQuery.Plain(e.Title), null) > 0).OrderByDescending(e => e.At).ToList();
+        var every = read.SelectMany(r => r.Value ?? []).ToList();
+        var all = every.Where(e => (kind is not ("movie" or "show") || e.Movie == (kind == "movie")) && (string.IsNullOrEmpty(month) || Month(e.At) == month)).Where(e => search is null || search.Score(SearchQuery.Plain(e.Title), null) > 0).OrderByDescending(e => e.At).ToList();
         var items = new List<MediaCard>();
-        foreach (var (_, _, card) in all.Skip((Math.Clamp(page ?? 1, 1, 100_000) - 1) * size).Take(size)) items.Add(await card());
-        return new MediaHistory(items, all.Count, Unreachable(ctx.Response, read), Auth.Account(ctx) is { } me && me.Id == user && Accounts.Limited(me));
+        foreach (var (_, _, _, card) in all.Skip((Math.Clamp(page ?? 1, 1, 100_000) - 1) * size).Take(size)) items.Add(await card());
+        return new MediaHistory(items, all.Count, Unreachable(ctx.Response, read), Auth.Account(ctx) is { } me && me.Id == user && Accounts.Limited(me), Months: [.. every.Select(e => Month(e.At)).Distinct().OrderDescending()]);
     }
 
     /// <summary>MEDIA-04: reads every enabled Sonarr and Radarr, or for music Lidarr, at once. The name is null when it's the app's only one.</summary>

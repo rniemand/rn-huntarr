@@ -16,8 +16,8 @@ public static partial class UserAccess
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media
-        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/languages", "GET /api/media/{id}/coming/{itemId}", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
-        "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening", "GET /api/media/listening/songs", "GET /api/media/ratings",
+        "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/languages", "GET /api/media/{id}/coming/{itemId}", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "POST /api/media/history/restore", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
+        "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening/days", "GET /api/media/listening", "GET /api/media/listening/songs", "GET /api/media/ratings",
         "PUT /api/media/{id}/hidden/{itemId}", "DELETE /api/media/{id}/hidden/{itemId}", // MEDIA-97
         "GET /api/media/nights", "GET /api/media/nights/past", "POST /api/media/nights", "PUT /api/media/nights/{nightId}", "DELETE /api/media/nights/{nightId}", "POST /api/media/nights/{nightId}/answer", "POST /api/media/nights/{nightId}/start", // MEDIA-99
         "GET /api/players", "PUT /api/players/{playerId}", "DELETE /api/players/{playerId}", "POST /api/players/{playerId}/take", "POST /api/players/{playerId}/give", // PLAY-49

@@ -46,6 +46,7 @@
     onclick={() => { enqueue(fresh(items)); toast(`Added ${formatCount(items.length)} ${items.length === 1 ? 'song' : 'songs'} to the queue.`); }} />
   <IconButton plain icon={icons.clear} text="Clear" label="Clear the recently played list" disabled={!items.length}
     onclick={() => toast('Cleared the recently played list.', true, { label: 'Undo', run: clearRecent() })} />
+  <IconButton plain icon={icons.calendar} text="Day by day" label="What you played, day by day" sameTab href="/media/listening/days" />
   {#if all.length}<input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search recently played songs" bind:value={query} />{/if}
 </div>
 

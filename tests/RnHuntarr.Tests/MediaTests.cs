@@ -236,10 +236,21 @@ public sealed class MediaTests : IAsyncLifetime
         await Send(HttpMethod.Delete, $"/api/media/{sonarr}/history?at={at}", HttpStatusCode.BadRequest);
         await Send(HttpMethod.Delete, $"/api/media/{sonarr}/history?series_id=1&at={at}", HttpStatusCode.OK);
         Assert.Equal(["movie Dune  0 false"], (await History())["items"]!.AsArray().Select(Line));
+        // MEDIA-110
+        await Watched(sonarr, 1, 2);
+        Assert.Equal((1, 1, 2), ((int)(await History("?kind=movie"))["total"]!, (int)(await History("?kind=show"))["total"]!, (int)(await History($"?month={DateTime.Now:yyyy-MM}"))["total"]!));
+        Assert.Equal((0, $"{DateTime.Now:yyyy-MM}"), ((int)(await History("?month=2001-01"))["total"]!, (string)Assert.Single((await History("?month=2001-01"))["months"]!.AsArray())!));
         await Change(async db => { db.WatchProgress.Add(new() { UserId = 999, InstanceId = radarr, ItemId = 1, Watched = true, UpdatedAt = DateTime.UtcNow }); await db.SaveChangesAsync(); });
         await Send(HttpMethod.Delete, "/api/media/history");
         Assert.Equal(0, (int)(await History())["total"]!);
         await Change(async db => Assert.Equal(999, (await db.WatchProgress.SingleAsync()).UserId)); // someone else's stays
+
+        // MEDIA-109: back, with what was watched since as the last time
+        await Watched(sonarr, 1, 2);
+        await Send(HttpMethod.Post, "/api/media/history/restore");
+        Assert.Equal(["episode Firefly S01E02 0 true", "movie Dune  0 false"], (await History())["items"]!.AsArray().Select(Line).Distinct());
+        await Change(async db => Assert.Equal(1, await db.WatchProgress.CountAsync(p => p.UserId == 1 && p.ItemId == 2)));
+        await Send(HttpMethod.Post, "/api/media/history/restore", HttpStatusCode.NotFound); // once
     }
 
     [Fact] // WATCH-56

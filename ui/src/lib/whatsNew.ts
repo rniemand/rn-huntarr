@@ -2,6 +2,11 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.330', date: '2026-12-28', title: 'What did I play last week?', text: 'See your songs day by day, and play a day again or keep it as a playlist.', link: ['/media/listening/days', 'What you played'] },
+  { version: '0.2.330', date: '2026-12-28', title: 'Wake up to an album', text: 'Pick one in place of a playlist.', link: ['/media/wake-up', 'Wake up to music'] },
+  { version: '0.2.330', date: '2026-12-28', title: 'Find it in your history', text: 'Show only movies or shows, or one month. Cleared it by mistake? Press Undo.', link: ['/media/history', 'History'] },
+  { version: '0.2.330', date: '2026-12-28', title: 'When did I watch this episode?', text: 'A show’s page says on which day, and how often.' },
+  { version: '0.2.330', date: '2026-12-28', title: 'Follow several shows at once', text: 'Press Select on Shows, tick them, and choose Follow under More.', link: ['/media/shows', 'Shows'] },
   { version: '0.2.329', date: '2026-12-28', title: 'What’s next', text: 'Following says when the next episode, album or movie is due, and can sort by it.', link: ['/media/following', 'Following'] },
   { version: '0.2.329', date: '2026-12-28', title: 'Something wrong with a song?', text: 'Report it from its ⋮ menu, or a whole album on its page.' },
   { version: '0.2.329', date: '2026-12-28', title: 'Play a whole film series', text: 'Start with the first one you haven’t seen, or put them all on a list.', link: ['/media/collections', 'Collections'] },

@@ -3177,6 +3177,19 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("address");
 
+                    b.Property<int>("AlbumId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("album_id");
+
+                    b.Property<Guid?>("AlbumInstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("album_instance_id");
+
+                    b.Property<string>("AlbumName")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("album_name");
+
                     b.Property<TimeOnly>("At")
                         .HasColumnType("TEXT")
                         .HasColumnName("at");

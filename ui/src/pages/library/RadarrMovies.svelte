@@ -121,6 +121,7 @@
     if (!m.monitored) return ['Unmonitored', 'muted'];
     return m.is_available ? ['Missing', 'bad'] : ['Unreleased', 'muted'];
   }
+  const everything = () => { filter = ''; rating = ''; size = ''; favorites = false; };
   const shown = $derived(sortGallery(visible(movies ?? []).filter((m) => keep(m, { text: filter, rating, size, favorites })), sorts[sort]?.[1], (m) => m.title));
   // LIB-42: the Browser tab (the gallery), and a table of every encoded copy, a row for each version (VENC-18).
   let tab = $state<Tab>(untrack(() => openTabs[id] ?? 'browser'));
@@ -249,7 +250,7 @@
       <option value="">A–Z</option>
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
-    {#if narrowed}<button type="button" class="link" onclick={() => { filter = ''; rating = ''; size = ''; favorites = false; }}>Clear</button>{/if}
+    {#if narrowed}<button type="button" class="link" onclick={everything}>Clear</button>{/if}
   </div>
 {/if}
 {#if tab !== 'collections'}<CacheNotice meta={data.meta} app="Radarr" />{/if}
@@ -385,7 +386,7 @@
   </div>
   {/if}
   </Scrubber>
-  {#if !shown.length}<p class="muted">No movies match.</p>{/if}
+  {#if !shown.length}<p class="muted">No movies match.{#if narrowed} <button type="button" class="link" onclick={everything}>Show all movies</button>{/if}</p>{/if}
   </div>
 {/if}
 

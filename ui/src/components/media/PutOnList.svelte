@@ -7,6 +7,7 @@
   import { toast } from '../../lib/toast.svelte';
   import Modal from '../Modal.svelte';
   import Whose from '../Whose.svelte';
+  import NewList from './NewList.svelte';
 
   // MEDIA-106: a whole film series on a list, to be played in its order. of: the one asked about.
   let { of = $bindable() }: { of: MediaCollection | null } = $props();
@@ -57,5 +58,6 @@
       <button type="button" disabled={busy} onclick={() => put(null)}>My List</button>
       {#each lists.list.filter((l) => !l.rules) as l (l.id)}<button type="button" disabled={busy} onclick={() => put(l)}>{l.name}<Whose of={l} /></button>{/each}
     </div>
+    <NewList {busy} closing="Cancel" close={() => (of = null)} add={put} />
   {/if}
 </Modal>

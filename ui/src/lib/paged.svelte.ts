@@ -3,7 +3,7 @@ const sizeKey = 'rn-huntarr.playlist.page-size';
 export const pageSizes = [25, 50, 100];
 
 // QUEUE-19, UI-71: each list's search and page, kept while the app is open, so coming back from an album finds the list as it was.
-const views: Record<string, { query: string; page: number }> = {};
+const views: Record<string, { query: string; page: number; kind?: string; month?: string }> = {};
 export const listView = (list: string) => (views[list] ??= { query: '', page: 1 });
 
 /** `list` is everything to page through; back to page 1 when what `reset` reads (the search, a filter) changes. `kept` holds the page. */

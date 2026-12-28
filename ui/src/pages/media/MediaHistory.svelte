@@ -3,8 +3,10 @@
   import { formatCount } from '../../lib/count';
   import { about, playing, type MediaCard, type MediaHistory } from '../../lib/media';
   import * as icons from '../../lib/icons';
+  import { monthName } from '../../lib/months';
   import { listView } from '../../lib/paged.svelte';
   import { session } from '../../lib/session.svelte';
+  import { setUrlParam, urlParam } from '../../lib/url';
   import { toast } from '../../lib/toast.svelte';
   import { loadProgress, restorePlace, restorePlaces, resumeAt, sameTimeOn, saved, today } from '../../lib/watch';
   import Count from '../../components/Count.svelte';
@@ -23,6 +25,14 @@
   const size = 50; // the server's
   // svelte-ignore state_referenced_locally
   const view = listView(`media-history${of ?? ''}`);
+  // MEDIA-110: a month from Your viewing; once, so coming back to this page finds what was chosen here since
+  const from = urlParam('month');
+  if (from) {
+    Object.assign(view, { query: '', page: 1, kind: '', month: from });
+    setUrlParam('month', null);
+  }
+  let kind = $state(view.kind ?? '');
+  let month = $state(view.month ?? '');
   let data = $state.raw<MediaHistory | null>(null);
   let error = $state('');
   let loading = $state(false);
@@ -35,10 +45,10 @@
     loading = true;
     try {
       await saved(); // a place just saved first, as on Home
-      const read = await get<MediaHistory>(`${of === null ? '/api/media/history' : `/api/users/${of}/history`}?page=${to}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+      const read = await get<MediaHistory>(`${of === null ? '/api/media/history' : `/api/users/${of}/history`}?page=${to}${q ? `&q=${encodeURIComponent(q)}` : ''}${kind && `&kind=${kind}`}${month && `&month=${month}`}`);
       if (mine !== asked) return; // typed on since
       data = read;
-      [view.query, view.page] = [search, (page = to)];
+      [view.query, view.page, view.kind, view.month] = [search, (page = to), kind, month];
       error = '';
       if (!data.items.length && data.total) await load(1); // it got shorter since
     } catch (e) {
@@ -54,6 +64,12 @@
   function typed() {
     clearTimeout(typing);
     typing = setTimeout(() => load(1), 250);
+  }
+
+  const narrowed = $derived(!!(search.trim() || kind || month));
+  function everything() {
+    [search, kind, month] = ['', '', ''];
+    void load(1);
   }
 
   // MEDIA-35
@@ -106,6 +122,7 @@
       await api('DELETE', '/api/media/history');
       await load(1);
       clearing = false;
+      toast('Cleared your history.', true, { label: 'Undo', run: () => post('/api/media/history/restore', {}).then(() => load(1)).catch(failed) }); // MEDIA-109
     } catch (e) {
       failed(e);
     } finally {
@@ -131,14 +148,16 @@
   {#if of !== null}<div class="page-head"><h1>{data?.username ? `What ${data.username} watched` : 'Watch history'}</h1><a href="/users">Users</a></div>
   {:else}<div class="page-head"><h1>Watch history</h1><div class="tools"><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" /><IconButton labelled sameTab icon={icons.playlistAdd} href="/media/moments" label="Your moments: places in videos you saved" text="Your moments" />{#if session.mode === 'login'}<IconButton labelled sameTab icon={icons.movieNight} href="/media/nights" label="Movie nights: planned and past" text="Movie nights" />{/if}<ImportHistory onimported={() => void load(1)} />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div></div>{/if}
   {#if data?.seen}<p class="muted">The admins can see this list too, as your account has an age limit or a screen time.</p>{/if}
-  {#if data && (data.total || search)}<input type="search" class="find" aria-label="Search the history" placeholder="Search by title" maxlength="200" bind:value={search} oninput={typed} />{/if}
+  {#if data && (data.total || narrowed)}<div class="narrowing"><input type="search" class="find" aria-label="Search the history" placeholder="Search by title" maxlength="200" bind:value={search} oninput={typed} />
+    <select aria-label="Movies or shows" bind:value={kind} onchange={() => load(1)}><option value="">Movies and shows</option><option value="movie">Movies</option><option value="show">Shows</option></select>
+    <select aria-label="Month" bind:value={month} onchange={() => load(1)}><option value="">Every month</option>{#if month && !data.months.includes(month)}<option value={month}>{monthName(month)}</option>{/if}{#each data.months as m (m)}<option value={m}>{monthName(m)}</option>{/each}</select></div>{/if}
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
     <LoadError text={error} retry={() => load(page)} />
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if !data.total}
-    {#if search.trim()}<p class="muted">{loading ? 'Searching…' : of === null ? 'Nothing you watched has that in its title.' : 'Nothing with that in its title.'}</p>
+    {#if narrowed}<p class="muted">{#if loading}Searching…{:else}Nothing watched matches. <button type="button" class="link" onclick={everything}>Show everything</button>{/if}</p>
     {:else if !data.unreachable.length}<p class="muted">Nothing watched yet.{of === null ? ' What you play, or mark as watched, shows here.' : ''}</p>{/if}
   {:else}
     {#each days as [name, cards] (name)}
@@ -169,7 +188,7 @@
 </MediaHeader>
 
 <Modal bind:open={clearing} title="Clear history">
-  <p>Forget everything you watched? No movie or episode is marked as watched any more, Continue watching starts empty, and so does Your viewing. This can't be undone.</p>
+  <p>Forget everything you watched? No movie or episode is marked as watched any more, Continue watching starts empty, and so does Your viewing. You can undo it right after.</p>
   <div class="buttons">
     <button type="button" onclick={() => (clearing = false)}>Cancel</button>
     <button type="button" class="danger" disabled={removing !== ''} onclick={clear}>Clear history</button>
@@ -184,7 +203,9 @@
 </Modal>
 
 <style>
-  .find { width: 100%; max-width: 25rem; }
+  .narrowing { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .narrowing select { width: auto; }
+  .find { flex: 1 1 14rem; max-width: 25rem; }
   h2 { margin: 1.25rem 0 0.4rem; font-size: 1rem; }
   ul { list-style: none; margin: 0; padding: 0; max-width: 50rem; }
   li { display: flex; flex-wrap: wrap; /* UI-84: large text on a phone */ justify-content: flex-end; align-items: center; gap: 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); }

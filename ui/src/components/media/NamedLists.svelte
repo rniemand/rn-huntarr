@@ -1,20 +1,17 @@
 <script lang="ts">
-  import { api, message, post } from '../../lib/api';
+  import { api, message } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { isOn, lists, loadLists } from '../../lib/lists.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { shareBody, shareOf, shareReady } from '../../lib/sharing';
   import IconButton from '../IconButton.svelte';
-  import ShareWith from '../ShareWith.svelte';
   import Whose from '../Whose.svelte';
   import Modal from '../Modal.svelte';
+  import NewList from './NewList.svelte';
 
   // MEDIA-47: the lists with a name: which of them a movie or show is on
   let { id, itemId, title }: { id: string; itemId: string; title: string } = $props();
   let busy = $state(false);
   let choosing = $state(false);
-  let name = $state('');
-  let share = $state(shareOf());
   const failed = (e: unknown) => toast(message(e), false);
   loadLists().catch(() => {}); // for the count; opening them says what is wrong
   const mine = $derived((lists.list ?? []).filter((l) => !l.rules)); // MEDIA-94: the others fill themselves
@@ -30,11 +27,6 @@
     busy = false;
   }
   const put = (list: number, there: boolean) => api(there ? 'PUT' : 'DELETE', `/api/media/${id}/lists/${list}/${itemId}`);
-  const make = () => change(async () => {
-    const made = await post<{ id: number }>('/api/media/lists', { name, ...shareBody(share) });
-    [name, share] = ['', shareOf()];
-    await put(made.id, true);
-  });
 </script>
 
 <IconButton labelled icon={icons.playlist} text={on ? `On ${on} ${on === 1 ? 'list' : 'lists'}` : 'Lists'} label={`Put ${title} on a list`} onclick={() => { choosing = true; loadLists().catch(failed); }} />
@@ -52,11 +44,7 @@
     {:else}
       <p class="muted">No lists yet. Make one here: for the holidays, for the kids, or to choose from together.</p>
     {/if}
-    <form onsubmit={(e) => { e.preventDefault(); void make(); }}>
-      <label>New list <input bind:value={name} maxlength="60" required placeholder="Film night" /></label>
-      {#if name.trim()}<ShareWith bind:share can="add to it" />{/if}
-      <div class="actions"><button type="button" onclick={() => (choosing = false)}>Done</button> <button class="primary" disabled={busy || !name.trim() || !shareReady(share)}>Make and add</button></div>
-    </form>
+    <NewList {busy} closing="Done" close={() => (choosing = false)} add={(l) => change(() => put(l.id, true))} />
   {/if}
 </Modal>
 

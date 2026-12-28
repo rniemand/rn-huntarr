@@ -187,6 +187,15 @@ export async function whyNot(url: string): Promise<{ status: number; error: stri
 /** WATCH-06/08: how far an episode or movie is; position 0 when watched to the end. */
 export interface Progress { item_id: number; position: number; duration: number; watched: boolean; updated_at?: string; before?: string[] } // before: WATCH-56: when it was watched before that, the last first
 
+/** WATCH-56: when it was watched to the end, the last first. */
+export const viewings = (p: Progress | undefined) => [...(p?.watched && !p.position && p.updated_at ? [p.updated_at] : []), ...(p?.before ?? [])];
+/** MEDIA-111: an episode's, in a few words; '' when it wasn't. */
+export function watchedText(p: Progress | undefined): string {
+  const days = viewings(p).map((at) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }));
+  if (!days.length) return p?.watched ? 'Watched' : '';
+  return days.length === 1 ? `Watched on ${days[0]}` : `Watched ${days.length} times: ${days.slice(0, 5).join(', ')}${days.length > 5 ? ' and earlier' : ''}`;
+}
+
 /** WATCH-07: where the player will carry on, as the server decides it (WatchPlan.StartAt); 0: from the start. */
 export const resumeAt = (p: Pick<Progress, 'position' | 'duration' | 'updated_at'> | undefined) =>
   p && p.position > 30 && p.position < p.duration ? p.position - (p.updated_at && Date.now() - Date.parse(p.updated_at) >= 86_400_000 ? 15 : 5) : 0;

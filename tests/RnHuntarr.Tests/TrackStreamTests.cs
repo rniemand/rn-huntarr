@@ -806,5 +806,13 @@ public sealed class TrackStreamTests : IAsyncLifetime
             : path.StartsWith("album?albumIds=") ? Task.FromResult(Json("[]")) : respond(path, m);
         async Task<string> Songs(string q) { var r = JsonNode.Parse(await _http.GetStringAsync($"/api/media/listening/songs{q}"))!; return $"{r["name"]}: {string.Join(",", r["tracks"]!.AsArray().Select(t => (int)t!["track_id"]!))}"; }
         Assert.Equal((("Most played in " + DateTime.Now.Year + ": 1,2"), "Most played in 2020: 2"), (await Songs(""), await Songs("?year=2020")));
+        // PLAY-53
+        async Task<JsonNode> Days(string q = "") => JsonNode.Parse(await _http.GetStringAsync($"/api/media/listening/days{q}"))!;
+        static string Line(JsonNode? d) => $"{d!["day"]} {d["plays"]}: {string.Join(", ", d["songs"]!.AsArray().Select(s => $"{s!["song"]!["title"]} {s["plays"]}"))}";
+        var days = await Days();
+        Assert.Equal([$"{DateTime.Now:yyyy-MM-dd} 5: Airbag 4, Lucky 1", "2020-05-10 3: Lucky 3"], days["days"]!.AsArray().Select(Line));
+        Assert.Equal((false, "2020-05"), ((bool)days["more"]!, (string)days["months"]![1]!));
+        Assert.Equal(["2020-05-10 3: Lucky 3"], (await Days("?before=2020-06-01"))["days"]!.AsArray().Select(Line));
+        Assert.Empty((await Days("?before=2020-05-10"))["days"]!.AsArray());
     }
 }

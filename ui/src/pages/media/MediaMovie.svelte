@@ -7,7 +7,7 @@
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { loadProgress, resumeAt, restorePlace, type Progress } from '../../lib/watch';
+  import { loadProgress, resumeAt, restorePlace, type Progress, viewings } from '../../lib/watch';
   import { session } from '../../lib/session.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -60,7 +60,7 @@
     movie.has_file && movie.quality, movie.has_file && movie.uhd, movie.has_file && movie.codec].filter(isFact) : []);
 
   // WATCH-56: every time, the last first; the last one is only over once it was watched to the end
-  const times = $derived(!progress?.before?.length ? [] : [...(progress.watched && !progress.position ? [progress.updated_at!] : []), ...progress.before]);
+  const times = $derived(progress?.before?.length ? viewings(progress) : []);
   const dayOf = (at: string) => new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
 
   let trailer = $state<string | null>(null); // MEDIA-32

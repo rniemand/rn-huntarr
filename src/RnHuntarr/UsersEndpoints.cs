@@ -125,10 +125,10 @@ public static class UsersEndpoints
         }));
 
         // USERS-43: of an account that is looked after only; its own history page says so.
-        users.MapGet("/{id:int}/history", async (int id, int? page, string? q, HttpContext ctx, HuntarrDb db, Arr.ArrClientFactory arr, Arr.ArrCache cache, CancellationToken ct) =>
+        users.MapGet("/{id:int}/history", async (int id, int? page, string? q, string? kind, string? month, HttpContext ctx, HuntarrDb db, Arr.ArrClientFactory arr, Arr.ArrCache cache, CancellationToken ct) =>
             await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct) is not { } user ? Results.NotFound()
             : !Accounts.Limited(user) ? Results.Conflict(new { error = "Only the history of an account with an age limit or a screen time can be seen." })
-            : Results.Ok(await Media.MediaEndpoints.History(id, page, q, ctx, db, arr, cache, ct) with { Username = user.Username }));
+            : Results.Ok(await Media.MediaEndpoints.History(id, page, q, kind, month, ctx, db, arr, cache, ct) with { Username = user.Username }));
 
         users.MapPost("/{id:int}/screen-time/more", (int id, MoreTime body, HttpContext ctx, HuntarrDb db, Notify.WebPush push, TimeProvider clock, ILoggerFactory logs) => Change(id, ctx, db, async user => // USERS-40
         {

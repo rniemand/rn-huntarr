@@ -1,5 +1,5 @@
 // CAST-17: a playlist that starts by itself on a speaker or TV.
-export interface WakeUp { id: number; playlist_id: number; playlist: string | null; device: string; device_name: string; at: string; days: number; volume: number; shuffle: boolean; enabled: boolean; next: string | null; skipped: string | null } // skipped: CAST-18: the time before next that it doesn't play
+export interface WakeUp { id: number; playlist_id: number; playlist: string | null; device: string; device_name: string; at: string; days: number; volume: number; shuffle: boolean; enabled: boolean; next: string | null; skipped: string | null; album_instance_id: string | null; album_id: number } // skipped: CAST-18: the time before next that it doesn't play; album_id: CAST-19: an album in place of the playlist, which is then its name; 0: none
 
 /** Monday first; the bit is the server's, with Sunday the lowest. */
 export const week: [number, string][] = [[2, 'Mon'], [4, 'Tue'], [8, 'Wed'], [16, 'Thu'], [32, 'Fri'], [64, 'Sat'], [1, 'Sun']];

@@ -10,7 +10,7 @@ public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceNam
     string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null,
     int Left = 0, int LeftMinutes = 0); // MEDIA-98: a show's episodes still to watch, this one too, and how long they take
 /// <summary>MEDIA-31: a page of what was watched, the newest first; Total: how many there are.</summary>
-public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUnreachable> Unreachable, bool Seen = false, string? Username = null); // USERS-43: Seen: by the admins too; Username: whose, when an admin looks
+public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUnreachable> Unreachable, bool Seen = false, string? Username = null, List<string>? Months = null); // MEDIA-110: Months: those with something ("2026-12"), the last first. // USERS-43: Seen: by the admins too; Username: whose, when an admin looks
 /// <summary>MEDIA-32: Picture is TMDB's, as is Id (MEDIA-44; 0: not known, or there is no TMDB key to look it up with).</summary>
 public sealed record MediaPerson(string Name, string? Role, string? Picture, int Id = 0);
 /// <summary>MEDIA-44: a person of a cast, with what they are in that is here, the newest first.</summary>

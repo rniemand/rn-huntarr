@@ -99,6 +99,8 @@
     untrack(() => fmt.load().catch(() => {}));
   });
   const todo = (a: Artist) => formats?.[a.id] === false;
+  const narrowed = $derived(!!(filter.trim() || missing || todoOnly || favorites));
+  const everything = () => { filter = ''; missing = todoOnly = favorites = false; };
   const shown = $derived(sortGallery(visible(artists ?? []).filter((a) => matches(a.artist_name, filter) && (!todoOnly || todo(a)) && (!missing || gaps(a) > 0) && (!favorites || a.favorite)), sorts[sort]?.[1], (a) => a.artist_name));
   const albums = (n: number) => `${formatCount(n)} album${n === 1 ? '' : 's'}`;
 
@@ -170,7 +172,7 @@
       <option value="">A–Z</option>
       {#each Object.entries(sorts) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
     </select>
-    {#if filter.trim() || missing || todoOnly || favorites}<button type="button" class="link" onclick={() => { filter = ''; missing = todoOnly = favorites = false; }}>Clear</button>{/if}
+    {#if narrowed}<button type="button" class="link" onclick={everything}>Clear</button>{/if}
   </div>
 {/if}
 
@@ -234,7 +236,7 @@
     {/each}
   </div>
   </Scrubber>
-  {#if !shown.length}<p class="muted">No artists match.</p>{/if}
+  {#if !shown.length}<p class="muted">No artists match.{#if narrowed} <button type="button" class="link" onclick={everything}>Show all artists</button>{/if}</p>{/if}
 {/if}
 </div>
 {/if}

@@ -3,18 +3,21 @@
   import { api, get, message, put } from '../../lib/api';
   import { BatchSearch } from '../../lib/batchSearch.svelte';
   import { formatCount } from '../../lib/count';
+  import type { Followed } from '../../lib/following';
   import * as icons from '../../lib/icons';
   import { keyOf, type MediaTitle } from '../../lib/media';
   import { pickPage } from '../../lib/pick';
   import { isOn, lists, loadLists, type NamedList } from '../../lib/lists.svelte';
   import type { Picker } from '../../lib/pick.svelte';
   import { titles } from '../../lib/titles.svelte';
+  import { pushOn, pushState } from '../../lib/push';
   import { toast } from '../../lib/toast.svelte';
   import { loadProgress, restorePlace, restorePlaces, type Progress } from '../../lib/watch';
   import Count from '../Count.svelte';
   import IconButton from '../IconButton.svelte';
   import Modal from '../Modal.svelte';
   import Whose from '../Whose.svelte';
+  import NewList from './NewList.svelte';
   import TitleMenu from './TitleMenu.svelte';
 
   // MEDIA-30: the bar shown while selecting in My Media: marks the ticked titles, or puts them on My List or another one, together. list: the one shown; mine: that is My List.
@@ -68,6 +71,30 @@
     await rereadLists();
   }
 
+  // MEDIA-112: a message when one has a new episode; a movie here has nothing more to wait for
+  const followable = $derived(picked.filter((t) => t.kind === 'show'));
+  async function follow() {
+    const rows = followable;
+    // the browser only asks on a click, so before anything that takes a while
+    if ((await pushState().catch(() => 'none')) === 'off') await pushOn().catch(() => {});
+    const set = (t: MediaTitle, to: boolean) => api(to ? 'PUT' : 'DELETE', `/api/media/${t.instance_id}/follow/${t.id}`);
+    let had: Set<string>;
+    try {
+      had = new Set((await get<{ shows: Followed[] }>('/api/media/following')).shows.map((s) => `${s.instance_id}/${s.id}`));
+    } catch (e) {
+      return void toast(message(e), false);
+    }
+    const fresh = rows.filter((t) => !had.has(`${t.instance_id}/${t.id}`));
+    if (!fresh.length) return toast(`You follow ${rows.length === 1 ? 'it' : 'them all'} already.`);
+    await batch.run(fresh, (t) => set(t, true), (n) => `${formatCount(n)} show${n === 1 ? '' : 's'}`, 'followed', async (done) => {
+      try {
+        for (const t of done) await set(t, false);
+      } catch (e) {
+        toast(message(e), false);
+      }
+    });
+  }
+
   let asking = $state<boolean | null>(null); // what to mark as; asked about shows, as on a show's page (MEDIA-13)
   const shows = $derived(picked.filter((t) => t.kind === 'show').length);
   async function mark(watched: boolean) {
@@ -116,6 +143,7 @@
         {#if taking}{@render onOne()}{/if}
         <IconButton labelled icon={icons.playlistAdd} text="Add to My List" label="Add the selected titles to My List" disabled={!picked.some((t) => !t.listed)} onclick={() => list(true)} />
         {#if !mine}{@render offMine()}{/if}
+        <IconButton labelled icon={icons.follow} text="Follow" label="Get a message when a selected show has a new episode" disabled={!followable.length} onclick={follow} />
         <IconButton labelled icon={icons.reset} text="Not watched" label="Mark the selected titles as not watched" disabled={!picked.length} onclick={() => ask(false)} />
       </TitleMenu>
     {/if}
@@ -127,8 +155,9 @@
   {:else}
     <div class="lists">
       {#each lists.list.filter((l) => !l.rules && l.id !== here?.id) as l (l.id)}<button type="button" onclick={() => onList(l, true)}>{l.name}<Whose of={l} /></button>
-      {:else}<p class="muted">{here ? 'There is no other list.' : 'No lists yet.'} Make one with <a href="/media/list">New list</a> on My List.</p>{/each}
+      {:else}<p class="muted">{here ? 'There is no other list.' : 'No lists yet.'} Make one here.</p>{/each}
     </div>
+    <NewList busy={!!batch.progress} closing="Cancel" close={() => (choosing = false)} add={(l) => onList(l, true)} />
   {/if}
 </Modal>
 

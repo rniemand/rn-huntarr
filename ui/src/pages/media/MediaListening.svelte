@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { get, message, post } from '../../lib/api';
+  import { get, message } from '../../lib/api';
   import { formatCount } from '../../lib/count';
   import { lasts } from '../../lib/media';
-  import { copyName } from '../../lib/copyName';
+  import { keepSongs } from '../../lib/keepSongs';
+  import { monthOf } from '../../lib/months';
   import * as icons from '../../lib/icons';
   import { playNow } from '../../lib/player.svelte';
-  import { loadPlaylists, playlists, songCount } from '../../lib/playlists.svelte';
-  import { navigate } from '../../lib/router.svelte';
-  import { savedOf, toItem, type SavedTrack } from '../../lib/savedTracks';
+  import { toItem, type SavedTrack } from '../../lib/savedTracks';
   import { toast } from '../../lib/toast.svelte';
   import Count from '../../components/Count.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -49,13 +48,7 @@
     }
   }
   const play = () => songs('play', (_, tracks) => playNow(tracks.map(toItem)));
-  const keep = () => songs('save', async (name, tracks) => {
-    await loadPlaylists();
-    const taken = (playlists.list ?? []).map((p) => p.name);
-    const made = await post<{ id: number; name: string }>('/api/saved-queues', { name: taken.some((t) => t.toLowerCase() === name.toLowerCase()) ? copyName(name, taken) : name, tracks: tracks.map(savedOf) });
-    void loadPlaylists();
-    toast(`Saved ${songCount(tracks.length)} as “${made.name}”.`, true, { label: 'Open it', run: () => navigate(`/queues/${made.id}`) });
-  });
+  const keep = () => songs('save', keepSongs);
   const time = (seconds: number) => lasts(Math.round(seconds / 60)) ?? (seconds > 0 ? 'under a minute' : 'nothing');
   const lists = $derived(data ? ([['Songs', data.top], ['Artists', data.artists], ['Albums', data.albums]] as const).filter(([, l]) => l.length) : []);
   const page = (h: Heard) => `/media/music/${h.instance_id}/${h.artist_id}${h.album_id ? `/${h.album_id}` : ''}`;
@@ -63,7 +56,7 @@
 
 <MediaHeader>
   <div class="page-head"><h1>Your listening</h1>
-    <div class="tools">{#if data?.years.length}<a href={`/media/year?year=${data.year}`}>Your {data.year}</a>{/if}
+    <div class="tools">{#if data?.years.length}<a href="/media/listening/days">Day by day</a> <a href={`/media/year?year=${data.year}`}>Your {data.year}</a>{/if}
     {#if data && data.years.length > 1}
       <select aria-label="Year" value={data.year} onchange={(e) => load(Number(e.currentTarget.value))}>{#each data.years as y (y)}<option value={y}>{y}</option>{/each}</select>
     {/if}</div>
@@ -80,7 +73,7 @@
       <div><dt>Plays</dt><dd><Count n={data.plays} /></dd></div>
       <div><dt>Songs</dt><dd><Count n={data.songs} /></dd></div>
     </dl>
-    {#if data.seconds}<Months months={data.months} />
+    {#if data.seconds}<Months months={data.months} href={(m) => `/media/listening/days?month=${monthOf(data!.year, m)}`} what="Played in" />
     {:else}<p class="muted">The hours and names show once RnHuntarr has read the details of your songs, which it does in the background.</p>{/if}
     <div class="lists">
       {#each lists as [name, list] (name)}

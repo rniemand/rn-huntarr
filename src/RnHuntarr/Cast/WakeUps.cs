@@ -6,9 +6,9 @@ using RnHuntarr.Notify;
 
 namespace RnHuntarr.Cast;
 
-public sealed record WakeUpBody(long PlaylistId, string Device, TimeOnly At, int Days, int Volume, bool Shuffle = false, bool Enabled = true);
+public sealed record WakeUpBody(long PlaylistId, string Device, TimeOnly At, int Days, int Volume, bool Shuffle = false, bool Enabled = true, Guid? AlbumInstanceId = null, int AlbumId = 0); // CAST-19: an album in place of the playlist
 /// <summary>Playlist: null: it is gone. Next: when it rings, in the server's time; Skipped: the time before that, which it doesn't (CAST-18).</summary>
-public sealed record WakeUpOut(long Id, long PlaylistId, string? Playlist, string Device, string DeviceName, TimeOnly At, int Days, int Volume, bool Shuffle, bool Enabled, DateTime? Next, DateTime? Skipped);
+public sealed record WakeUpOut(long Id, long PlaylistId, string? Playlist, string Device, string DeviceName, TimeOnly At, int Days, int Volume, bool Shuffle, bool Enabled, DateTime? Next, DateTime? Skipped, Guid? AlbumInstanceId = null, int AlbumId = 0);
 public sealed record WakeUpSkip(bool Skip);
 public sealed record WakeUpList(DateTime Now, List<WakeUpOut> List); // Now: the server's clock, which they go by
 
@@ -91,9 +91,9 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         using var scope = scopes.CreateScope();
         var (services, db) = (scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<HuntarrDb>());
         if (await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == w.UserId, ct) is not { } user) return "The account is gone.";
-        if (await Songs(w, user, services, ct) is not { } found) return "The playlist is gone.";
+        if (await Songs(w, user, services, ct) is not { } found) return w.AlbumId > 0 ? "The album is gone." : "The playlist is gone.";
         var songs = found.Tracks.Where(t => t.TrackFileId > 0).Select(t => new CastSong(Guid.NewGuid().ToString("N"), t.InstanceId, t.TrackFileId, t.TrackId, t.Title, t.Artist, t.Album, SearchIndex.Cover(t.InstanceId, t.AlbumImages, "cover"))).ToArray();
-        if (songs.Length == 0) return found.Errors.Count > 0 ? string.Join(" ", found.Errors) : w.PlaylistId == Liked ? "None of your liked songs can be played." : "The playlist has no songs that can be played.";
+        if (songs.Length == 0) return found.Errors.Count > 0 ? string.Join(" ", found.Errors) : w.AlbumId > 0 ? "Nothing of the album is downloaded." : w.PlaylistId == Liked ? "None of your liked songs can be played." : "The playlist has no songs that can be played.";
         if (w.Shuffle) Random.Shared.Shuffle(songs);
         var devices = services.GetRequiredService<CastDevices>();
         var device = (await CastEndpoints.Look(db, devices, false, ct)).Devices.Find(d => d.Id == w.DeviceId) ?? (await CastEndpoints.Look(db, devices, true, ct)).Devices.Find(d => d.Id == w.DeviceId);
@@ -110,6 +110,21 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
 
     private static async Task<(List<ResolvedTrack> Tracks, List<string> Errors)?> Songs(WakeUp w, User user, IServiceProvider services, CancellationToken ct)
     {
+        if (w.AlbumId > 0) // CAST-19
+        {
+            var (data, arr) = (services.GetRequiredService<HuntarrDb>(), services.GetRequiredService<ArrClientFactory>());
+            if (await data.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == w.AlbumInstanceId && i.App == ArrApp.Lidarr && i.DeletedAt == null, ct) is not { } instance) return null;
+            try
+            {
+                var client = arr.Create(instance, await data.GeneralSettings.AsNoTracking().SingleAsync(ct));
+                var album = await client.Get<LidarrAlbum>($"album/{w.AlbumId}", ct);
+                var by = await client.Get<LidarrAlbumOf>($"album/{w.AlbumId}", ct);
+                var tracks = await client.Get<List<LidarrTrack>>($"track?albumId={w.AlbumId}", ct);
+                return ([.. tracks.Where(t => t.HasFile).OrderBy(t => t.MediumNumber).ThenBy(t => t.AbsoluteTrackNumber).Select(t =>
+                    new ResolvedTrack(instance.Id, t.Id, t.TrackFileId, t.Title ?? "Track", by.Artist?.ArtistName ?? "", album.Title, album.ArtistId, album.Id, album.Images))], []);
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested) { return ([], [$"{instance.Name}: {ArrErrors.Describe(e, ArrApp.Lidarr)}"]); }
+        }
         if (w.PlaylistId != Liked) return await SavedQueueEndpoints.Songs(w.PlaylistId, Auth.For(user, services), ct);
         var (_, found, errors) = await LikeEndpoints.Liked(user.Id, services.GetRequiredService<HuntarrDb>(), services.GetRequiredService<ArrClientFactory>(), ct);
         return ([.. found.OfType<ResolvedTrack>()], errors);
@@ -141,7 +156,7 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
             var names = await SavedQueueEndpoints.Open(ctx, db).Select(q => new { q.Id, q.Name }).ToDictionaryAsync(q => q.Id, q => q.Name, ct);
             var local = clock.GetLocalNow().DateTime;
             return new WakeUpList(local, (await db.WakeUps.AsNoTracking().Where(w => w.UserId == user).ToListAsync(ct)).OrderBy(w => w.At)
-                .Select(w => new WakeUpOut(w.Id, w.PlaylistId, w.PlaylistId == Liked ? "Liked songs" : names.GetValueOrDefault(w.PlaylistId), w.DeviceId, w.DeviceName, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled, Next(w, local), Skipped(w, local))).ToList());
+                .Select(w => new WakeUpOut(w.Id, w.PlaylistId, w.AlbumId > 0 ? w.AlbumName : w.PlaylistId == Liked ? "Liked songs" : names.GetValueOrDefault(w.PlaylistId), w.DeviceId, w.DeviceName, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled, Next(w, local), Skipped(w, local), w.AlbumInstanceId, w.AlbumId)).ToList());
         });
         app.MapPost("/api/wake-ups", (WakeUpBody body, HttpContext ctx, CancellationToken ct) => Save(null, body, ctx, ct));
         app.MapPut("/api/wake-ups/{wakeUpId:long}", (long wakeUpId, WakeUpBody body, HttpContext ctx, CancellationToken ct) => Save(wakeUpId, body, ctx, ct));
@@ -192,8 +207,18 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         if (w is null) return Gone();
         if (body.Days is < 0 or > 127) return Bad("days", "Pick days of the week, or none for once.");
         if (body.Volume is < 1 or > 100) return Bad("volume", "From 1 to 100.");
-        if (body.PlaylistId != Liked && !await SavedQueueEndpoints.Open(ctx, db).AnyAsync(q => q.Id == body.PlaylistId, ct)) return Bad("playlist_id", "Pick a playlist.");
+        if (body.AlbumId < 0) return Bad("album_id", "Pick an album.");
+        if (body.AlbumId == 0 && body.PlaylistId != Liked && !await SavedQueueEndpoints.Open(ctx, db).AnyAsync(q => q.Id == body.PlaylistId, ct)) return Bad("playlist_id", "Pick a playlist.");
         if (id is null && await db.WakeUps.CountAsync(x => x.UserId == user, ct) >= Most) return Results.Json(new { error = $"You have {Most}, which is the most." }, statusCode: StatusCodes.Status409Conflict);
+        if (body.AlbumId == 0) (w.AlbumInstanceId, w.AlbumId, w.AlbumName) = (null, 0, "");
+        else if ((body.AlbumInstanceId, body.AlbumId) != (w.AlbumInstanceId, w.AlbumId)) // else it stays, also while Lidarr is off
+        {
+            if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == body.AlbumInstanceId && i.App == ArrApp.Lidarr && i.DeletedAt == null, ct) is not { } instance) return Bad("album_id", "Pick an album.");
+            LidarrAlbumOf album;
+            try { album = await services.GetRequiredService<ArrClientFactory>().Create(instance, await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).Get<LidarrAlbumOf>($"album/{body.AlbumId}", ct); }
+            catch (Exception e) when (!ct.IsCancellationRequested) { return Bad("album_id", $"{instance.Name}: {ArrErrors.Describe(e, ArrApp.Lidarr)}"); }
+            (w.AlbumInstanceId, w.AlbumId, w.AlbumName) = (instance.Id, body.AlbumId, album.Artist is { } by ? $"{album.Title} by {by.ArtistName}" : album.Title);
+        }
         if (body.Device != w.DeviceId) // one that is off now stays as it was
         {
             // only one that was found: the address of something else is never the request's to give (CAST-02)
@@ -205,7 +230,7 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         if (url is not null) w.Address = url;
         var local = clock.GetLocalNow().DateTime;
         var skipped = Skipped(w, local);
-        (w.PlaylistId, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled) = (body.PlaylistId, new TimeOnly(body.At.Hour, body.At.Minute), body.Days, body.Volume, body.Shuffle, body.Enabled);
+        (w.PlaylistId, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled) = (body.AlbumId > 0 ? Liked : body.PlaylistId, new TimeOnly(body.At.Hour, body.At.Minute), body.Days, body.Volume, body.Shuffle, body.Enabled);
         w.Done = Passed(w, local);
         if (w.Enabled && skipped is { } day && (w.Days & 1 << (int)day.DayOfWeek) != 0) w.Done = DateOnly.FromDateTime(day); // with another volume it is still skipped
         if (id is null) db.WakeUps.Add(w);

@@ -10,7 +10,7 @@
   import { clock } from '../../lib/scrub.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { loadContinue, loadProgress, resumeAt, restorePlace, restorePlaces, eveningOf, today, unmarkOn, type Next, type Progress } from '../../lib/watch';
+  import { loadContinue, loadProgress, resumeAt, restorePlace, restorePlaces, eveningOf, today, unmarkOn, type Next, type Progress, watchedText } from '../../lib/watch';
   import { session } from '../../lib/session.svelte';
   import { hideSpoilers, spoilers } from '../../lib/spoilers.svelte';
   import CacheNotice from '../../components/CacheNotice.svelte';
@@ -310,7 +310,7 @@
             </a>
             <div class="what">
               <h3><a href={`/watch/sonarr/${id}/${e.id}`} tabindex="-1">{name}</a></h3><!-- MEDIA-52 -->
-              <p class="muted small">{#if e === marked}<span class="badge good">Up next</span>{' '}{/if}{[lasts(e.runtime || show.runtime), e.uhd, e.codec, p?.watched && 'Watched'].filter(Boolean).join(' · ')}</p>
+              <p class="muted small">{#if e === marked}<span class="badge good">Up next</span>{' '}{/if}{[lasts(e.runtime || show.runtime), e.uhd, e.codec, watchedText(p)].filter(Boolean).join(' · ')}</p>
               {#if !alike}<Languages of={e} />{/if}
             </div>
             <span class="mark">
