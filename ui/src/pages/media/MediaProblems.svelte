@@ -5,7 +5,7 @@
   import * as icons from '../../lib/icons';
   import { onDay } from '../../lib/media';
   import { poller } from '../../lib/poll';
-  import { isOpen, kindText, loadProblems, nameOf, problems, unseen, type Problem } from '../../lib/problems.svelte';
+  import { filterProblems, isOpen, kindText, loadProblems, nameOf, problems, unseen, type Problem } from '../../lib/problems.svelte';
   import { session } from '../../lib/session.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -37,6 +37,10 @@
   }
 
   const list = $derived([...(problems.list ?? [])].sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)))); // else the newest first, as they come
+  let search = $state(''); // PROB-10
+  let status = $state('');
+  const many = $derived(list.length > 5 || !!search || !!status);
+  const shown = $derived(filterProblems(list, search, status));
   let working = $state<number | null>(null);
   let solving = $state<Problem | null>(null);
   let answer = $state('');
@@ -68,14 +72,15 @@
       working = null;
     }
   }
-  const page = (p: Problem) => `/media/${p.type}/${p.instance_id}/${p.media_id}${p.type === 'show' ? `/${p.season}` : ''}`;
-  const files = (p: Problem) => `/${p.type === 'movie' ? 'radarr' : 'sonarr'}/${p.instance_id}/${p.media_id}${p.type === 'show' ? `/${p.season}` : ''}`;
+  const page = (p: Problem) => p.type === 'music' ? `/media/music/${p.instance_id}/${p.season}/${p.media_id}` : `/media/${p.type}/${p.instance_id}/${p.media_id}${p.type === 'show' ? `/${p.season}` : ''}`;
+  const apps = { movie: ['Radarr', icons.film], show: ['Sonarr', icons.tv], music: ['Lidarr', icons.music] };
+  const files = (p: Problem) => p.type === 'music' ? `/lidarr/${p.instance_id}/${p.season}/${p.media_id}` : `/${p.type === 'movie' ? 'radarr' : 'sonarr'}/${p.instance_id}/${p.media_id}${p.type === 'show' ? `/${p.season}` : ''}`;
 </script>
 
 <MediaHeader>
   <h1>Problems</h1>
   <p class="muted">{admin ? 'What users say is wrong. Get another release, or fix it in the library and mark it solved. They hear of it either way.'
-    : 'What you reported, and what came of it. Report a problem on a movie’s page, or beside an episode.'}</p>
+    : 'What you reported, and what came of it. Report a problem on a movie’s or an album’s page, beside an episode, or in a song’s menu.'}</p>
   {#if error}
     <LoadError text={error} retry={load} />
   {:else if !problems.list}
@@ -83,12 +88,19 @@
   {:else if !list.length}
     <p class="muted">Nothing is reported.</p>
   {:else}
+    {#if many}
+      <div class="tools">
+        <input type="search" class="small" bind:value={search} placeholder={admin ? 'Search title or person' : 'Search title'} aria-label={admin ? 'Search the problems by title or person' : 'Search your reports by title'} />
+        <select class="small" aria-label="Status" bind:value={status}><option value="">Open and solved</option><option value="open">Open</option><option value="solved">Solved</option></select>
+      </div>
+      {#if !shown.length}<p class="muted" role="status">No problems match. <button type="button" class="link" onclick={() => ([search, status] = ['', ''])}>Show all</button></p>{/if}
+    {/if}
     <ul>
-      {#each list as p (p.id)}
+      {#each shown as p (p.id)}
         <li>
           <div class="what">
             <a class="title" href={page(p)}>{nameOf(p)}</a>
-            <span>{kindText(p.kind)}{#if p.note}: “{p.note}”{/if}</span>
+            <span>{kindText(p.kind, p.type)}{#if p.note}: “{p.note}”{/if}</span>
             <span class="muted small">{#if admin}<Who name={p.username} /> · {/if}{onDay(p.created_at)}</span>
             {#if isOpen(p)}<span class="badge warn">{p.replacing ? 'Another release is looked for' : 'Open'}</span>{:else}<span class="badge good">Solved {onDay(p.solved_at!)}</span>{/if}
             {#if p.answer}<span class="small">“{p.answer}”</span>{/if}
@@ -96,8 +108,8 @@
           <div class="acts">
           {#if isOpen(p) && writing !== p.id}<button type="button" aria-label={`Write about ${nameOf(p)}`} onclick={() => ([writing, text] = [p.id, ''])}>{p.messages.length ? 'Answer' : admin && !p.mine ? 'Ask' : 'Add something'}</button>{/if}
           {#if admin && isOpen(p)}
-            <IconButton labelled sameTab icon={p.type === 'movie' ? icons.film : icons.tv} href={files(p)} label={`Open ${nameOf(p)} in the ${p.type === 'movie' ? 'Radarr' : 'Sonarr'} library`} text="Its files" />
-            {#if !p.replacing}<button type="button" disabled={working !== null} aria-label={`Get another release of ${nameOf(p)}`} onclick={() => (replacing = p)}>Get another release</button>{/if}
+            <IconButton labelled sameTab icon={apps[p.type][1]} href={files(p)} label={`Open ${nameOf(p)} in the ${apps[p.type][0]} library`} text="Its files" />
+            {#if !p.replacing && p.type !== 'music'}<button type="button" disabled={working !== null} aria-label={`Get another release of ${nameOf(p)}`} onclick={() => (replacing = p)}>Get another release</button>{/if}
             <button type="button" class="primary" disabled={working !== null} aria-label={`Mark the problem with ${nameOf(p)} as solved`} onclick={() => { [solving, answer] = [p, '']; }}>Solved</button>
           {/if}
           {#if !isOpen(p) || p.mine}

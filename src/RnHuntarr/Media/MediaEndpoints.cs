@@ -30,7 +30,8 @@ public sealed record TitleThumb(bool? Up, List<string> Others, bool Hidden);
 /// <summary>MEDIA-43: what this user gave a thumb up and down, the last first.</summary>
 public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, List<MediaUnreachable> Unreachable, List<MediaTitle> Hidden); // Hidden: MEDIA-97
 /// <summary>NOTIFY-18: a show this user follows, also one with nothing downloaded yet.</summary>
-public sealed record FollowedTitle(Guid InstanceId, string? InstanceName, int Id, string Title, int Year, string? Poster);
+/// <summary>MEDIA-104: Next: when a show's next episode or an artist's next album (NextTitle) is out; Release: why a movie isn't here yet.</summary>
+public sealed record FollowedTitle(Guid InstanceId, string? InstanceName, int Id, string Title, int Year, string? Poster, DateTimeOffset? Next = null, string? NextTitle = null, Release? Release = null);
 /// <summary>Artists: NOTIFY-19; Year 0.</summary>
 public sealed record MediaFollowing(List<FollowedTitle> Shows, List<FollowedTitle> Movies, List<FollowedTitle> Artists, List<MediaUnreachable> Unreachable);
 /// <summary>MEDIA-60: someone with that name; Titles: how many they are in, or directed, that are here.</summary>
@@ -65,6 +66,8 @@ public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, str
 /// <summary>Position, Duration and UpdatedAt: MEDIA-24's Undo, for one movie or episode: exactly as it was before it was marked.</summary>
 /// <summary>WATCH-56: what was watched at a moment before the last time; SeriesId: 0 for a movie.</summary>
 public sealed record PastBody(int SeriesId, DateTimeOffset At, List<PastItem> Items);
+/// <summary>MEDIA-105: an entry of the history that was at another time.</summary>
+public sealed record MovedBody(int? SeriesId, int? MovieId, DateTimeOffset At, DateTimeOffset To);
 public sealed record PastItem(int ItemId, double Duration);
 public sealed record WatchedBody(int? MovieId, int? SeriesId, int? Season, int? EpisodeId, bool? Watched, double? Position, double? Duration, DateTimeOffset? UpdatedAt,
     bool UpTo = false, // MEDIA-27: watched, with every downloaded episode before it
@@ -263,6 +266,30 @@ public static class MediaEndpoints
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["items"] = ["What was watched, and when."] });
             var there = (await db.PastViewings.Where(v => v.UserId == user && v.InstanceId == id && v.At == moment).Select(v => v.ItemId).ToListAsync(ct)).ToHashSet();
             db.PastViewings.AddRange(body.Items.Where(i => there.Add(i.ItemId)).Select(i => new PastViewing { UserId = user, InstanceId = id, ItemId = i.ItemId, SeriesId = body.SeriesId, Duration = i.Duration, At = moment }));
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+        // MEDIA-105: an entry of the history to another day: all that was watched at that moment.
+        app.MapPost("/api/media/{id:guid}/history/move", async (Guid id, MovedBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (body.SeriesId is > 0 == body.MovieId is > 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["series_id"] = ["Either series_id or movie_id is required."] });
+            var (user, from, to) = (LikeEndpoints.UserId(ctx), body.At.UtcDateTime, body.To.UtcDateTime);
+            if (to > clock.GetUtcNow().UtcDateTime || to.Year < 1900) return Results.ValidationProblem(new Dictionary<string, string[]> { ["to"] = ["Pick a day that has been."] });
+            var (series, movie) = (body.SeriesId ?? 0, body.MovieId ?? 0);
+            var rows = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.SeriesId == series && (series > 0 || p.ItemId == movie)).ToListAsync(ct);
+            var past = await db.PastViewings.Where(v => v.UserId == user && v.InstanceId == id && v.SeriesId == series && (series > 0 || v.ItemId == movie)).ToListAsync(ct);
+            var (last, before) = (rows.FindAll(p => p.UpdatedAt == from && Rewatch.Over(p)), past.FindAll(v => v.At == from));
+            if (last.Count + before.Count == 0) return Results.Json(new { error = "This isn't in your history any more." }, statusCode: StatusCodes.Status404NotFound);
+            var moved = last.Select(p => p.ItemId).Concat(before.Select(v => v.ItemId)).ToHashSet();
+            if (from != to && (rows.Exists(p => moved.Contains(p.ItemId) && p.UpdatedAt == to) || past.Exists(v => moved.Contains(v.ItemId) && v.At == to)))
+                return Results.Json(new { error = "It is in your history at that very moment already." }, statusCode: StatusCodes.Status409Conflict);
+            foreach (var row in last) (row.UpdatedAt, row.PlexAt) = (to, to); // Plex isn't told: it knows of it
+            foreach (var v in before) v.At = to;
+            // the last time is the place's (WATCH-56), so the two may change places
+            var times = past.ToLookup(v => v.ItemId);
+            foreach (var row in rows.Where(Rewatch.Over))
+                if (times[row.ItemId].MaxBy(v => v.At) is { } newest && newest.At > row.UpdatedAt)
+                    (row.UpdatedAt, row.PlexAt, row.Duration, newest.At, newest.Duration) = (newest.At, newest.At, newest.Duration, row.UpdatedAt, row.Duration);
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -664,8 +691,9 @@ public static class MediaEndpoints
         });
 
         // NOTIFY-18, 20: the shows and movies this user follows, by name
-        app.MapGet("/api/media/following", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        app.MapGet("/api/media/following", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct) =>
         {
+            var now = clock.GetUtcNow();
             var user = LikeEndpoints.UserId(ctx);
             var mine = (await db.FollowedShows.AsNoTracking().Where(f => f.UserId == user).ToListAsync(ct)).Select(f => (f.InstanceId, f.SeriesId)).ToHashSet();
             var read = await Every<List<FollowedTitle>>(db, arr, ct, async (i, name, client) =>
@@ -674,16 +702,21 @@ public static class MediaEndpoints
                 if (i.App == ArrApp.Radarr)
                 {
                     var movies = await Films(ctx, cache, i, client, false, ct);
-                    return ([movies], [.. movies.Value.Where(m => mine.Contains((i.Id, m.Id))).Select(m => new FollowedTitle(i.Id, name, m.Id, m.Title, m.Year, SearchIndex.Cover(i.Id, m.Images, "poster")))]);
+                    return ([movies], [.. movies.Value.Where(m => mine.Contains((i.Id, m.Id))).Select(m => new FollowedTitle(i.Id, name, m.Id, m.Title, m.Year, SearchIndex.Cover(i.Id, m.Images, "poster"),
+                        Release: m.HasFile ? null : Release.Movie(m.InCinemas, m.DigitalRelease, m.PhysicalRelease, m.Status, now)))]);
                 }
                 var shows = await Series(ctx, cache, i, client, false, ct);
-                return ([shows], [.. shows.Value.Where(s => mine.Contains((i.Id, s.Id))).Select(s => new FollowedTitle(i.Id, name, s.Id, s.Title, s.Year, SearchIndex.Cover(i.Id, s.Images, "poster")))]);
+                return ([shows], [.. shows.Value.Where(s => mine.Contains((i.Id, s.Id))).Select(s => new FollowedTitle(i.Id, name, s.Id, s.Title, s.Year, SearchIndex.Cover(i.Id, s.Images, "poster"), s.NextAiring > now ? s.NextAiring : null))]);
             });
             var music = await Every<List<FollowedTitle>>(db, arr, ct, async (i, name, client) => // NOTIFY-19
             {
                 if (!mine.Any(f => f.InstanceId == i.Id)) return ([], []);
-                var artists = await LibraryEndpoints.Artists(cache, i, client, false, ct);
-                return ([artists], [.. artists.Value.Where(a => mine.Contains((i.Id, a.Id))).Select(a => new FollowedTitle(i.Id, name, a.Id, a.ArtistName, 0, SearchIndex.Cover(i.Id, a.Images, "poster")))]);
+                var artists = LibraryEndpoints.Artists(cache, i, client, false, ct);
+                var albums = LibraryEndpoints.AllAlbums(cache, i, client, false, ct);
+                await Task.WhenAll(artists, albums);
+                var next = albums.Result.Value.Where(a => a.Monitored && a.ReleaseDate > now).GroupBy(a => a.ArtistId).ToDictionary(g => g.Key, g => g.MinBy(a => a.ReleaseDate)!);
+                return ([artists.Result, albums.Result], [.. artists.Result.Value.Where(a => mine.Contains((i.Id, a.Id))).Select(a => new FollowedTitle(i.Id, name, a.Id, a.ArtistName, 0, SearchIndex.Cover(i.Id, a.Images, "poster"),
+                    next.GetValueOrDefault(a.Id)?.ReleaseDate, next.GetValueOrDefault(a.Id)?.Title))]);
             }, music: true);
             static List<FollowedTitle> Sorted(IEnumerable<Read<List<FollowedTitle>>> read) => [.. read.SelectMany(r => r.Value ?? []).OrderBy(s => s.Title, StringComparer.OrdinalIgnoreCase)];
             return new MediaFollowing(Sorted(read.Where(r => r.Instance.App == ArrApp.Sonarr)), Sorted(read.Where(r => r.Instance.App == ArrApp.Radarr)), Sorted(music), Unreachable(ctx.Response, [.. read, .. music]));

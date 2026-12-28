@@ -2,6 +2,7 @@
   import { api, get, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { keyOf, type MediaTitle, type Unreachable } from '../../lib/media';
+  import { matches } from '../../lib/library';
   import { toast } from '../../lib/toast.svelte';
   import Count from '../../components/Count.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -16,6 +17,13 @@
   let working = $state('');
   const load = () => get<NonNullable<typeof data>>('/api/media/ratings').then((r) => ([data, error] = [r, ''])).catch((e) => (data ? toast(message(e), false) : (error = message(e))));
   load();
+  // MEDIA-108
+  let find = $state('');
+  const many = $derived(!!data && data.up.length + data.down.length + data.hidden.length > 10);
+  const shown = $derived.by(() => {
+    const only = (list: MediaTitle[] = []) => list.filter((t) => matches(t.title, many ? find : ''));
+    return { up: only(data?.up), down: only(data?.down), hidden: only(data?.hidden) };
+  });
   // MEDIA-97: up null: one that isn't for them
   async function takeBack(t: MediaTitle, up: boolean | null) {
     const path = `/api/media/${t.instance_id}/${up === null ? 'hidden' : 'rating'}/${t.id}`;
@@ -59,15 +67,18 @@
   {:else if !data.up.length && !data.down.length && !data.hidden.length}
     {#if !data.unreachable.length}<p class="muted">None yet. Give a movie or show a thumb up or down on its page, and Home suggests more, or less, like it.</p>{/if}
   {:else}
+    {#if many}<input type="search" class="find" aria-label="Search your thumbs" placeholder="Search by title" maxlength="200" bind:value={find} />{/if}
+    {#if !shown.up.length && !shown.down.length && !shown.hidden.length}<p class="muted" role="status">None match. <button type="button" class="link" onclick={() => (find = '')}>Show all</button></p>{/if}
     <div class="lists">
-      {#if data.up.length}{@render list('Liked', 'Home suggests more like these.', data.up, true)}{/if}
-      {#if data.down.length}{@render list('Not liked', "Home doesn't suggest these, or others because of them.", data.down, false)}{/if}
-      {#if data.hidden.length}{@render list('Not for me', "Never suggested to you. That says nothing about others like them.", data.hidden, null)}{/if}
+      {#if shown.up.length}{@render list('Liked', 'Home suggests more like these.', shown.up, true)}{/if}
+      {#if shown.down.length}{@render list('Not liked', "Home doesn't suggest these, or others because of them.", shown.down, false)}{/if}
+      {#if shown.hidden.length}{@render list('Not for me', "Never suggested to you. That says nothing about others like them.", shown.hidden, null)}{/if}
     </div>
   {/if}
 </MediaHeader>
 
 <style>
+  .find { width: 100%; max-width: 25rem; margin-bottom: 1rem; }
   .lists { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: 0 2rem; align-items: start; }
   section { min-width: 0; margin-bottom: 1.5rem; }
   h2, p { margin: 0 0 0.25rem; }

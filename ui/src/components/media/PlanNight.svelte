@@ -10,7 +10,7 @@
   import Who from '../Who.svelte';
 
   // MEDIA-99: invites others to watch this together at a day and time. Those whose age limit keeps it from them aren't listed.
-  let { id, itemId, title, who = [] }: { id: string; itemId: string; title: string; who?: string[] } = $props(); // who: ticked to begin with
+  let { id, itemId, title, who = [], text = 'Plan a night' }: { id: string; itemId: string; title: string; who?: string[]; text?: string } = $props(); // who: ticked to begin with
   let open = $state(false);
   let others = $state<{ id: number; username: string }[]>([]);
   let users = $state<number[]>([]);
@@ -49,7 +49,7 @@
 </script>
 
 {#if session.mode === 'login'}
-  <IconButton labelled icon={icons.movieNight} {busy} onclick={show} text="Plan a night" label={`Plan a night to watch ${title} together`} />
+  <IconButton labelled icon={icons.movieNight} {busy} onclick={show} {text} label={`Plan a night to watch ${title} together`} />
 {/if}
 
 <Modal bind:open title={`Watch ${title} together`}>

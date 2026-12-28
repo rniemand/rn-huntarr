@@ -19,7 +19,7 @@ public sealed record NightChange(DateTimeOffset At, string? Note, List<int>? Use
 /// <summary>MEDIA-99: watching together, planned. The room (WATCH-45) is made when the first one presses Start; which it is, is kept in memory.</summary>
 public sealed class MovieNights(Together rooms, TimeProvider clock)
 {
-    public const int MaxNote = 200, MaxPlanned = 20, MaxDays = 365;
+    public const int MaxNote = 200, MaxPlanned = 20, MaxDays = 365, MostPast = 50;
     /// <summary>When everyone is reminded, from when it can be started, and how long it stays on the page.</summary>
     public static readonly TimeSpan Remind = TimeSpan.FromMinutes(10), Opens = TimeSpan.FromMinutes(30), Over = TimeSpan.FromHours(6);
 
@@ -58,24 +58,27 @@ public sealed class MovieNights(Together rooms, TimeProvider clock)
     private static DateTime Local(DateTime at, TimeProvider clock) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(at, DateTimeKind.Utc), clock.LocalTimeZone);
     private static string When(DateTime at, TimeProvider clock) => Local(at, clock).ToString("dddd d MMMM, HH:mm", CultureInfo.InvariantCulture);
 
-    /// <summary>What this account planned or was asked to, not over yet, the next first.</summary>
-    internal static async Task<List<NightOut>> Of(int user, HuntarrDb db, TimeProvider clock, CancellationToken ct)
+    /// <summary>What this account planned or was asked to, not over yet, the next first; or what is over (MEDIA-103), the last first.</summary>
+    internal static async Task<List<NightOut>> Of(int user, HuntarrDb db, TimeProvider clock, CancellationToken ct, bool past = false)
     {
         var now = clock.GetUtcNow().UtcDateTime;
         var since = now - Over;
-        var nights = await db.MovieNights.AsNoTracking().Where(n => n.At > since && (n.UserId == user || db.MovieNightGuests.Any(g => g.NightId == n.Id && g.UserId == user)))
-            .Join(db.Instances.Where(i => i.DeletedAt == null), n => n.InstanceId, i => i.Id, (n, i) => new { n, i.App }).OrderBy(x => x.n.At).ToListAsync(ct);
+        var mine = db.MovieNights.AsNoTracking().Where(n => n.At > since != past && (n.UserId == user || db.MovieNightGuests.Any(g => g.NightId == n.Id && g.UserId == user)))
+            .Join(db.Instances.Where(i => i.DeletedAt == null), n => n.InstanceId, i => i.Id, (n, i) => new { n, i.App });
+        var nights = await (past ? mine.OrderByDescending(x => x.n.At).Take(MostPast) : mine.OrderBy(x => x.n.At)).ToListAsync(ct);
         var ids = nights.ConvertAll(x => x.n.Id);
         var guests = (await db.MovieNightGuests.AsNoTracking().Where(g => ids.Contains(g.NightId)).Join(db.Users, g => g.UserId, u => u.Id, (g, u) => new { g.NightId, g.UserId, g.Coming, u.Username }).ToListAsync(ct)).ToLookup(g => g.NightId);
         var hosts = nights.Select(x => x.n.UserId).Distinct().ToList();
         var names = await db.Users.Where(u => hosts.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
         return nights.ConvertAll(x => new NightOut(x.n.Id, x.App == ArrApp.Radarr ? "movie" : "show", x.n.InstanceId, x.n.ItemId, x.n.Title, x.n.Note, MediaPlan.Utc(x.n.At), names.GetValueOrDefault(x.n.UserId, "?"), x.n.UserId == user,
-            guests[x.n.Id].FirstOrDefault(g => g.UserId == user)?.Coming, [.. guests[x.n.Id].OrderBy(g => g.Username, StringComparer.OrdinalIgnoreCase).Select(g => new NightGuest(g.Username, g.Coming))], x.n.At <= now + Opens));
+            guests[x.n.Id].FirstOrDefault(g => g.UserId == user)?.Coming, [.. guests[x.n.Id].OrderBy(g => g.Username, StringComparer.OrdinalIgnoreCase).Select(g => new NightGuest(g.Username, g.Coming))], !past && x.n.At <= now + Opens));
     }
 
     public static void MapNightEndpoints(IEndpointRouteBuilder app)
     {
         app.MapGet("/api/media/nights", (HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) => Of(LikeEndpoints.UserId(ctx), db, clock, ct));
+
+        app.MapGet("/api/media/nights/past", (HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) => Of(LikeEndpoints.UserId(ctx), db, clock, ct, past: true));
 
         app.MapPost("/api/media/nights", (NightBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, WebPush push, TimeProvider clock, CancellationToken ct) =>
             LibraryEndpoints.With(null, body.InstanceId, db, arr, ct, async (client, i) =>

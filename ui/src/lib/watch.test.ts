@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { alongside, eveningOf, secondOf, timeLeft, chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
+import { alongside, eveningOf, sameTimeOn, secondOf, timeLeft, chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -112,4 +112,10 @@ test('a day it was watched is that evening, or now while that is to come', () =>
   const now = new Date(2026, 11, 28, 12, 0, 7);
   expect(eveningOf('2026-12-24', now)).toBe(new Date(2026, 11, 24, 20, 0, 7).toISOString());
   expect(eveningOf('2026-12-28', now)).toBe(now.toISOString());
+});
+
+test('moves to the same time on another day, never to one still to come (MEDIA-105)', () => {
+  const now = new Date(2026, 11, 28, 12);
+  expect(sameTimeOn('2026-12-24', new Date(2026, 11, 28, 9, 30).toISOString(), now)).toBe(new Date(2026, 11, 24, 9, 30).toISOString());
+  expect(sameTimeOn('2026-12-28', new Date(2026, 11, 20, 22).toISOString(), now)).toBe(now.toISOString());
 });

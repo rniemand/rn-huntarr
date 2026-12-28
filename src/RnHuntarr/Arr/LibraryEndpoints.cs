@@ -31,7 +31,8 @@ public sealed record SonarrSeries(int Id, string Title, int Year, string? Status
     bool Favorite = false, // LIB-103
     int TmdbId = 0, // MEDIA-32
     ArrLanguage? OriginalLanguage = null, // SUBS-18
-    DateTimeOffset? FirstAired = null); // REQ-20
+    DateTimeOffset? FirstAired = null, // REQ-20
+    DateTimeOffset? NextAiring = null); // MEDIA-104
 /// <summary>SUBS-18: a language as Sonarr and Radarr name it: "Japanese".</summary>
 public sealed record ArrLanguage(string? Name);
 public sealed record SonarrEpisode(int Id, int SeasonNumber, int EpisodeNumber, string? Title, DateTimeOffset? AirDateUtc,

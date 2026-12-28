@@ -211,6 +211,30 @@ public sealed class GuestsAndWakeUpsTests : IAsyncLifetime
         Assert.Equal(new DateTime(2027, 1, 4, 23, 58, 0), WakeUps.Next(w, after));
     }
 
+    [Fact] // CAST-18
+    public async Task The_next_time_can_be_skipped_and_the_one_after_rings()
+    {
+        await _anna.GetAsync("/api/cast/devices");
+        object Body(int days, int volume = 23) => new { playlist_id = 0, device = "tv-1", at = "07:00:00", days, volume, shuffle = false, enabled = true };
+        var url = $"/api/wake-ups/{(long)(await Send(_anna, "POST", "/api/wake-ups", Body(127))).Body!["id"]!}";
+        async Task<(string?, string?)> Next() { var w = (await Send(_anna, "GET", "/api/wake-ups")).Body!["list"]![0]!; return ((string?)w["skipped"], (string?)w["next"]); }
+        Assert.Equal((null, "2026-12-28T07:00:00"), await Next());
+        for (var i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "POST", $"{url}/skip", new { skip = true })).Status); // pressed twice is still one
+        Assert.Equal(("2026-12-28T07:00:00", "2026-12-29T07:00:00"), await Next());
+        await Send(_anna, "PUT", url, Body(127, 40)); // louder, and still skipped
+        Assert.Equal(("2026-12-28T07:00:00", "2026-12-29T07:00:00"), await Next());
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_admin, "POST", $"{url}/skip", new { skip = false })).Status);
+        await Send(_anna, "POST", $"{url}/skip", new { skip = false });
+        Assert.Equal((null, "2026-12-28T07:00:00"), await Next());
+        await Send(_anna, "PUT", url, Body(0));
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(_anna, "POST", $"{url}/skip", new { skip = true })).Status); // once: turn it off
+
+        var w = new WakeUp { Enabled = true, At = new(7, 0), Days = 127, Done = new(2026, 12, 28) };
+        Assert.Null(WakeUps.Due(w, new(2026, 12, 28, 7, 0, 0)));
+        Assert.Equal(new DateOnly(2026, 12, 29), WakeUps.Due(w, new(2026, 12, 29, 7, 0, 0)));
+        Assert.Null(WakeUps.Skipped(w, new(2026, 12, 28, 7, 0, 0))); // it is behind us
+    }
+
     [Fact] // CAST-17, LIKE-04
     public async Task Liked_songs_can_wake_you_up_and_disliked_ones_can_be_played()
     {

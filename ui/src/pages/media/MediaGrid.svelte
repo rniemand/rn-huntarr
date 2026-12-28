@@ -74,6 +74,7 @@
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
   const filtering = $derived(Object.values(filter).filter(Boolean).length);
+  const clearFilters = () => { genre = picture = codec = seen = length = decade = rating = sound = subtitles = ''; };
   let unfolded = $state(false);
   const sortKey = `rn-huntarr.media-${grid}.sort`;
   const savedSort = localStorage.getItem(sortKey) ?? '';
@@ -198,6 +199,7 @@
           {#each Object.entries(seens) as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
         </div>
+        {#if filtering}<button type="button" class="link" onclick={clearFilters}>Clear the filters</button>{/if}<!-- MEDIA-107 -->
         {#if kind === 'list'}
           <IconButton labelled tone="primary" icon={icons.play} text="Play" label={named?.mix ? `Play ${heading} like a channel` : `Play ${heading}: starts with the first title you haven't watched, and goes on with the next`} busy={starting} disabled={!all.some((t) => t.here)} onclick={playList} />
           {#if all.length > 1 && !named?.rules}<button type="button" onclick={() => (ordering = true)}>Order…</button>{/if}
@@ -236,7 +238,7 @@
   {:else if !all.length}
     {#if !data.unreachable.length}<p class="muted">No {noun} to play yet. They show here once {kind === 'movie' ? 'Radarr' : 'Sonarr'} has downloaded one.</p>{/if}
   {:else if !shown.length}
-    <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = seen = length = decade = rating = sound = subtitles = ''; }}>Clear the filters</button></p>
+    <p class="muted">No {noun} match. <button type="button" class="link" onclick={clearFilters}>Clear the filters</button></p>
   {:else}
     <MediaBulk {picker} {shown} list={named} mine={kind === 'list' && !list} />
     <Scrubber names={lettered ? shown.map((t) => t.title) : []} {items} label={`Jump to ${noun} by letter`}>

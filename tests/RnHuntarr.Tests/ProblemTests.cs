@@ -27,6 +27,8 @@ public sealed class ProblemTests : IAsyncLifetime
                 {"id": 5, "episodeId": 11, "eventType": "grabbed", "date": "2026-02-01T00:00:00Z", "downloadId": "NEW"}]
                 """),
             "episodefile/7" or "history/failed/2" => Status(HttpStatusCode.OK),
+            "track/91" => Json("""{"id": 91, "title": "Roads", "albumId": 51}"""),
+            "album/51" or "album/91" => Json("""{"id": 51, "title": "Dummy", "artist": {"id": 5, "artistName": "Portishead"}}"""),
             "command" => Json("""{"id": 5}"""),
             "series/1" => Json("""{"id": 1, "title": "Firefly"}"""),
             "series" => Json("""[{"id": 1, "title": "Firefly", "certification": "TV-MA"}]"""),
@@ -70,6 +72,23 @@ public sealed class ProblemTests : IAsyncLifetime
         for (var i = 0; i < 200 && Now().Count < count; i++) await Task.Delay(25);
         await Task.Delay(50);
         return Now();
+    }
+
+    [Fact] // PROB-09
+    public async Task A_song_or_an_album_is_reported_too()
+    {
+        using var res = await _admin.PostAsJsonAsync("/api/apps/lidarr/instances", new { api_url = "http://lidarr:1", api_key = "0123456789abcdef0123456789abcdef" });
+        var lidarr = (await res.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<Guid>();
+        var url = $"/api/media/{lidarr}/problems/91";
+        Assert.Equal(HttpStatusCode.BadRequest, await Post(_anna, url, new { kind = "subtitles" }));
+        Assert.Equal(HttpStatusCode.NotFound, await Post(_anna, $"/api/media/{_sonarr}/problems/10?album=true", new { kind = "sound" }));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_anna, url, new { kind = "wrong" }));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_anna, $"{url}?album=true", new { kind = "wrong" })); // an album with the song's number is another thing
+        var all = await List(_admin);
+        Assert.Equal(["music 91 5 Dummy by Portishead ", "music 51 5 Dummy by Portishead Roads"], all.Select(p => $"{p["type"]} {p["media_id"]} {p["season"]} {p["title"]} {p["episode"]}"));
+        Assert.Equal(HttpStatusCode.NotFound, await Post(_admin, $"/api/media/problems/{all[1]["id"]}/replace"));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/problems/{all[1]["id"]}/solve", new { answer = "Fixed" }));
+        Assert.Equal([true, false], (await List(_anna)).Select(p => p["solved_at"] is null)); // only the song
     }
 
     [Fact]

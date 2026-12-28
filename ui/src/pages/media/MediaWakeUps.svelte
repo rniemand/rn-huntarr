@@ -84,11 +84,13 @@
         <div class="what">
           <h2>{w.at.slice(0, 5)} <span class="muted small">{daysText(w.days)}</span></h2>
           <p>{w.playlist ?? 'The playlist is gone: pick another'} on {w.device_name}, volume {w.volume}%{w.shuffle ? ', shuffled' : ''}</p>
-          <p class="muted small">{w.next ? `Next: ${nextText(w.next, read.now)}` : 'Off'}</p>
+          <p class="muted small">{w.next ? `${w.skipped ? `Skips ${nextText(w.skipped, read.now)}. ` : ''}Next: ${nextText(w.next, read.now)}` : 'Off'}</p>
         </div>
         <div class="buttons">
           <button type="button" aria-pressed={w.enabled} disabled={busy !== 0 || w.playlist === null} aria-label={`${w.enabled ? 'Turn off' : 'Turn on'} ${w.at.slice(0, 5)}`}
             onclick={() => run(w, () => put(`/api/wake-ups/${w.id}`, body(w, !w.enabled)))}>{w.enabled ? 'Turn off' : 'Turn on'}</button>
+          {#if w.skipped}<button type="button" disabled={busy !== 0} onclick={() => run(w, () => post(`/api/wake-ups/${w.id}/skip`, { skip: false }))}>Don't skip</button>
+          {:else if w.days && w.next}<button type="button" disabled={busy !== 0} aria-label={`Skip the next ${w.at.slice(0, 5)}`} onclick={() => run(w, () => post(`/api/wake-ups/${w.id}/skip`, { skip: true }))}>Skip the next one</button>{/if}
           <button type="button" disabled={busy !== 0} aria-label={`Change ${w.at.slice(0, 5)}`} onclick={() => start(w)}>Change</button>
           <button type="button" disabled={busy !== 0 || w.playlist === null} onclick={() => run(w, () => post(`/api/wake-ups/${w.id}/try`), `Playing on ${w.device_name}. Stop it from the remote at the bottom of the page.`)}>{busy === w.id ? 'Starting…' : 'Try it now'}</button>
           <button type="button" class="danger" disabled={busy !== 0} aria-label={`Delete ${w.at.slice(0, 5)}`} onclick={() => run(w, () => api('DELETE', `/api/wake-ups/${w.id}`), `Deleted ${w.at.slice(0, 5)}.`,

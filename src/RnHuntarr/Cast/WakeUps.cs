@@ -7,8 +7,9 @@ using RnHuntarr.Notify;
 namespace RnHuntarr.Cast;
 
 public sealed record WakeUpBody(long PlaylistId, string Device, TimeOnly At, int Days, int Volume, bool Shuffle = false, bool Enabled = true);
-/// <summary>Playlist: null: it is gone. Next: when it rings, in the server's time.</summary>
-public sealed record WakeUpOut(long Id, long PlaylistId, string? Playlist, string Device, string DeviceName, TimeOnly At, int Days, int Volume, bool Shuffle, bool Enabled, DateTime? Next);
+/// <summary>Playlist: null: it is gone. Next: when it rings, in the server's time; Skipped: the time before that, which it doesn't (CAST-18).</summary>
+public sealed record WakeUpOut(long Id, long PlaylistId, string? Playlist, string Device, string DeviceName, TimeOnly At, int Days, int Volume, bool Shuffle, bool Enabled, DateTime? Next, DateTime? Skipped);
+public sealed record WakeUpSkip(bool Skip);
 public sealed record WakeUpList(DateTime Now, List<WakeUpOut> List); // Now: the server's clock, which they go by
 
 /// <summary>CAST-17: waking up to music: starts a playlist on a speaker at its time, quietly, and turns it up.</summary>
@@ -48,7 +49,17 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
     {
         if (!w.Enabled) return null;
         var today = DateOnly.FromDateTime(local);
-        return Enumerable.Range(0, 8).Select(today.AddDays).Where(d => (w.Days == 0 || (w.Days & 1 << (int)d.DayOfWeek) != 0) && d.ToDateTime(w.At) > local).Select(d => (DateTime?)d.ToDateTime(w.At)).FirstOrDefault();
+        return Enumerable.Range(0, 15).Select(today.AddDays).Where(d => (w.Days == 0 || (w.Days & 1 << (int)d.DayOfWeek) != 0) && d.ToDateTime(w.At) > local && !(w.Done >= d)).Select(d => (DateTime?)d.ToDateTime(w.At)).FirstOrDefault();
+    }
+
+    /// <summary>CAST-18: it is done already with a time still to come.</summary>
+    public static DateTime? Skipped(WakeUp w, DateTime local) => w.Enabled && w.Done?.ToDateTime(w.At) is { } at && at > local ? at : null;
+
+    /// <summary>The last day whose time has passed.</summary>
+    private static DateOnly Passed(WakeUp w, DateTime local)
+    {
+        var today = DateOnly.FromDateTime(local);
+        return today.ToDateTime(w.At) <= local ? today : today.AddDays(-1);
     }
 
     public async Task Look(CancellationToken ct)
@@ -130,7 +141,7 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
             var names = await SavedQueueEndpoints.Open(ctx, db).Select(q => new { q.Id, q.Name }).ToDictionaryAsync(q => q.Id, q => q.Name, ct);
             var local = clock.GetLocalNow().DateTime;
             return new WakeUpList(local, (await db.WakeUps.AsNoTracking().Where(w => w.UserId == user).ToListAsync(ct)).OrderBy(w => w.At)
-                .Select(w => new WakeUpOut(w.Id, w.PlaylistId, w.PlaylistId == Liked ? "Liked songs" : names.GetValueOrDefault(w.PlaylistId), w.DeviceId, w.DeviceName, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled, Next(w, local))).ToList());
+                .Select(w => new WakeUpOut(w.Id, w.PlaylistId, w.PlaylistId == Liked ? "Liked songs" : names.GetValueOrDefault(w.PlaylistId), w.DeviceId, w.DeviceName, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled, Next(w, local), Skipped(w, local))).ToList());
         });
         app.MapPost("/api/wake-ups", (WakeUpBody body, HttpContext ctx, CancellationToken ct) => Save(null, body, ctx, ct));
         app.MapPut("/api/wake-ups/{wakeUpId:long}", (long wakeUpId, WakeUpBody body, HttpContext ctx, CancellationToken ct) => Save(wakeUpId, body, ctx, ct));
@@ -147,6 +158,21 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         {
             if (removed.Take<WakeUp>(wakeUpId, LikeEndpoints.UserId(ctx)) is not { } w) return Gone();
             db.WakeUps.Add(w);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+        // CAST-18: not the next time, but those after it; or that time after all
+        app.MapPost("/api/wake-ups/{wakeUpId:long}/skip", async (long wakeUpId, WakeUpSkip body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            if (await db.WakeUps.SingleOrDefaultAsync(w => w.Id == wakeUpId && w.UserId == user, ct) is not { } w) return Gone();
+            var local = clock.GetLocalNow().DateTime;
+            if (!body.Skip) w.Done = Passed(w, local);
+            else if (Skipped(w, local) is null) // pressed twice: still that one
+            {
+                if (w.Days == 0 || Next(w, local) is not { } next) return Results.Json(new { error = "Only one that is on and comes back can be skipped." }, statusCode: StatusCodes.Status409Conflict);
+                w.Done = DateOnly.FromDateTime(next);
+            }
             await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
@@ -178,9 +204,10 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         if (url is null && w.Address.Length == 0 && await db.GeneralSettings.Select(g => g.CastUrl).SingleAsync(ct) == "") return Bad("device", error!);
         if (url is not null) w.Address = url;
         var local = clock.GetLocalNow().DateTime;
+        var skipped = Skipped(w, local);
         (w.PlaylistId, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled) = (body.PlaylistId, new TimeOnly(body.At.Hour, body.At.Minute), body.Days, body.Volume, body.Shuffle, body.Enabled);
-        var today = DateOnly.FromDateTime(local);
-        w.Done = today.ToDateTime(w.At) <= local ? today : today.AddDays(-1);
+        w.Done = Passed(w, local);
+        if (w.Enabled && skipped is { } day && (w.Days & 1 << (int)day.DayOfWeek) != 0) w.Done = DateOnly.FromDateTime(day); // with another volume it is still skipped
         if (id is null) db.WakeUps.Add(w);
         await db.SaveChangesAsync(ct);
         return Results.Ok(new { w.Id });

@@ -35,7 +35,7 @@
     ...(session.role === 'user' ? [['/media/calendar', 'Calendar']] : []), // CAL-03: an admin's is in the side panel
     ...(videos && (nights.list?.length || route.path === '/media/nights') ? [['/media/nights', 'Movie nights']] : []), // MEDIA-99
     ...((session.role === 'user' || requests.list?.length) ? [['/media/requests', 'Requests']] : []),
-    ...(videos && (problems.list?.length || route.path === '/media/problems') ? [['/media/problems', 'Problems']] : []),
+    ...((problems.list?.length || route.path === '/media/problems') ? [['/media/problems', 'Problems']] : []),
     ...(videos && (phoneVideos.list?.length || savedVideos().length || route.path === '/media/downloads') ? [['/media/downloads', 'Downloads']] : [])]); // MEDIA-74; PROB-02, REQ-01: an admin has no use for it before someone asks
   $effect(() => { if (untrack(() => !phoneVideos.list)) loadPhoneVideos().catch(() => {}); });
   $effect(() => { if (untrack(() => !nights.list)) loadNights().catch(() => {}); });

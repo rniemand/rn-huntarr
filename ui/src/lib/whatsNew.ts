@@ -2,6 +2,12 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.329', date: '2026-12-28', title: 'What’s next', text: 'Following says when the next episode, album or movie is due, and can sort by it.', link: ['/media/following', 'Following'] },
+  { version: '0.2.329', date: '2026-12-28', title: 'Something wrong with a song?', text: 'Report it from its ⋮ menu, or a whole album on its page.' },
+  { version: '0.2.329', date: '2026-12-28', title: 'Play a whole film series', text: 'Start with the first one you haven’t seen, or put them all on a list.', link: ['/media/collections', 'Collections'] },
+  { version: '0.2.329', date: '2026-12-28', title: 'Sleep in once', text: 'Skip the next wake-up. After that it carries on by itself.', link: ['/media/wake-up', 'Wake up to music'] },
+  { version: '0.2.329', date: '2026-12-28', title: 'Wrong day in your history?', text: 'The calendar beside an entry moves it. An episode can be marked as watched on another day, too.', link: ['/media/history', 'History'] },
+  { version: '0.2.329', date: '2026-12-28', title: 'Movie nights you’ve had', text: 'See who said they’d come, and plan another with the same people.', link: ['/media/nights', 'Movie nights'] },
   { version: '0.2.328', date: '2026-12-28', title: 'All your albums', text: 'On one page, by name, artist, age or how often you play them.', link: ['/media/albums', 'Albums'] },
   { version: '0.2.328', date: '2026-12-28', title: 'Play your most played', text: 'Your listening can play the songs you played most in a year, or make a playlist of them.', link: ['/media/listening', 'Your listening'] },
   { version: '0.2.328', date: '2026-12-28', title: 'Watched it last week?', text: 'Under More on a movie’s page you can say on which day.' },

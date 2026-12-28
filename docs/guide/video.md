@@ -14,11 +14,11 @@
 - **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR, length, video format, and the language of the sound or subtitles.
 - **Select** several movies or shows to mark them as watched, or put them on My List or another list, in one go.
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
-- **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
+- **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for. **Play** starts with the first one you haven't seen; **Put on a list** plays them one after the other.
 - **Search** at the top finds movies, shows, artists, albums and songs.
 - **Lists:** make your own beside My List, from **More** on a title's page. Share it with everyone, or with the people you choose; they can add to it too. A movie that isn't here yet can be on a list too.
 - **Pick together**, on Movies and Shows: everybody says yes or no to the same titles on their own phone, and the first one you all like wins. Pick a genre or a length first if you like. **Invite** sends someone a message; others press **Join in** on My Media's Home, or use your link. **Watch together** then plays it on everybody's own device, in step.
-- **My List** for later, and **History** for what you watched and when. Each time you watched something is there. Removing the only time also marks it as not watched. Saw it last week? **Watched on another day**, under **More** on a movie's page, puts it there.
+- **My List** for later, and **History** for what you watched and when. Each time you watched something is there. Removing the only time also marks it as not watched. Saw it last week? **Watched on another day**, under **More** on a movie's page or beside an episode, puts it there. The calendar beside an entry changes its day.
 - **Bring your history along:** **Import** on the History page takes the export of Trakt or Letterboxd (the zip as it came). It first shows what it found, then marks it as watched on the days you watched it.
   Your watchlist in it goes on My List, and you can ask for what isn't here.
 - **Your moments:** press R while something plays (**More → Save this moment** on a phone) to keep that place with a note you can change later. They are on the title's page, and under History.
@@ -47,6 +47,7 @@
 - **On a title's page:** the languages it has, who made it, the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover). Click someone in the cast to see everything here with them.
 - **A show's page** says when the next episode airs, and which ones aren't out yet. **Follow** sends a message to your device when a new episode is ready; that needs an https address.
+- **Following**, on Movies and Shows, lists what you follow and when the next episode, album or movie is due.
 - **A movie that isn't here yet** says when it comes out or how far its download is. **Tell me when it's here** sends one message once it is.
 - Mark a movie, episode, season or whole show as watched.
 - Download any movie, episode, album or song. Movies and episodes also [smaller, for a phone](#the-player).

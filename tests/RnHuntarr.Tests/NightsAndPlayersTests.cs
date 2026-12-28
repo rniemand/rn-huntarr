@@ -35,11 +35,16 @@ public sealed class NightsAndPlayersTests : IAsyncLifetime
                  {"id": 2, "title": "Up", "year": 2009, "tmdbId": 14160, "certification": "PG", "hasFile": true, "runtime": 96, "genres": ["Comedy"]},
                  {"id": 3, "title": "Airplane!", "year": 1980, "tmdbId": 813, "certification": "PG", "hasFile": true, "runtime": 88, "genres": ["Comedy"]}]
                 """),
-            "series" => Json("""[{"id": 7, "title": "Bluey", "tvdbId": 353546, "certification": "TV-Y", "genres": ["Comedy"], "runtime": 7, "statistics": {"episodeFileCount": 3}}]"""),
+            "series" => Json("""[{"id": 7, "title": "Bluey", "tvdbId": 353546, "certification": "TV-Y", "nextAiring": "2027-01-02T09:00:00Z", "genres": ["Comedy"], "runtime": 7, "statistics": {"episodeFileCount": 3}}]"""),
             "episode" => Json("""
                 [{"id": 71, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "episodeFileId": 1}, {"id": 72, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "episodeFileId": 2, "runtime": 28},
                  {"id": 73, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "hasFile": true, "episodeFileId": 3}, {"id": 70, "seriesId": 7, "seasonNumber": 0, "episodeNumber": 1, "hasFile": true, "episodeFileId": 4},
                  {"id": 74, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 4, "hasFile": false}]
+                """),
+            "artist" => Json("""[{"id": 1, "artistName": "Portishead"}, {"id": 2, "artistName": "Tricky"}]"""),
+            "album" => Json("""
+                [{"id": 11, "title": "Dummy", "artistId": 1, "monitored": true, "releaseDate": "1994-08-22T00:00:00Z"}, {"id": 12, "title": "Later", "artistId": 1, "monitored": true, "releaseDate": "2027-06-01T00:00:00Z"},
+                 {"id": 13, "title": "Fourth", "artistId": 1, "monitored": true, "releaseDate": "2027-02-01T00:00:00Z"}, {"id": 14, "title": "A single", "artistId": 1, "monitored": false, "releaseDate": "2027-01-01T00:00:00Z"}]
                 """),
             _ => Json("[]"),
         });
@@ -160,6 +165,55 @@ public sealed class NightsAndPlayersTests : IAsyncLifetime
 
         _clock.Advance(TimeSpan.FromHours(7));
         Assert.Null(await Night(_anna));
+    }
+
+    [Fact] // MEDIA-103
+    public async Task Nights_that_were_are_kept_for_who_was_in_on_them()
+    {
+        const string nights = "/api/media/nights";
+        async Task<string> Past(HttpClient who) => string.Join(",", (await Send(who, "GET", $"{nights}/past")).Body!.AsArray().Select(n => $"{n!["title"]}:{n["guests"]![0]!["coming"]?.ToJsonString()}:{n["open"]}"));
+        foreach (var (item, hours) in new[] { (2, 2), (3, 26) })
+            await Send(_anna, "POST", nights, new { instance_id = _radarr, item_id = item, at = _clock.GetUtcNow().AddHours(hours), users = new[] { _ids["kid"] } });
+        await Send(_kid, "POST", $"{nights}/{(long)(await Send(_kid, "GET", nights)).Body![0]!["id"]!}/answer", new { coming = true });
+        Assert.Equal("", await Past(_anna));
+        _clock.Advance(TimeSpan.FromHours(9));
+        Assert.Equal(("Up (2009):true:false", "Up (2009):true:false", ""), (await Past(_anna), await Past(_kid), await Past(_admin)));
+        Assert.Single((await Send(_anna, "GET", nights)).Body!.AsArray());
+        _clock.Advance(TimeSpan.FromHours(30));
+        Assert.Equal("Airplane! (1980)::false,Up (2009):true:false", await Past(_anna)); // the last first
+    }
+
+    [Fact] // MEDIA-104
+    public async Task Following_says_what_comes_next()
+    {
+        foreach (var path in new[] { $"{_sonarr}/follow/7", $"{_lidarr}/follow/1", $"{_lidarr}/follow/2", $"{_radarr}/follow/1" }) Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", $"/api/media/{path}")).Status);
+        var all = (await Send(_anna, "GET", "/api/media/following")).Body!;
+        Assert.Equal(new DateTimeOffset(2027, 1, 2, 9, 0, 0, TimeSpan.Zero), (DateTimeOffset)all["shows"]![0]!["next"]!);
+        Assert.Equal(("Fourth", null), ((string?)all["artists"]![0]!["next_title"], (string?)all["artists"]![1]!["next_title"])); // the first to come that is wanted
+        Assert.Null(all["movies"]![0]!["release"]); // it is here
+    }
+
+    [Fact] // MEDIA-105
+    public async Task An_entry_of_the_history_moves_to_another_day()
+    {
+        var watched = $"/api/media/{_radarr}/watched";
+        await Send(_anna, "PUT", watched, new { movie_id = 2, watched = true, on = "2026-12-20T20:00:00Z" });
+        await Send(_anna, "PUT", watched, new { movie_id = 2, watched = true, on = "2026-12-24T20:00:00Z" });
+        async Task<string> Days() => string.Join(",", (await Send(_anna, "GET", "/api/media/history")).Body!["items"]!.AsArray().Select(c => $"{((DateTimeOffset)c!["at"]!).UtcDateTime:MM-dd HH}"));
+        Assert.Equal("12-24 20,12-20 20", await Days());
+        async Task<HttpStatusCode> Move(HttpClient who, string at, string to) => (await Send(who, "POST", $"/api/media/{_radarr}/history/move", new { movie_id = 2, at, to })).Status;
+        Assert.Equal(HttpStatusCode.NotFound, await Move(_kid, "2026-12-24T20:00:00Z", "2026-12-10T20:00:00Z")); // not theirs
+        Assert.Equal(HttpStatusCode.BadRequest, await Move(_anna, "2026-12-24T20:00:00Z", "2026-12-30T20:00:00Z")); // still to come
+        Assert.Equal(HttpStatusCode.Conflict, await Move(_anna, "2026-12-24T20:00:00Z", "2026-12-20T20:00:00Z"));
+        Assert.Equal(HttpStatusCode.NoContent, await Move(_anna, "2026-12-24T20:00:00Z", "2026-12-10T20:00:00Z")); // before the other, which is the last time now
+        Assert.Equal("12-20 20,12-10 20", await Days());
+        await Db(async db => Assert.Equal((new DateTime(2026, 12, 20, 20, 0, 0), new DateTime(2026, 12, 10, 20, 0, 0)), ((await db.WatchProgress.SingleAsync(p => p.ItemId == 2)).UpdatedAt, (await db.PastViewings.SingleAsync()).At)));
+        Assert.Equal(HttpStatusCode.NoContent, await Move(_anna, "2026-12-10T20:00:00Z", "2026-12-24T20:00:00Z")); // Undo
+        Assert.Equal("12-24 20,12-20 20", await Days());
+
+        await Send(_anna, "PUT", $"/api/media/{_sonarr}/watched", new { series_id = 7, watched = true, on = "2026-12-01T20:00:00Z" }); // a whole show is one entry
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "POST", $"/api/media/{_sonarr}/history/move", new { series_id = 7, at = "2026-12-01T20:00:00Z", to = "2026-12-02T20:00:00Z" })).Status);
+        await Db(async db => Assert.All(await db.WatchProgress.Where(p => p.SeriesId == 7).ToListAsync(), p => Assert.Equal(2, p.UpdatedAt.Day)));
     }
 
     [Fact]

@@ -7,9 +7,9 @@ public sealed class ProblemReport
     public int UserId { get; set; }
     public Guid InstanceId { get; set; }
     public ArrApp App { get; set; }
-    public int ItemId { get; set; } // Radarr's movie or Sonarr's episode
-    public int GroupId { get; set; } // the movie again, or the episode's series
-    public int Season { get; set; }
+    public int ItemId { get; set; } // Radarr's movie, Sonarr's episode or Lidarr's track; PROB-09: a whole album is its id below zero
+    public int GroupId { get; set; } // the movie again, the episode's series or the track's album
+    public int Season { get; set; } // of music the artist
     public string Title { get; set; } = "";
     /// <summary>"S01E02 · Its name"; null: a movie.</summary>
     public string? Episode { get; set; }

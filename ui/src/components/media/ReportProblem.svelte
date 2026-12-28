@@ -2,14 +2,14 @@
   import { untrack } from 'svelte';
   import { message, post } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { kinds, loadProblems } from '../../lib/problems.svelte';
+  import { kindsOf, loadProblems } from '../../lib/problems.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../IconButton.svelte';
   import Modal from '../Modal.svelte';
 
-  // PROB-01: tells the admin what is wrong with a movie or an episode. plain: an episode's small button. PROB-07: the player opens it itself (bare), with what is known filled in.
-  let { id, itemId, title, plain = false, bare = false, open = $bindable(false), first = 'subtitles', about = '' }: { id: string; itemId: string | number; title: string; plain?: boolean;
-    bare?: boolean; open?: boolean; first?: string; about?: string } = $props();
+  // PROB-01: tells the admin what is wrong with a movie, an episode, or a song or album (music, PROB-09). plain: an episode's small button. PROB-07: the player opens it itself (bare), with what is known filled in.
+  let { id, itemId, title, plain = false, bare = false, open = $bindable(false), music, first = music ? 'broken' : 'subtitles', about = '' }: { id: string; itemId: string | number; title: string; plain?: boolean;
+    music?: 'song' | 'album'; bare?: boolean; open?: boolean; first?: string; about?: string } = $props();
   let kind = $state('subtitles');
   let note = $state('');
   let busy = $state(false);
@@ -18,7 +18,7 @@
     e.preventDefault();
     busy = true;
     try {
-      await post(`/api/media/${id}/problems/${itemId}`, { kind, note });
+      await post(`/api/media/${id}/problems/${itemId}${music === 'album' ? '?album=true' : ''}`, { kind, note });
       open = false;
       toast(`Reported ${title}. You hear when it is solved.`);
       loadProblems().catch(() => {});
@@ -35,9 +35,9 @@
   <form onsubmit={send}>
     <fieldset>
       <legend>What is wrong?</legend>
-      {#each kinds as [value, label] (value)}<label class="check"><input type="radio" name="kind" {value} bind:group={kind} /> {label}</label>{/each}
+      {#each kindsOf(!!music) as [value, label] (value)}<label class="check"><input type="radio" name="kind" {value} bind:group={kind} /> {label}</label>{/each}
     </fieldset>
-    <label>{kind === 'other' ? 'Say what is wrong' : 'More about it (you can leave it out)'}<textarea bind:value={note} maxlength="500" rows="2" required={kind === 'other'} placeholder="From about 40 minutes in"></textarea></label>
+    <label>{kind === 'other' ? 'Say what is wrong' : 'More about it (you can leave it out)'}<textarea bind:value={note} maxlength="500" rows="2" required={kind === 'other'} placeholder={music ? 'It stops after a minute' : 'From about 40 minutes in'}></textarea></label>
     <div class="buttons"><button type="button" onclick={() => (open = false)}>Cancel</button> <button class="primary" disabled={busy}>{busy ? 'Sending…' : 'Report'}</button></div>
   </form>
 </Modal>

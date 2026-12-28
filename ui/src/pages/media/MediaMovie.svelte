@@ -118,7 +118,7 @@
         {/if}
         <TitleMenu title={movie.title}><!-- MEDIA-73 -->
           <NamedLists {id} itemId={movieId} title={movie.title} />
-          {#if movie.has_file && known}<WatchedOn {id} {movieId} title={movie.title} was={progress} onmarked={reread} />{/if}
+          {#if movie.has_file && known}<WatchedOn {id} of={{ movie_id: Number(movieId) }} title={movie.title} was={progress} onmarked={reread} />{/if}
           {#if movie.has_file}<Recommend {id} itemId={movieId} title={movie.title} />{/if}
           {#if progress?.watched}<Recommend together {id} itemId={movieId} title={movie.title} />{/if}
           {#if movie.has_file}<PlanNight {id} itemId={movieId} title={movie.title} />{/if}

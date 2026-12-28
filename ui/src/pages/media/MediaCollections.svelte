@@ -13,6 +13,9 @@
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaRow from '../../components/media/MediaRow.svelte';
+  import * as icons from '../../lib/icons';
+  import IconButton from '../../components/IconButton.svelte';
+  import PutOnList from '../../components/media/PutOnList.svelte';
   import MissingFilms from '../../components/media/MissingFilms.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -29,6 +32,7 @@
   $effect(() => { [kept.find, kept.unfinished] = [find, unfinished]; });
   const list = $derived((data?.collections ?? []).filter((c) => [c, ...c.films].some((t) => matches(t.title, find)) && (!unfinished || c.films.some((f) => !f.watched))).sort((a, b) => byTitle(a.title, b.title)));
   const next = $derived(new Set(list.filter((c) => c.films.some((f) => f.watched || f.started)).map((c) => c.films.find((f) => !f.watched)).filter((f) => !!f).map(keyOf)));
+  let putting = $state.raw<MediaCollection | null>(null);
   const heading = (c: MediaCollection) => {
     const seen = c.films.filter((f) => f.watched).length;
     return `${c.title} · ${seen === c.films.length ? 'all' : seen} of ${c.films.length} watched`;
@@ -54,7 +58,15 @@
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else}
     {#each list as c (`${c.instance_id}/${c.id}`)}
-      <MediaRow title={heading(c)} list={c.films} key={keyOf} card={film} />
+      <MediaRow title={heading(c)} list={c.films} key={keyOf} card={film}>
+        {#snippet actions()}
+          {@const first = c.films.find((f) => !f.watched) ?? c.films[0]}
+          <div class="acts"><!-- MEDIA-106 -->
+            <IconButton sameTab icon={icons.play} href={`/watch/radarr/${first.instance_id}/${first.id}`} label={`Play ${c.title}: ${first.title}`} />
+            <IconButton icon={icons.playlist} label={`Put ${c.title} on a list`} onclick={() => (putting = c)} />
+          </div>
+        {/snippet}
+      </MediaRow>
       <MissingFilms films={c.missing} title={`${c.title}: not here`} />
     {:else}
       {#if data.collections.length}<p class="muted">No collections match. <button type="button" class="link" onclick={() => { find = ''; unfinished = false; }}>Show all</button></p>
@@ -63,6 +75,9 @@
   {/if}
 </MediaHeader>
 
+<PutOnList bind:of={putting} />
+
 <style>
+  .acts { display: flex; gap: 0.4rem; margin-right: auto; }
   .title { display: flex; align-items: baseline; gap: 0.6rem; }
 </style>

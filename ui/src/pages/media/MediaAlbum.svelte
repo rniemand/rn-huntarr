@@ -15,6 +15,7 @@
   import { pickPage } from '../../lib/pick';
   import SaveOffline from '../../components/SaveOffline.svelte';
   import FromOthers from '../../components/media/FromOthers.svelte';
+  import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
   import SongBulk from '../../components/SongBulk.svelte';
@@ -80,6 +81,7 @@
           <SaveOffline songs={() => songs.map(toItem)} name={title} />
           <Recommend music album {id} itemId={albumId} {title} />
           <ShareTitle path={`/media/music/${id}/${artistId}/${albumId}`} {title} />
+          <ReportProblem music="album" {id} itemId={albumId} {title} />
         {/if}
         <IconButton labelled tone="warn" icon={icons.skipAlbum} text={skipping ? 'Skipped in shuffle' : 'Skip in shuffle'} onclick={() => toggleAlbum(id, Number(albumId), title, Number(artistId), album!.artist)}
           label={skipping ? `Shuffle and continuous play skip ${title}. Stop skipping` : `Skip ${title} in Shuffle and continuous play`} />

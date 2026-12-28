@@ -4,7 +4,7 @@
   import IconButton from '../IconButton.svelte';
 
   // MEDIA-08: a row of cards that scrolls sideways; with a mouse, by the arrows too. Empty: not there.
-  let { title, href, list, key, wide = false, card }: { title: string; href?: string; list: T[]; key: (x: T) => string; wide?: boolean; card: Snippet<[T]> } = $props();
+  let { title, href, list, key, wide = false, card, actions }: { title: string; href?: string; list: T[]; key: (x: T) => string; wide?: boolean; card: Snippet<[T]>; actions?: Snippet } = $props();
 
   let strip = $state<HTMLElement>();
   let start = $state(true);
@@ -36,6 +36,7 @@
   <section aria-label={title}>
     <div class="head">
       <h2>{#if href}<a {href}>{title}<span class="more" aria-hidden="true" style:mask-image={`url("${icons.next}")`}></span></a>{:else}{title}{/if}</h2>
+      {@render actions?.()}
       {#if !start || !end}
         <!-- for the mouse: the cards themselves are links, and moving the focus scrolls the row -->
         <div class="arrows">

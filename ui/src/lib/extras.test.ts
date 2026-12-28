@@ -2,7 +2,7 @@
 // @vitest-environment-options { "url": "http://localhost/" }
 import { beforeEach, expect, test, vi } from 'vitest';
 import { someOf, spokenText } from './spoken';
-import { solvedText, unseen, type Problem } from './problems.svelte';
+import { filterProblems, kindText, solvedText, unseen, type Problem } from './problems.svelte';
 
 // Newer Node versions have a localStorage of their own, which hides the browser one
 const page = (globalThis as unknown as { jsdom: { window: Window & typeof globalThis } }).jsdom.window;
@@ -85,4 +85,12 @@ test('a change made here goes first', async () => {
   expect([await takeOver(), current()?.key]).toEqual([false, 'k2']);
   await savePrefs();
   expect(JSON.parse(server.prefs['rn-huntarr.player']).index).toBe(1);
+});
+
+test('problems are found by name, person and state, and music is named its own way (PROB-09, 10)', () => {
+  const list = [problem({}), problem({ id: 2, title: 'Dummy by Portishead', episode: 'Roads', type: 'music', solved_at: 'x', username: 'kim' })];
+  const ids = (search: string, state = '') => filterProblems(list, search, state).map((p) => p.id);
+  expect([ids(''), ids('roads'), ids('anna'), ids('', 'open'), ids('heat', 'solved')]).toEqual([[1, 2], [2], [1], [1], []]);
+  expect(solvedText([list[1]])).toBe('Solved: Roads on Dummy by Portishead.');
+  expect(kindText('wrong', 'music')).toBe("It's another song or album");
 });

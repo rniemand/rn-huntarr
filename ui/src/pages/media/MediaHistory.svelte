@@ -1,11 +1,12 @@
 <script lang="ts">
-  import { api, get, message, put } from '../../lib/api';
+  import { api, get, message, post, put } from '../../lib/api';
   import { formatCount } from '../../lib/count';
   import { about, playing, type MediaCard, type MediaHistory } from '../../lib/media';
   import * as icons from '../../lib/icons';
   import { listView } from '../../lib/paged.svelte';
+  import { session } from '../../lib/session.svelte';
   import { toast } from '../../lib/toast.svelte';
-  import { loadProgress, restorePlace, restorePlaces, resumeAt, saved } from '../../lib/watch';
+  import { loadProgress, restorePlace, restorePlaces, resumeAt, sameTimeOn, saved, today } from '../../lib/watch';
   import Count from '../../components/Count.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -80,6 +81,25 @@
     if (was.length) await (c.series_id ? restorePlaces(c.instance_id, { series_id: c.series_id }, was) : restorePlace(c.instance_id, { movie_id: c.id }, was[0][1]));
     if (gone.items.length) await put(`/api/media/${c.instance_id}/history`, gone);
   }
+  // MEDIA-105
+  let moving = $state.raw<MediaCard | null>(null);
+  let to = $state('');
+  const dayOf = (at: string) => new Date(at).toLocaleDateString('sv-SE');
+  async function move(c: MediaCard) {
+    removing = key(c);
+    try {
+      const set = (at: string, to: string) => post(`/api/media/${c.instance_id}/history/move`, { ...(c.series_id ? { series_id: c.series_id } : { movie_id: c.id }), at, to });
+      const on = sameTimeOn(to, c.at);
+      await set(c.at, on);
+      moving = null;
+      toast(`Moved ${[c.title, c.code].filter(Boolean).join(' ')} to ${new Date(on).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}.`, true, { label: 'Undo', run: () => set(on, c.at).then(() => load(page)).catch(failed) });
+      await load(page);
+    } catch (e) {
+      failed(e);
+    } finally {
+      removing = '';
+    }
+  }
   async function clear() {
     removing = 'all';
     try {
@@ -109,7 +129,7 @@
 
 <MediaHeader>
   {#if of !== null}<div class="page-head"><h1>{data?.username ? `What ${data.username} watched` : 'Watch history'}</h1><a href="/users">Users</a></div>
-  {:else}<div class="page-head"><h1>Watch history</h1><div class="tools"><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" /><IconButton labelled sameTab icon={icons.playlistAdd} href="/media/moments" label="Your moments: places in videos you saved" text="Your moments" /><ImportHistory onimported={() => void load(1)} />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div></div>{/if}
+  {:else}<div class="page-head"><h1>Watch history</h1><div class="tools"><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" /><IconButton labelled sameTab icon={icons.playlistAdd} href="/media/moments" label="Your moments: places in videos you saved" text="Your moments" />{#if session.mode === 'login'}<IconButton labelled sameTab icon={icons.movieNight} href="/media/nights" label="Movie nights: planned and past" text="Movie nights" />{/if}<ImportHistory onimported={() => void load(1)} />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div></div>{/if}
   {#if data?.seen}<p class="muted">The admins can see this list too, as your account has an age limit or a screen time.</p>{/if}
   {#if data && (data.total || search)}<input type="search" class="find" aria-label="Search the history" placeholder="Search by title" maxlength="200" bind:value={search} oninput={typed} />{/if}
   <MediaUnreachable list={data?.unreachable} />
@@ -137,6 +157,7 @@
             <time class="muted small" datetime={c.at}>{time(c)}</time>
             {#if of === null}{#if c.kind !== 'show'}<IconButton plain sameTab icon={icons.play} href={playing(c)} label={`${resumeAt(c) ? 'Resume' : 'Play'} ${[c.title, c.code].filter(Boolean).join(' ')}`} />{/if}
             {#if c.kind !== 'show' && c.watched}<Recommend together plain id={c.instance_id} itemId={String(c.id)} title={[c.title, c.code].filter(Boolean).join(' ')} />{/if}
+            {#if c.watched || c.kind === 'show'}<IconButton plain icon={icons.calendar} disabled={removing !== ''} label={`Change the day you watched ${[c.title, c.code].filter(Boolean).join(' ')}`} onclick={() => ([moving, to] = [c, dayOf(c.at)])} />{/if}
             <IconButton plain icon={icons.clear} busy={removing === key(c)} disabled={removing !== ''} label={`Remove ${[c.title, c.code].filter(Boolean).join(' ')} from the history`} onclick={() => remove(c)} />{/if}
           </li>
         {/each}
@@ -153,6 +174,13 @@
     <button type="button" onclick={() => (clearing = false)}>Cancel</button>
     <button type="button" class="danger" disabled={removing !== ''} onclick={clear}>Clear history</button>
   </div>
+</Modal>
+
+<Modal bind:open={() => moving !== null, (v) => { if (!v) moving = null; }} title={`When did you watch ${moving?.title ?? ''}?`}>
+  <form onsubmit={(e) => { e.preventDefault(); if (moving) void move(moving); }}>
+    <label>Day <input type="date" bind:value={to} max={today()} min="1900-01-01" required /></label>
+    <div class="buttons"><button type="button" onclick={() => (moving = null)}>Cancel</button> <button class="primary" disabled={removing !== '' || !to || (moving !== null && to === dayOf(moving.at))}>Save</button></div>
+  </form>
 </Modal>
 
 <style>

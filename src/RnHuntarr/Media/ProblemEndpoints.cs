@@ -8,7 +8,7 @@ namespace RnHuntarr.Media;
 
 public sealed record ProblemBody(string? Kind, string? Note = null);
 public sealed record SolveBody(string? Answer);
-/// <summary>PROB-02: MediaId: the movie's, or the episode's show.</summary>
+/// <summary>PROB-02: MediaId: the movie's, or the episode's show. PROB-09: Type music: the album's, with the song as Episode and the artist as Season.</summary>
 public sealed record ProblemOut(long Id, string Kind, string Type, Guid InstanceId, int ItemId, int MediaId, int Season, string Title, string? Episode, string? Note, string Username, bool Mine,
     DateTimeOffset CreatedAt, DateTimeOffset? SolvedAt, string? Answer, bool Seen, bool Replacing, List<ProblemMessageOut> Messages, bool New);
 /// <summary>PROB-08: Mine: whoever asks wrote it.</summary>
@@ -25,6 +25,7 @@ public static class ProblemEndpoints
     {
         ["subtitles"] = "the subtitles are wrong or missing", ["sound"] = "the sound is bad", ["broken"] = "it doesn't play properly", ["wrong"] = "it is another movie or episode", ["other"] = "something else is wrong",
     };
+        private static string? What(string kind, bool music) => !Kinds.TryGetValue(kind, out var what) || (music && kind == "subtitles") ? null : music && kind == "wrong" ? "it is another song or album" : what;
     /// <summary>How many one account can have open.</summary>
     public const int MaxOpen = 50;
     public const int MaxText = 500;
@@ -33,23 +34,35 @@ public static class ProblemEndpoints
 
     public static void MapProblemEndpoints(this IEndpointRouteBuilder app)
     {
-        app.MapPost("/api/media/{id:guid}/problems/{itemId:int}", (Guid id, int itemId, ProblemBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, NotifyRules notify, WebPush push, TimeProvider clock,
+        app.MapPost("/api/media/{id:guid}/problems/{itemId:int}", (Guid id, int itemId, bool? album, ProblemBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, NotifyRules notify, WebPush push, TimeProvider clock,
                 CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, i) =>
             {
-                if (i.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
-                if (body.Kind is null || !Kinds.TryGetValue(body.Kind, out var what)) return Invalid("kind", $"Use {string.Join(", ", Kinds.Keys)}.");
+                var music = i.App == ArrApp.Lidarr;
+                if (itemId <= 0 || (album == true && !music)) return Results.NotFound();
+                if (body.Kind is null || What(body.Kind, music) is not { } what) return Invalid("kind", $"Use {string.Join(", ", Kinds.Keys.Where(k => What(k, music) is not null))}.");
                 if (Text(body.Note) is var note && note?.Length > MaxText) return Invalid("note", $"At most {MaxText} characters.");
                 if (body.Kind == "other" && note is null) return Invalid("note", "Say what is wrong.");
                 var user = LikeEndpoints.UserId(ctx);
+                var item = album == true ? -itemId : itemId;
                 var open = db.ProblemReports.Where(p => p.UserId == user && p.SolvedAt == null);
-                if (await open.AnyAsync(p => p.InstanceId == id && p.ItemId == itemId && p.Kind == body.Kind, ct))
+                if (await open.AnyAsync(p => p.InstanceId == id && p.ItemId == item && p.Kind == body.Kind, ct))
                     return Results.Json(new { error = "You reported this already. It is under Problems." }, statusCode: StatusCodes.Status409Conflict);
                 if (await open.CountAsync(ct) >= MaxOpen) return Results.Json(new { error = $"You have {MaxOpen} open reports already." }, statusCode: StatusCodes.Status409Conflict);
 
                 // what it is called comes from the *arr, not from the request
-                var report = new ProblemReport { UserId = user, InstanceId = id, App = i.App, ItemId = itemId, GroupId = itemId, Kind = body.Kind, Note = note, CreatedAt = clock.GetUtcNow().UtcDateTime };
+                var report = new ProblemReport { UserId = user, InstanceId = id, App = i.App, ItemId = item, GroupId = itemId, Kind = body.Kind, Note = note, CreatedAt = clock.GetUtcNow().UtcDateTime };
                 if (i.App == ArrApp.Radarr) report.Title = (await client.Get<RadarrMovieIn>($"movie/{itemId}", ct)).Title;
+                else if (music) // PROB-09
+                {
+                    if (album != true)
+                    {
+                        var track = await client.Get<LidarrTrack>($"track/{itemId}", ct);
+                        (report.GroupId, report.Episode) = (track.AlbumId, track.Title ?? "A song");
+                    }
+                    var of = await client.Get<LidarrAlbumOf>($"album/{report.GroupId}", ct);
+                    (report.Title, report.Season) = (of.Artist is { } by ? $"{of.Title} by {by.ArtistName}" : of.Title, of.Artist?.Id ?? 0);
+                }
                 else
                 {
                     var e = await client.Get<SonarrEpisode>($"episode/{itemId}", ct);
@@ -73,7 +86,7 @@ public static class ProblemEndpoints
                 .OrderBy(m => m.Message.Id).ToListAsync(ct)).ToLookup(m => m.Message.ReportId, m => new ProblemMessageOut(m.Username, m.Message.UserId == user, m.Message.Text, MediaPlan.Utc(m.Message.CreatedAt)));
             return (await db.ProblemReports.AsNoTracking().Where(p => admin || p.UserId == user).Join(db.Users, p => p.UserId, u => u.Id, (p, u) => new { Report = p, u.Username })
                     .OrderByDescending(p => p.Report.CreatedAt).ToListAsync(ct))
-                .ConvertAll(r => new ProblemOut(r.Report.Id, r.Report.Kind, r.Report.App == ArrApp.Radarr ? "movie" : "show", r.Report.InstanceId, r.Report.ItemId, r.Report.GroupId, r.Report.Season, r.Report.Title,
+                .ConvertAll(r => new ProblemOut(r.Report.Id, r.Report.Kind, r.Report.App switch { ArrApp.Radarr => "movie", ArrApp.Lidarr => "music", _ => "show" }, r.Report.InstanceId, r.Report.ItemId, r.Report.GroupId, r.Report.Season, r.Report.Title,
                     r.Report.Episode, r.Report.Note, r.Username, r.Report.UserId == user, MediaPlan.Utc(r.Report.CreatedAt), r.Report.SolvedAt is { } at ? MediaPlan.Utc(at) : null, r.Report.Answer, r.Report.Seen, r.Report.SolvedAt is null && r.Report.ReplacingSince is not null,
                     [.. messages[r.Report.Id]], r.Report.NewForUser && r.Report.UserId == user || r.Report.NewForAdmins && admin));
         });
@@ -122,7 +135,7 @@ public static class ProblemEndpoints
         // PROB-05: deletes the file, blocks the release it came from and searches for another. Every report about the title closes once there is one.
         app.MapPost("/api/media/problems/{problemId:long}/replace", async (long problemId, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
         {
-            if (await db.ProblemReports.AsNoTracking().SingleOrDefaultAsync(p => p.Id == problemId && p.SolvedAt == null, ct) is not { } one)
+            if (await db.ProblemReports.AsNoTracking().SingleOrDefaultAsync(p => p.Id == problemId && p.SolvedAt == null && p.App != ArrApp.Lidarr, ct) is not { } one)
                 return Results.Json(new { error = "This report was solved or taken back." }, statusCode: StatusCodes.Status404NotFound);
             return await LibraryEndpoints.With(one.App, one.InstanceId, db, arr, ct, async (client, _) =>
             {
@@ -208,7 +221,7 @@ public static class ProblemEndpoints
         catch (Exception) when (!ct.IsCancellationRequested) { return null; }
     }
 
-    private static string Named(ProblemReport p) => p.Episode is null ? p.Title : $"{p.Title} {p.Episode.Split(' ')[0]}";
+    private static string Named(ProblemReport p) => p.Episode is null ? p.Title : p.App == ArrApp.Lidarr ? $"{p.Episode} on {p.Title}" : $"{p.Title} {p.Episode.Split(' ')[0]}";
     private static string? Text(string? text) => string.IsNullOrWhiteSpace(text) ? null : text.Trim();
     private static IResult Invalid(string field, string why) => Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [why] });
 }

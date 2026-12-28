@@ -6,8 +6,8 @@
   import IconButton from '../IconButton.svelte';
   import Modal from '../Modal.svelte';
 
-  // MEDIA-101: a movie that was watched on another day than today.
-  let { id, movieId, title, was, onmarked }: { id: string; movieId: string; title: string; was: Progress | undefined; onmarked: () => Promise<void> } = $props();
+  // MEDIA-101: a movie, or an episode (plain: a small button), that was watched on another day than today.
+  let { id, of, title, was, plain = false, onmarked }: { id: string; of: { movie_id: number } | { series_id: number; episode_id: number }; title: string; was: Progress | undefined; plain?: boolean; onmarked: () => Promise<void> } = $props();
   let open = $state(false);
   let busy = $state(false);
   let day = $state('');
@@ -15,12 +15,12 @@
     e.preventDefault();
     busy = true;
     try {
-      const [of, before, reread] = [{ movie_id: Number(movieId) }, was, onmarked]; // the page may be left by the time of an Undo
+      const [which, before, reread] = [of, was, onmarked]; // the page may be left by the time of an Undo
       const instance = id;
-      const on = await markOn(instance, of, day);
+      const on = await markOn(instance, which, day);
       open = false;
       toast(`${title} is in your history on ${new Date(on).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}.`, true, { label: 'Undo', run: () =>
-        unmarkOn(instance, of, on, before).then(reread).catch((e) => toast(message(e), false)) });
+        unmarkOn(instance, which, on, before).then(reread).catch((e) => toast(message(e), false)) });
       await onmarked();
     } catch (err) {
       toast(message(err), false);
@@ -30,7 +30,7 @@
   }
 </script>
 
-<IconButton labelled icon={icons.calendar} text="Watched on another day" label={`Say on which day you watched ${title}`} onclick={() => ([day, open] = ['', true])} />
+<IconButton {plain} labelled={!plain} icon={icons.calendar} text={plain ? '' : 'Watched on another day'} label={`Say on which day you watched ${title}`} onclick={() => ([day, open] = ['', true])} />
 
 <Modal bind:open title={`When did you watch ${title}?`}>
   <form onsubmit={save}>

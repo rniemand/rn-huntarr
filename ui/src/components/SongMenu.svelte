@@ -12,11 +12,14 @@
   import AddToPlaylist from './AddToPlaylist.svelte';
   import Modal from './Modal.svelte';
   import RadioChoices from './RadioChoices.svelte';
+  import ReportProblem from './media/ReportProblem.svelte';
 
   // UI-31: the song menu, mounted once in the layout: Play, Play next, Add to queue, Add to playlist, like and rate, and
   // the song's album and artist pages. It closes on a pick, Escape, a click elsewhere, scrolling or leaving the page.
   const item = $derived(songMenu.item);
   let radio = $state.raw<QueueItem | null>(null); // PLAY-33: the song it starts from
+  let reported = $state.raw({ id: '', itemId: 0, title: '' }); // PROB-09
+  let reporting = $state(false);
   let menu = $state<HTMLDivElement>();
   let adder = $state<AddToPlaylist>();
   let adding = $state<ReturnType<typeof toSaved>>(null);
@@ -88,8 +91,11 @@
     {#if item.artistId != null}
       <button type="button" role="menuitem" onclick={() => act((s) => navigate(`/lidarr/${s.instanceId}/${s.artistId}`))}>Go to artist</button>
     {/if}
+    {#if item.trackId != null}<button type="button" role="menuitem" onclick={() => act((s) => { reported = { id: s.instanceId, itemId: s.trackId!, title: s.title }; reporting = true; })}>Report a problem…</button>{/if}
   </div>
 {/if}
+
+<ReportProblem bare music="song" bind:open={reporting} {...reported} />
 
 <Modal bind:open={() => radio !== null, (v) => { if (!v) radio = null; }} title="Start a radio">
   {#if radio}

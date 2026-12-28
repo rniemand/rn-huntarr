@@ -9,6 +9,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import Modal from '../../components/Modal.svelte';
   import Who from '../../components/Who.svelte';
+  import PlanNight from '../../components/media/PlanNight.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
 
   // MEDIA-99: what is planned to watch together: answer, start, change or call it off. A message opens it with ?night=, which comes first.
@@ -18,6 +19,10 @@
   let off = $state.raw<Night | null>(null);
   $effect(() => poller(() => loadNights().then(() => (error = ''), (e) => { if (!nights.list) error = message(e); throw e; }), 30_000).start());
   const list = $derived([...(nights.list ?? [])].sort((a, b) => Number(b.id === asked) - Number(a.id === asked)));
+  // MEDIA-103: those that were
+  let past = $state.raw<Night[]>([]);
+  get<Night[]>('/api/media/nights/past').then((r) => (past = r), (e) => toast(message(e), false));
+  const were = (n: Night) => n.guests.map((g) => ({ ...g, says: g.coming === null ? "didn't answer" : g.coming ? "said they'd come" : "couldn't come" }));
   const answers = (n: Night) => n.guests.map((g) => ({ ...g, says: g.coming === null ? 'no answer yet' : g.coming ? 'comes' : "can't come" }));
   async function run(n: Night, what: () => Promise<unknown>) {
     busy = n.id;
@@ -91,6 +96,20 @@
     {:else}
       <p class="muted">Nothing planned. On a movie's or show's page, press More, then Plan a night, to invite others to watch it together.</p>
     {/each}
+    {#if past.length}
+      <h2 class="past">Past nights</h2>
+      {#each past as n (n.id)}
+        <section class="card">
+          <div class="what">
+            <h3><a href={`/media/${n.kind}/${n.instance_id}/${n.item_id}`}>{n.title}</a></h3>
+            <p>{whenOf(n.at)} · {n.mine ? 'planned by you' : `planned by ${n.host}`}</p>
+            {#if n.note}<p>“{n.note}”</p>{/if}
+            <ul>{#each were(n) as g (g.name)}<li><Who name={g.name} /> <span class="muted small">{g.says}</span></li>{/each}</ul>
+          </div>
+          <div class="buttons"><PlanNight id={n.instance_id} itemId={String(n.item_id)} title={n.title} who={[n.host, ...n.guests.map((g) => g.name)]} text="Plan another" /></div>
+        </section>
+      {/each}
+    {/if}
   {/if}
 </MediaHeader>
 
@@ -117,8 +136,10 @@
 <style>
   section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-bottom: 1rem; max-width: 60rem; }
   .what { min-width: 0; overflow-wrap: anywhere; }
-  h2, p { margin: 0 0 0.35rem; }
-  h2 a { color: inherit; }
+  h2, h3, p { margin: 0 0 0.35rem; }
+  .past { margin-top: 2rem; }
+  h3 { font-size: 1.05rem; }
+  h2 a, h3 a { color: inherit; }
   ul { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; list-style: none; margin: 0.5rem 0 0; padding: 0; }
   .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   fieldset { border: 0; margin: 0; padding: 0; display: grid; gap: 0.4rem; max-height: 30vh; overflow-y: auto; overflow-wrap: anywhere; }

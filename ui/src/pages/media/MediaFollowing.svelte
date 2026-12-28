@@ -1,6 +1,8 @@
 <script lang="ts">
   import { api, get, message, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
+  import { byNext, nextOf, type Followed } from '../../lib/following';
+  import { matches } from '../../lib/library';
   import type { Unreachable } from '../../lib/media';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
@@ -10,7 +12,6 @@
   import PushToggle from '../../components/media/PushToggle.svelte';
 
   // NOTIFY-18..20: the shows, movies and artists this account follows, to look over and stop following.
-  interface Followed { instance_id: string; instance_name: string | null; id: number; title: string; year: number; poster: string | null }
   let data = $state.raw<{ shows: Followed[]; movies: Followed[]; artists: Followed[]; unreachable: Unreachable[] } | null>(null);
   let error = $state('');
   let working = $state('');
@@ -18,7 +19,16 @@
   const keyOf = (s: Followed) => `${s.instance_id}/${s.id}`;
   const load = () => get<NonNullable<typeof data>>('/api/media/following').then((r) => ([data, error] = [r, ''])).catch((e) => (data ? failed(e) : (error = message(e))));
   load();
-  const groups = $derived(([['Shows', 'show', data?.shows ?? []], ['Movies you wait for', 'movie', data?.movies ?? []], ['Artists', 'music', data?.artists ?? []]] as const).filter(([, , list]) => list.length));
+  // MEDIA-104, 108
+  let find = $state('');
+  let sort = $state(localStorage.getItem('rn-huntarr.following.sort') ?? '');
+  $effect(() => localStorage.setItem('rn-huntarr.following.sort', sort));
+  const total = $derived(data ? data.shows.length + data.movies.length + data.artists.length : 0);
+  const pick = (list: Followed[] = []) => {
+    const some = list.filter((s) => matches(s.title, total > 10 ? find : ''));
+    return sort ? byNext(some) : some;
+  };
+  const groups = $derived(([['Shows', 'show', pick(data?.shows)], ['Movies you wait for', 'movie', pick(data?.movies)], ['Artists', 'music', pick(data?.artists)]] as const).filter(([, , list]) => list.length));
   async function stop(s: Followed) {
     const path = `/api/media/${s.instance_id}/follow/${s.id}`;
     working = keyOf(s);
@@ -43,16 +53,21 @@
     <LoadError text={error} retry={load} />
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
-  {:else if !groups.length}
+  {:else if !total}
     {#if !data.unreachable.length}<p class="muted">None yet. Press Follow on a show's or an artist's page, or “Tell me when it's here” on that of a movie that isn't.</p>{/if}
   {:else}
+    {#if total > 1}<div class="tools">
+      {#if total > 10}<input type="search" aria-label="Search what you follow" placeholder="Search" maxlength="200" bind:value={find} />{/if}
+      <select aria-label="Sort what you follow" bind:value={sort}><option value="">A–Z</option><option value="next">What's next first</option></select>
+    </div>{/if}
+    {#if !groups.length}<p class="muted" role="status">None match. <button type="button" class="link" onclick={() => (find = '')}>Show all</button></p>{/if}
     {#each groups as [name, kind, list] (kind)}
     {#if groups.length > 1}<h2>{name}</h2>{/if}
     <ul>
       {#each list as s (keyOf(s))}
         <li>
           {#if s.poster}<img class:square={kind === 'music'} src={s.poster} alt="" loading="lazy" />{:else}<span class="blank" class:square={kind === 'music'}></span>{/if}
-          <div class="what"><a href={`/media/${kind}/${s.instance_id}/${s.id}`}>{s.title}</a><span class="muted small">{[s.year || null, s.instance_name].filter(Boolean).join(' · ')}</span></div>
+          <div class="what"><a href={`/media/${kind}/${s.instance_id}/${s.id}`}>{s.title}</a><span class="muted small">{[s.year || null, s.instance_name].filter(Boolean).join(' · ')}</span>{#if nextOf(s, kind)}<span class="small">{nextOf(s, kind)}</span>{/if}</div>
           <IconButton plain icon={icons.followOn} busy={working === keyOf(s)} disabled={working !== ''} label={`Stop following ${s.title}`} onclick={() => stop(s)} />
         </li>
       {/each}

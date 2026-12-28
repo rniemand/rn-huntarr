@@ -28,6 +28,7 @@
   import Languages from '../../components/media/Languages.svelte';
   import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
+  import WatchedOn from '../../components/media/WatchedOn.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
   import Moments from '../../components/media/Moments.svelte';
   import FromOthers from '../../components/media/FromOthers.svelte';
@@ -319,6 +320,7 @@
               {/if}
               <IconButton plain icon={p?.watched ? icons.inFormat : icons.markWatched} busy={marking === String(e.id)} disabled={marking !== null}
               label={`Mark ${code(e)} as ${p?.watched ? 'not watched' : 'watched'}`} onclick={() => markOne(e)} />
+              <WatchedOn plain {id} of={{ series_id: Number(seriesId), episode_id: e.id }} title={`${show.title} ${code(e)}`} was={p} onmarked={reread} />
               <ReportProblem plain {id} itemId={e.id} title={`${show.title} ${code(e)}`} />
             </span>
             {#if e.overview}<div class="story small"><Story plain lines={3} text={e.overview} hidden={secret} of={code(e)} /></div>{/if}

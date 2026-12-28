@@ -223,15 +223,22 @@ export function eveningOf(day: string, now = new Date()): string {
   at.setSeconds(now.getSeconds(), now.getMilliseconds()); // unlike another one that day, so Undo takes back only this one
   return (at > now ? now : at).toISOString();
 }
+/** MEDIA-105: the same time on another day, or now when that is still to come. */
+export function sameTimeOn(day: string, at: string, now = new Date()): string {
+  const [y, m, d] = day.split('-').map(Number);
+  const to = new Date(at);
+  to.setFullYear(y, m - 1, d);
+  return (to > now ? now : to).toISOString();
+}
 /** MEDIA-101: watched on a day (2026-12-24) in place of now; the moment it got. */
-export async function markOn(instance: string, of: { movie_id: number } | { series_id: number; season?: number }, day: string): Promise<string> {
+export async function markOn(instance: string, of: { movie_id: number } | { series_id: number; season?: number } | { series_id: number; episode_id: number }, day: string): Promise<string> {
   const on = eveningOf(day);
   await put(`/api/media/${instance}/watched`, { ...of, watched: true, on });
   return on;
 }
 /** Takes markOn back: the place as it was, and out of the history. A season's or show's places are put back apart (restorePlaces). */
 export async function unmarkOn(instance: string, of: Parameters<typeof markOn>[1], on: string, was?: Progress) {
-  if ('movie_id' in of) await restorePlace(instance, of, was);
+  if ('movie_id' in of || 'episode_id' in of) await restorePlace(instance, of, was);
   await put(`/api/media/${instance}/watched`, { ...of, watched: false, on });
 }
 
