@@ -1,9 +1,9 @@
 // MEDIA-74: movies and episodes made smaller for a phone.
-import { get, post } from './api';
+import { api, get, post } from './api';
 import { languageOf } from './watch';
 
 export interface PhoneVideo { id: number; title: string; url: string; height: number; size: number; state: 'waiting' | 'making' | 'ready' | 'failed'; progress: number | null; error: string | null;
-  instance_id: string; item_id: number; kept_until: string | null; file: string | null }
+  instance_id: string; item_id: number; file_id: number; kept_until: string | null; file: string | null }
 
 export const phoneVideos = $state<{ list: PhoneVideo[] | null }>({ list: null });
 export const loadPhoneVideos = async () => void (phoneVideos.list = await get<PhoneVideo[]>('/api/phone-videos'));
@@ -19,6 +19,13 @@ export const estimate = (minutes: number, kbits: number) => minutes * 60 * kbits
 /** quiet: no message once it is made (MEDIA-76). show: `instance/series`, whose own language goes before the usual one; null for a movie. */
 export const askPhoneVideo = (instance: string, file: number, height: number, show: string | null, quiet = false) =>
   post<PhoneVideo>(`/api/instances/${instance}/videofiles/${file}/phone`, { height, audio_language: languageOf('audio', show), quiet });
+
+/** MEDIA-80: a failed one once more; the new one takes its place. */
+export async function retryPhoneVideo(v: PhoneVideo) {
+  await askPhoneVideo(v.instance_id, v.file_id, v.height, /^\/media\/show\/(.+)$/.exec(v.url)?.[1] ?? null);
+  await api('DELETE', `/api/phone-videos/${v.id}`); // still there when the usual language is another one now
+  await loadPhoneVideos();
+}
 
 /** What the dialog says once they are asked for. */
 export function askedText(asked: Pick<PhoneVideo, 'state'>[]) {

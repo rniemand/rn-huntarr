@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { byDay, toEntries } from './calendar';
+import { byDay, itemOf, toEntries } from './calendar';
 
 const episode = (id: number, air: string | null, more = {}) =>
   ({ id, series_id: 7, series_title: 'Show', season_number: 1, episode_number: id, title: null, air_date_utc: air, has_file: false, monitored: true, ...more });
@@ -24,4 +24,8 @@ test('LIB-67: a day has its episodes by time, then movies, then albums, whicheve
 test('LIB-77: the same episode in two instances is listed by their names, whichever answered first', () => {
   const at = (id: string, from: string) => toEntries('sonarr', id, [episode(1, local(9))]).map((e) => ({ ...e, from }));
   expect(byDay([...at('b', 'Sonarr 4K'), ...at('a', 'Sonarr')]).get(new Date(2020, 2, 10).toDateString())?.map((e) => e.from)).toEqual(['Sonarr', 'Sonarr 4K']);
+});
+
+test('CAL-04: an entry says which movie, show or artist it is of', () => {
+  expect([toEntries('sonarr', 'a', [episode(1, local(9))]), toEntries('radarr', 'b', [movie]), toEntries('lidarr', 'c', [album])].map(([e]) => itemOf(e))).toEqual(['a/7', 'b/1', 'c/3']);
 });

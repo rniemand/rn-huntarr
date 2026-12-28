@@ -180,7 +180,7 @@ export const resumeAt = (p: Pick<Progress, 'position' | 'duration'> | undefined)
 let saving: Promise<void> = Promise.resolve();
 
 /** USERS-38: how much video this account can still watch now; why: there is none left. */
-export interface ScreenTime { seconds_left: number | null; why: string | null }
+export interface ScreenTime { seconds_left: number | null; why: string | null; asked: boolean } // asked: for more, USERS-40
 /** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later. Nothing: this account has no screen time. */
 export const saveProgress = (instance: string, item: string, position: number, duration: number) => {
   const sent = api<ScreenTime | undefined>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => undefined);

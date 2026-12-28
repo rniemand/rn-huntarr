@@ -277,6 +277,7 @@ public sealed class RequestTests : IAsyncLifetime
         Assert.Contains("\"seasonNumber\":2", _app.Arr.Requests.Last(r => r.Url.EndsWith("/command")).Body!.Replace(" ", ""));
 
         var mine = (await _user.GetFromJsonAsync<JsonArray>("/api/media/requests?progress=true"))![0]!;
+        Assert.False((bool)mine["wanted"]!); // REQ-29: Sonarr's answer here still has season 2 unmonitored
         Assert.Equal((0.75, 600), ((double)mine["progress"]!, (int)mine["seconds_left"]!)); // of season 2, a pack counted once
         two = 3;
         await Fresh();

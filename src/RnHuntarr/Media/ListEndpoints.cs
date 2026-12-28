@@ -130,15 +130,17 @@ public static class ListEndpoints
                     return new(i.App, i.Id, m.Id, m.Title, m.Year > 0 ? $"{m.Year}" : null);
                 }
                 if ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == x.ItemId) is not { Statistics.EpisodeFileCount: > 0 } s) continue;
-                var show = await WatchEndpoints.Show(cache, i, client, s.Id, null, ct);
-                var rows = progress[i.Id].Where(p => p.SeriesId == s.Id).ToList();
-                if ((rows.Count > 0 ? WatchPlan.Continue(show, rows) : show.Where(e => e.HasFile).OrderBy(e => e.SeasonNumber == 0).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).FirstOrDefault()) is not { } e) continue;
+                var (show, rows) = (await WatchEndpoints.Show(cache, i, client, s.Id, null, ct), progress[i.Id].Where(p => p.SeriesId == s.Id).ToList());
+                if ((rows.Count > 0 ? WatchPlan.Continue(show, rows) : First(show)) is not { } e) continue;
                 return new(i.App, i.Id, e.Id, s.Title, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber));
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { } // its app doesn't answer: the next one that can play
         }
         return null;
     }
+
+    /// <summary>The first episode that can play; specials only when there is nothing else.</summary>
+    internal static SonarrEpisode? First(IEnumerable<SonarrEpisode> show) => show.Where(e => e.HasFile).OrderBy(e => e.SeasonNumber == 0).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).FirstOrDefault();
 
     /// <summary>The list when it's this account's or shared.</summary>
     private static IQueryable<NamedList> Open(HuntarrDb db, HttpContext ctx, long id)

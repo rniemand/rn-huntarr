@@ -13,7 +13,7 @@ internal static class MusicRequests
     private sealed record ArtistIn(string? ArtistName, string? ForeignArtistId);
 
     /// <summary>What Lidarr has of it: the album's id is 0 for an artist. Held: downloaded, or Lidarr looks for it already.</summary>
-    internal sealed record Known(int ArtistId, int AlbumId, bool Ready, bool Held, string? Cover, DateTimeOffset? Released);
+    internal sealed record Known(int ArtistId, int AlbumId, bool Ready, bool Held, string? Cover, DateTimeOffset? Released, bool Wanted);
 
     internal static async Task<Dictionary<string, Known>> Library(ArrCache cache, Instance i, ArrClient client, CancellationToken ct)
     {
@@ -21,9 +21,9 @@ internal static class MusicRequests
         var albums = (await LibraryEndpoints.AllAlbums(cache, i, client, false, ct)).Value;
         var all = new Dictionary<string, Known>(StringComparer.OrdinalIgnoreCase);
         foreach (var a in artists.Where(a => a.ForeignArtistId is { Length: > 0 }))
-            all.TryAdd(a.ForeignArtistId!, new(a.Id, 0, a.Statistics?.TrackFileCount > 0, true, SearchIndex.Cover(i.Id, a.Images, "poster"), null));
+            all.TryAdd(a.ForeignArtistId!, new(a.Id, 0, a.Statistics?.TrackFileCount > 0, true, SearchIndex.Cover(i.Id, a.Images, "poster"), null, a.Monitored));
         foreach (var a in albums.Where(a => a.ForeignAlbumId is { Length: > 0 }))
-            all.TryAdd(a.ForeignAlbumId!, new(a.ArtistId, a.Id, a.Statistics?.TrackFileCount > 0, a.Monitored || a.Statistics?.TrackFileCount > 0, SearchIndex.Cover(i.Id, a.Images, "cover"), a.ReleaseDate));
+            all.TryAdd(a.ForeignAlbumId!, new(a.ArtistId, a.Id, a.Statistics?.TrackFileCount > 0, a.Monitored || a.Statistics?.TrackFileCount > 0, SearchIndex.Cover(i.Id, a.Images, "cover"), a.ReleaseDate, a.Monitored));
         return all;
     }
 

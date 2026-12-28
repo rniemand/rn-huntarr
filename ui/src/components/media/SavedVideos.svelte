@@ -70,7 +70,7 @@
     </li>
   {/each}
 </ul>{/if}
-{#if playing}<SavedPlayer video={playing} onclose={closed} />{/if}
+{#if playing}<SavedPlayer video={playing} onclose={closed} onnext={(v) => (playing = v)} />{/if}
 
 <Modal bind:open={() => removing !== null, (o) => { if (!o) removing = null; }} title="Remove from this device">
   <form onsubmit={remove}>

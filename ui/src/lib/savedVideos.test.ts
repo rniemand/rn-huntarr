@@ -14,7 +14,7 @@ let up: boolean;
 let breaksAt: number; // the part whose answer has an error
 let quota: number;
 let theirs: { item_id: number; position: number; updated_at: string }[];
-const video = (id: number, size: number): PhoneVideo => ({ id, title: `Film ${id}`, url: `/media/movie/a/${id}`, height: 720, size, state: 'ready', progress: null, error: null, kept_until: null, instance_id: 'a', item_id: id, file: `/api/phone/${id}` });
+const video = (id: number, size: number): PhoneVideo => ({ id, title: `Film ${id}`, url: `/media/movie/a/${id}`, height: 720, size, state: 'ready', progress: null, error: null, kept_until: null, instance_id: 'a', item_id: id, file_id: id, file: `/api/phone/${id}` });
 
 beforeEach(() => {
   vi.resetModules();
@@ -93,4 +93,12 @@ test('the place is told once RnHuntarr answers, and the later one counts', async
   [up, asked] = [true, []];
   await s.tellPlaces();
   expect(asked).toEqual(['PUT /api/instances/a/watch/1/progress 6000', 'PUT /api/instances/a/watch/1/progress 12']);
+});
+
+test('the next episode on this device, and whether one is missing in between (MEDIA-81)', async () => {
+  const s = await load();
+  const at = (id: number, title: string, more = {}) => ({ id, title, url: '/media/show/a/7', size: MB, done: 1, ...more }) as unknown as Parameters<typeof s.nextSaved>[1];
+  const list = [at(5, 'Show S02E01 · E'), at(1, 'Show S01E01 · A'), at(2, 'Show S01E02-E03 · B'), at(4, 'Show S01E05'), at(9, 'Show S01E04 · Not whole', { done: 0 }), at(8, 'Other S01E02', { url: '/media/show/a/8' }), at(7, 'Film (2000)')];
+  const next = (id: number) => { const n = s.nextSaved(list, list.find((v) => v.id === id)!); return n && [n.video.id, n.follows]; };
+  expect([next(1), next(2), next(4), next(5), next(7)]).toEqual([[2, true], [4, false], [5, false], null, null]);
 });

@@ -2,6 +2,8 @@ using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Watch;
+using Microsoft.EntityFrameworkCore;
 
 namespace RnHuntarr.Media;
 
@@ -9,13 +11,14 @@ public sealed record PickCard(string Kind, Guid InstanceId, int Id, string Title
 /// <summary>Voted: how many titles they said something about; Done: about all.</summary>
 public sealed record PickMember(string Name, int Voted, bool Done);
 public sealed record PickBest(PickCard Card, int Yes);
-/// <summary>Cards: a number that changes with the titles, which are read again then; Match: everybody who is there said yes; Best: once everybody is done without one.</summary>
-public sealed record PickState(string Code, string Kind, int Cards, List<PickMember> Members, PickCard? Match, List<PickBest> Best);
+/// <summary>Cards: a number that changes with the titles, which are read again then; Match: everybody who is there said yes; Best: once everybody is done without one; Watch: where everybody goes to watch the match in step (MEDIA-82).</summary>
+public sealed record PickState(string Code, string Kind, int Cards, List<PickMember> Members, PickCard? Match, List<PickBest> Best, string? Watch = null);
 /// <summary>Voted: what this member said already, so a reload goes on where it was.</summary>
 public sealed record PickJoined(Guid Member, List<PickCard> Titles, List<bool?> Voted, PickState State);
 public sealed record PickStart(string Kind, bool Unseen = true);
 public sealed record PickJoin(Guid? Member = null);
 public sealed record PickVote(Guid Member, Guid InstanceId, int Id, bool Yes);
+public sealed record PickWatch(Guid Member, Guid InstanceId, int Id);
 public sealed record PickAgain(Guid Member, Guid InstanceId, int Id);
 
 /// <summary>MEDIA-77: people choosing something to watch, each on their own device: the first title everybody says yes to. In memory: a restart ends it.</summary>
@@ -36,6 +39,7 @@ public sealed class Picks(TimeProvider clock)
         private List<PickCard> _pool; // in the order everybody gets them; the first so many are what is chosen from
         private int _cards = 1;
         private (Guid, int)? _match;
+        private (string Code, string Link)? _watch;
         private DateTimeOffset _heard;
         public string Code { get; }
         public string Kind { get; }
@@ -100,10 +104,22 @@ public sealed class Picks(TimeProvider clock)
                 Hear(me);
                 if (_match == (instance, item))
                 {
-                    _match = null;
+                    (_match, _watch) = (null, null);
                     _pool.RemoveAll(c => Key(c) == (instance, item));
                     _cards++;
                 }
+                return Now();
+            }
+        }
+
+        /// <summary>MEDIA-82: one room for all of them, however many press it. start: makes one, with its code and address; null: there are too many.</summary>
+        public PickState? Watch(Guid member, Guid instance, int item, Func<string, bool> open, Func<(string Code, string Link)?> start)
+        {
+            lock (_gate)
+            {
+                if (!_members.TryGetValue(member, out var me)) return null;
+                Hear(me);
+                if (_match == (instance, item) && !(_watch is { } there && open(there.Code))) _watch = start();
                 return Now();
             }
         }
@@ -119,7 +135,7 @@ public sealed class Picks(TimeProvider clock)
                 if (_match is null && there.Count > 1 && deck.Find(c => Yes(c) == there.Count) is { } found) _match = Key(found);
                 var members = there.Select(m => (m.Name, Voted: deck.Count(c => m.Votes.ContainsKey(Key(c))))).Select(m => new PickMember(m.Name, m.Voted, m.Voted == deck.Count)).OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).ToList();
                 return new(Code, Kind, _cards, members, _match is { } won ? _pool.Find(c => Key(c) == won) : null,
-                    _match is null && there.Count > 1 && members.TrueForAll(m => m.Done) ? [.. deck.Select(c => new PickBest(c, Yes(c))).Where(b => b.Yes > 0).OrderByDescending(b => b.Yes).Take(3)] : []);
+                    _match is null && there.Count > 1 && members.TrueForAll(m => m.Done) ? [.. deck.Select(c => new PickBest(c, Yes(c))).Where(b => b.Yes > 0).OrderByDescending(b => b.Yes).Take(3)] : [], _watch?.Link);
             }
         }
     }
@@ -170,6 +186,29 @@ public static class PickEndpoints
         app.MapGet("/api/media/picks/{code}", (string code, Guid member, Picks picks) => picks.Find(code)?.For(member) is { } state ? Results.Ok(state) : Gone());
         app.MapPost("/api/media/picks/{code}/vote", (string code, PickVote body, Picks picks) => picks.Find(code)?.Vote(body.Member, body.InstanceId, body.Id, body.Yes) is { } state ? Results.Ok(state) : Gone());
         app.MapPost("/api/media/picks/{code}/again", (string code, PickAgain body, Picks picks) => picks.Find(code)?.Again(body.Member, body.InstanceId, body.Id) is { } state ? Results.Ok(state) : Gone());
+        app.MapPost("/api/media/picks/{code}/watch", (string code, PickWatch body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, Picks picks, Together rooms, CancellationToken ct) => // MEDIA-82
+            picks.Find(code) is not { } room || room.For(body.Member) is not { } now ? Task.FromResult(Gone())
+            : now.Match is not { } won || (won.InstanceId, won.Id) != (body.InstanceId, body.Id) ? Task.FromResult(Results.Ok(now)) // turned down meanwhile
+            : LibraryEndpoints.With(null, body.InstanceId, db, arr, ct, async (client, i) =>
+            {
+                var (item, name) = (won.Id, won.Title);
+                if (i.App == ArrApp.Sonarr)
+                {
+                    var user = LikeEndpoints.UserId(ctx);
+                    var show = await WatchEndpoints.Show(cache, i, client, won.Id, null, ct);
+                    var rows = await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == i.Id && p.SeriesId == won.Id).ToListAsync(ct);
+                    if (((rows.Count > 0 ? WatchPlan.Continue(show, rows) : null) ?? ListEndpoints.First(show)) is not { } e) return Error(StatusCodes.Status409Conflict, "There is no episode to play.");
+                    (item, name) = (e.Id, $"{won.Title} {WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber)}");
+                }
+                var app = i.App.ToString().ToLowerInvariant();
+                return room.Watch(body.Member, won.InstanceId, won.Id, c => rooms.Find(c) is not null,
+                    () => rooms.Start(new(app, i.Id, item, name), 0, false) is { } r ? (r.Code, $"/watch/{app}/{i.Id}/{item}?together={r.Code}") : null) switch
+                {
+                    null => Gone(),
+                    { Match: not null, Watch: null } => Error(StatusCodes.Status429TooManyRequests, "Too many people are watching together."),
+                    var state => Results.Ok(state),
+                };
+            }));
         app.MapDelete("/api/media/picks/{code}/members/{member:guid}", (string code, Guid member, Picks picks) =>
         {
             picks.Find(code)?.Leave(member);

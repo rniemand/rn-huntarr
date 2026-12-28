@@ -218,6 +218,7 @@ public sealed class PhoneVideoTests : IAsyncLifetime
         await Until(_admin, "ready,failed");
         Assert.Equal("The server couldn't convert this video.", (string)(await List(_admin))[1]!["error"]!);
         _ffmpeg.Fails = _ => null;
+        Assert.Equal(71, (int)(await List(_admin))[1]!["file_id"]!); // MEDIA-80: what Try again asks for
         await Ask(_admin, movie: false);
         await Until(_admin, "ready,ready");
         Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.Conflict), ((await Ask(_admin, height: 1080)).Status, (await Ask(_admin, file: 12)).Status));

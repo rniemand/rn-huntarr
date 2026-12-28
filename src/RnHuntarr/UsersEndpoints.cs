@@ -9,7 +9,7 @@ namespace RnHuntarr;
 
 public sealed record AccountDto(int Id, string Username, UserRole Role, bool TwoFactorEnabled, bool MustChangePassword, DateTime CreatedAt,
     DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null, int? MaxAge = null, int? AutoMovieProfile = null, int? AutoShowProfile = null, int? RequestsPerMonth = null,
-    int? DailyMinutes = null, TimeOnly? BedStart = null, TimeOnly? BedEnd = null, int WatchedToday = 0); // USERS-38; minutes
+    int? DailyMinutes = null, TimeOnly? BedStart = null, TimeOnly? BedEnd = null, int WatchedToday = 0, int ExtraToday = 0, bool AskedForTime = false); // USERS-38, 40; minutes
 /// <summary>USERS-35: a video being played, with its place in seconds; or, Song, the last one played, in the last 10 minutes.</summary>
 public sealed record PlayingNow(string Title, double Position, double Duration, bool Song = false);
 
@@ -44,10 +44,12 @@ public static class UsersEndpoints
                 .Join(db.Songs, p => new { p.InstanceId, p.TrackId }, s => new { s.InstanceId, s.TrackId }, (p, s) => new { p.UserId, p.LastPlayedAt, s.Artist, s.Title }).ToListAsync())
                 .ToLookup(p => p.UserId);
             var day = ScreenTime.Day(clock);
-            var today = await db.ScreenDays.AsNoTracking().Where(d => d.Day == day).ToDictionaryAsync(d => d.UserId, d => d.Seconds);
+            var today = await db.ScreenDays.AsNoTracking().Where(d => d.Day == day).ToDictionaryAsync(d => d.UserId);
             return (await db.Users.AsNoTracking().ToListAsync()).OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Select(u => Dto(u) with
             {
-                WatchedToday = (int)(today.GetValueOrDefault(u.Id) / 60),
+                WatchedToday = (int)((today.GetValueOrDefault(u.Id)?.Seconds ?? 0) / 60),
+                ExtraToday = today.GetValueOrDefault(u.Id)?.ExtraMinutes ?? 0,
+                AskedForTime = ScreenTime.Has(u) && today.GetValueOrDefault(u.Id)?.AskedAt is not null,
                 Playing = [.. watching[u.Id].Select(p => new PlayingNow(p.Title, p.Position, p.Duration)),
                     .. songs[u.Id].OrderByDescending(p => p.LastPlayedAt).Take(1).Select(p => new PlayingNow($"{p.Artist} – {p.Title}", 0, 0, Song: true))],
             }).ToList();
@@ -110,6 +112,17 @@ public static class UsersEndpoints
             (user.DailyMinutes, user.BedStart, user.BedEnd) = (body.DailyMinutes, body.BedStart, body.BedEnd);
             await db.SaveChangesAsync();
             Log(logs).LogInformation("{Admin} changed the screen time of {Username}", Admin(ctx), user.Username);
+            return Results.NoContent();
+        }));
+
+        users.MapPost("/{id:int}/screen-time/more", (int id, MoreTime body, HttpContext ctx, HuntarrDb db, Notify.WebPush push, TimeProvider clock, ILoggerFactory logs) => Change(id, ctx, db, async user => // USERS-40
+        {
+            if (!ScreenTime.Steps.Contains(body.Minutes)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["minutes"] = ["Choose 15, 30 or 60."] });
+            if (!ScreenTime.Has(user)) return Results.Conflict(new { error = "This account has no screen time." });
+            var until = await ScreenTime.Give(db, id, body.Minutes, clock, default);
+            await db.SaveChangesAsync();
+            push.Send(Notify.PushKinds.Requests, id, $"You have {body.Minutes} more minutes", user.BedStart is null ? "For today." : $"For today. At bedtime they are over at {until:HH\\:mm}.", "/media");
+            Log(logs).LogInformation("{Admin} gave {Username} {Minutes} minutes of screen time", Admin(ctx), user.Username, body.Minutes);
             return Results.NoContent();
         }));
 

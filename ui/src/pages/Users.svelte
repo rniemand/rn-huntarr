@@ -14,7 +14,7 @@
 
   // USERS-12..15: the accounts, and adding and changing the others.
   // USERS-36: up to what age's movies and shows an account sees
-  interface Account { daily_minutes: number | null; bed_start: string | null; bed_end: string | null; watched_today: number; auto_movie_profile: number | null; auto_show_profile: number | null; requests_per_month: number | null; max_age: number | null; id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
+  interface Account { daily_minutes: number | null; bed_start: string | null; bed_end: string | null; watched_today: number; extra_today: number; asked_for_time: boolean; auto_movie_profile: number | null; auto_show_profile: number | null; requests_per_month: number | null; max_age: number | null; id: number; username: string; role: Role; two_factor_enabled: boolean; must_change_password: boolean; created_at: string; last_seen_at: string | null; playing: { title: string; position: number; duration: number; song: boolean }[] }
   type Act = 'add' | 'role' | 'age' | 'screen' | 'requests' | 'password' | 'twofa' | 'remove';
 
   const roles: Record<Role, string> = { admin: 'Admin', user: 'User' };
@@ -81,6 +81,20 @@
   let time = $state<{ limited: boolean; hours: number; minutes: number; bed: boolean; from: string; until: string }>({ limited: false, hours: 2, minutes: 0, bed: false, from: '20:00', until: '07:00' });
   const length = (m: number) => [m >= 60 && `${Math.floor(m / 60)} h`, (m % 60 || !m) && `${m % 60} min`].filter(Boolean).join(' ');
   const screenTime = (a: Account) => [a.daily_minutes !== null && `${length(a.daily_minutes)} a day`, a.bed_start && a.bed_end && `not ${a.bed_start.slice(0, 5)}–${a.bed_end.slice(0, 5)}`].filter(Boolean).join(', ') || 'No limit';
+  /** USERS-40 */
+  async function giveTime(a: Account, minutes: number) {
+    busy = true;
+    try {
+      await post(`/api/users/${a.id}/screen-time/more`, { minutes });
+      toast(`${a.username} can watch ${minutes} more minutes today.`);
+      act = null;
+      await load();
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      busy = false;
+    }
+  }
   const auto = (a: Account) => [a.auto_movie_profile && 'movies', a.auto_show_profile && 'shows'].filter(Boolean).join(' and ');
 
   function open(what: Act, account: Account | null = null) {
@@ -151,7 +165,8 @@
               <td class="primary">{a.username}{#if own}{' '}<span class="badge muted">You</span>{/if}</td>
               <td><span class="badge" class:good={a.role === 'admin'} class:muted={a.role === 'user'}>{roles[a.role]}</span></td>
               <td data-label="Age limit">{a.role === 'admin' || a.max_age === null ? 'None' : a.max_age === 0 ? 'All ages' : a.max_age}</td>
-              <td data-label="Screen time">{#if a.role === 'user'}{screenTime(a)}{#if a.watched_today}{' '}<span class="muted">Today {length(a.watched_today)}</span>{/if}{:else}None{/if}</td>
+              <td data-label="Screen time">{#if a.role === 'user'}{screenTime(a)}{#if a.watched_today}{' '}<span class="muted">Today {length(a.watched_today)}</span>{/if}{#if a.extra_today}{' '}<span class="muted">and {length(a.extra_today)} more given</span>{/if}
+                {#if a.asked_for_time}<span class="asks"><strong>Asks for more</strong> {@render more(a)}</span>{/if}{:else}None{/if}</td>
               <td data-label="Requests">{a.role === 'admin' ? '' : [auto(a) ? `Adds ${auto(a)} at once` : 'An admin answers', a.requests_per_month !== null && `${a.requests_per_month} a month`].filter(Boolean).join(', ')}</td>
               <td data-label="Two-factor">{a.two_factor_enabled ? 'On' : 'Off'}</td>
               <td data-label="Password">{a.must_change_password ? 'Not changed yet' : 'Own'}</td>
@@ -185,6 +200,10 @@
 {/if}
 <Invitations bind:this={invitations} />
 
+{#snippet more(a: Account)}
+  {#each [15, 30, 60] as m (m)}<button type="button" disabled={busy} onclick={() => giveTime(a, m)} title={`${m} more minutes today`} aria-label={`Give ${a.username} ${m} more minutes today`}>+{m}</button>{/each}
+{/snippet}
+
 {#snippet firstPassword()}
   <label>First password <input type={shown ? 'text' : 'password'} bind:value={password} autocomplete="new-password" minlength="8" required /></label>
   <div class="pw-acts small">
@@ -213,6 +232,7 @@
       <p>What <strong>{who?.username}</strong> may see:</p>
       <AgeField bind:value={maxAge} problem={fields.max_age?.[0]} />
     {:else if act === 'screen'}
+      {#if who && (who.daily_minutes !== null || who.bed_start)}<p class="asks">More minutes, for today only: {@render more(who)}</p>{/if}
       <p>How long <strong>{who?.username}</strong> may watch movies and shows. Music doesn't count, and nothing else changes.</p>
       <label class="check"><input type="checkbox" bind:checked={time.limited} /> At most a certain time each day</label>
       {#if time.limited}
@@ -269,6 +289,9 @@
 
 <style>
   .card { max-width: 70rem; }
+  .asks { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+  .asks button { padding-inline: 0.5rem; }
+  .asks strong { flex-basis: 100%; }
   .playing { display: block; min-width: 11rem; }
   .time { display: flex; flex-wrap: wrap; gap: 0.75rem 1rem; }
   .time input { width: 8rem; }

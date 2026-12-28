@@ -93,8 +93,16 @@ public sealed class HouseholdTests : IAsyncLifetime
         await Send(_kid, "POST", "/api/messages/read", new { url = (string)message["url"]! });
         Assert.Equal(0, (int)(await Send(_kid, "GET", "/api/messages/count")).Body!["unread"]!);
         Assert.Equal(HttpStatusCode.OK, (await Send(_anna, "POST", url, new { users = new[] { kid } })).Status);
-        await Send(_kid, "DELETE", "/api/messages");
+        var undo = (long)(await Send(_kid, "DELETE", "/api/messages")).Body!["undo"]!;
         Assert.Empty((await Send(_kid, "GET", "/api/messages")).Body!.AsArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_anna, "POST", $"/api/messages/{undo}/restore")).Status); // NOTIFY-25: not hers
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NotFound), ((await Send(_kid, "POST", $"/api/messages/{undo}/restore")).Status, (await Send(_kid, "POST", $"/api/messages/{undo}/restore")).Status));
+        var back = (await Send(_kid, "GET", "/api/messages")).Body!.AsArray();
+        Assert.Equal(new[] { false, true }, back.Select(m => (bool)m!["read"]!)); // as they were
+        await Send(_kid, "POST", $"/api/messages/{(await Send(_kid, "DELETE", $"/api/messages/{back[1]!["id"]}")).Body!["undo"]}/restore");
+        Assert.Equal(2, (await Send(_kid, "GET", "/api/messages")).Body!.AsArray().Count);
+        await Send(_kid, "DELETE", "/api/messages");
+        Assert.Null((await Send(_kid, "DELETE", "/api/messages")).Body!["undo"]);
 
         // a kind that is muted on devices is still on the list
         await _kid.PutAsJsonAsync("/api/push/choices", new { muted = new[] { "follows" } });
@@ -176,6 +184,62 @@ public sealed class HouseholdTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromHours(24)); // tomorrow
         Assert.Equal(60, (int)(await Send(_kid, "GET", "/api/media/screen-time")).Body!["seconds_left"]!);
         Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", place, new { position = 0, duration = 5000 })).Status); // no limit, nothing to say
+    }
+
+    [Fact] // USERS-40
+    public async Task Who_asks_for_more_screen_time_gets_it_for_that_day_also_past_bedtime()
+    {
+        var kid = await IdOf("kid");
+        async Task<JsonNode> Time() => (await Send(_kid, "GET", "/api/media/screen-time")).Body!;
+        async Task<HttpStatusCode> Give(int minutes, HttpClient? who = null) => (await Send(who ?? _admin, "POST", $"/api/users/{kid}/screen-time/more", new { minutes })).Status;
+        async Task<JsonNode> Row() => (await _admin.GetFromJsonAsync<JsonArray>("/api/users"))!.Single(u => (int)u!["id"]! == kid)!;
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.Conflict), (await Give(15), (await Send(_kid, "POST", "/api/media/screen-time/ask")).Status)); // no screen time
+
+        await Send(_admin, "PUT", $"/api/users/{kid}/screen-time", new { daily_minutes = 0 });
+        Assert.NotNull((string?)(await Time())["why"]);
+        for (var i = 0; i < 2; i++) Assert.Equal(HttpStatusCode.NoContent, (await Send(_kid, "POST", "/api/media/screen-time/ask")).Status);
+        Assert.Equal((true, true), ((bool)(await Time())["asked"]!, (bool)(await Row())["asked_for_time"]!));
+        for (var n = 0; (await _admin.GetFromJsonAsync<JsonArray>("/api/messages"))!.Count == 0; n++) { Assert.True(n < 400, "It took too long."); await Task.Delay(10); }
+        Assert.Equal("kid asks for more screen time", (string)Assert.Single((await _admin.GetFromJsonAsync<JsonArray>("/api/messages"))!)!["title"]!);
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.BadRequest, HttpStatusCode.NoContent), (await Give(15, _kid), await Give(20), await Give(15)));
+        var time = await Time();
+        Assert.Equal((900, null, false), ((int)time["seconds_left"]!, (string?)time["why"], (bool)time["asked"]!));
+        Assert.Equal((15, false), ((int)(await Row())["extra_today"]!, (bool)(await Row())["asked_for_time"]!));
+
+        await Send(_admin, "PUT", $"/api/users/{kid}/screen-time", new { bed_start = "20:00:00", bed_end = "07:00:00" }); // it is 18:00
+        _clock.Advance(TimeSpan.FromMinutes(5 * 60 + 50));
+        Assert.Contains("bedtime", (string)(await Time())["why"]!);
+        await Give(30);
+        Assert.Equal(1800, (int)(await Time())["seconds_left"]!);
+        _clock.Advance(TimeSpan.FromMinutes(20)); // 00:10, the next day
+        Assert.Equal(600, (int)(await Time())["seconds_left"]!);
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Contains("bedtime", (string)(await Time())["why"]!);
+        await Send(_admin, "PUT", $"/api/users/{kid}/screen-time", new { daily_minutes = 0 });
+        Assert.Equal(0, (int)(await Time())["seconds_left"]!); // yesterday's extra is gone
+    }
+
+    [Fact] // MEDIA-82
+    public async Task What_was_picked_together_starts_for_everybody_in_one_room()
+    {
+        foreach (var (kind, instance, item, title) in new[] { ("movie", _radarr, 2, "Up"), ("show", _sonarr, 7, "Bluey") })
+        {
+            var room = _app.Services.GetRequiredService<RnHuntarr.Media.Picks>().Start(kind, true, [new(kind, instance, item, title, 2009, null, 90, 7, []), new(kind, instance, 99, "Other", 2009, null, 90, 7, [])])!;
+            var all = new HashSet<(Guid, int)> { (instance, item), (instance, 99) };
+            var (anna, kid) = (room.Join(null, "anna", all)!.Member, room.Join(null, "kid", all)!.Member);
+            var url = $"/api/media/picks/{room.Code}";
+            async Task<(HttpStatusCode Status, JsonNode? Body)> Watch(HttpClient who, Guid member) => await Send(who, "POST", $"{url}/watch", new { member, instance_id = instance, id = item });
+            Assert.Null((await Watch(_anna, anna)).Body!["watch"]); // nothing was agreed on yet
+            foreach (var member in new[] { anna, kid }) room.Vote(member, instance, item, true);
+            Assert.Equal(HttpStatusCode.NotFound, (await Watch(_anna, Guid.NewGuid())).Status);
+
+            var link = (string)(await Watch(_anna, anna)).Body!["watch"]!;
+            Assert.StartsWith($"/watch/{(kind == "movie" ? "radarr" : "sonarr")}/{instance}/{(kind == "movie" ? 2 : 71)}?together=", link);
+            Assert.Equal((link, link), ((string)(await Watch(_kid, kid)).Body!["watch"]!, (string)(await Send(_kid, "GET", $"{url}?member={kid}")).Body!["watch"]!));
+            Assert.Equal(kind == "movie" ? "Up" : "Bluey S01E01", _app.Services.GetRequiredService<RnHuntarr.Watch.Together>().Find(link.Split('=')[1])!.Now().Title);
+            Assert.Null((await Send(_kid, "POST", $"{url}/again", new { member = kid, instance_id = instance, id = item })).Body!["watch"]);
+        }
     }
 
     [Fact]

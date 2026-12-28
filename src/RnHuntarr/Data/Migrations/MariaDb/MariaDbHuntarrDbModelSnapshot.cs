@@ -2404,9 +2404,21 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("bigint")
                         .HasColumnName("id");
 
+                    b.Property<DateTime?>("AskedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("asked_at");
+
                     b.Property<DateTime>("Day")
                         .HasColumnType("date")
                         .HasColumnName("day");
+
+                    b.Property<int>("ExtraMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("extra_minutes");
+
+                    b.Property<DateTime?>("OpenUntil")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("open_until");
 
                     b.Property<double>("Seconds")
                         .HasColumnType("double")

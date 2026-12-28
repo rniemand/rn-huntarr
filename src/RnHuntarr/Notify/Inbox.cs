@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
@@ -9,6 +10,8 @@ public sealed record InboxCount(int Unread);
 public sealed record InboxOut(long Id, string Kind, string Title, string Body, string Url, DateTimeOffset CreatedAt, bool Read);
 /// <summary>One by its Id, those about a page by its Url (NOTIFY-24), or without either all of them.</summary>
 public sealed record InboxRead(long? Id, string? Url = null);
+/// <summary>NOTIFY-25: what Undo asks back; null: there was nothing.</summary>
+public sealed record InboxRemoved(long? Undo);
 public sealed record AccountName(int Id, string Username);
 /// <summary>Users: the accounts it is for.</summary>
 public sealed record RecommendBody(List<int>? Users, string? Note);
@@ -39,16 +42,14 @@ public static class Inbox
             await db.InboxMessages.Where(m => m.UserId == user && !m.Read && (body.Id == null || m.Id == body.Id) && (body.Url == null || m.Url == body.Url)).ExecuteUpdateAsync(u => u.SetProperty(m => m.Read, true), ct);
             return Results.NoContent();
         });
-        app.MapDelete("/api/messages/{messageId:long}", async (long messageId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        app.MapDelete("/api/messages/{messageId:long}", async (long messageId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
+            await Remove(db, removed, LikeEndpoints.UserId(ctx), m => m.Id == messageId, ct));
+        app.MapDelete("/api/messages", async (HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) => await Remove(db, removed, LikeEndpoints.UserId(ctx), _ => true, ct));
+        app.MapPost("/api/messages/{messageId:long}/restore", async (long messageId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
-            var user = LikeEndpoints.UserId(ctx);
-            await db.InboxMessages.Where(m => m.UserId == user && m.Id == messageId).ExecuteDeleteAsync(ct);
-            return Results.NoContent();
-        });
-        app.MapDelete("/api/messages", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
-        {
-            var user = LikeEndpoints.UserId(ctx);
-            await db.InboxMessages.Where(m => m.UserId == user).ExecuteDeleteAsync(ct);
+            if (removed.Take<List<InboxMessage>>(messageId, LikeEndpoints.UserId(ctx)) is not { } rows) return Results.Json(new { error = "These messages can't be brought back any more." }, statusCode: StatusCodes.Status404NotFound);
+            db.InboxMessages.AddRange(rows);
+            await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
 
@@ -77,6 +78,17 @@ public static class Inbox
                 await push.Tell(PushKinds.Recommended, to, $"{name} recommends {title.Name}", note is null ? "" : $"“{note}”", url, me);
                 return Results.Ok(new Recommended(to.Count));
             }));
+    }
+
+    /// <summary>NOTIFY-25: they are kept together for Undo, by the newest one's id.</summary>
+    private static async Task<InboxRemoved> Remove(HuntarrDb db, RemovedRows removed, int user, Expression<Func<InboxMessage, bool>> which, CancellationToken ct)
+    {
+        var rows = await db.InboxMessages.AsNoTracking().Where(m => m.UserId == user).Where(which).ToListAsync(ct);
+        if (rows.Count == 0) return new(null);
+        var last = rows.Max(m => m.Id); // one that comes in just now stays
+        await db.InboxMessages.Where(m => m.UserId == user && m.Id <= last).Where(which).ExecuteDeleteAsync(ct);
+        removed.Keep(last, rows, user);
+        return new(last);
     }
 
     private static async Task<(string Name, string? Rating)?> Title(HttpContext ctx, ArrCache cache, Instance i, ArrClient client, int item, CancellationToken ct)

@@ -75,6 +75,8 @@ anyone can press **Keep it**. Three days before, who is partway through it or fo
 **Calendar**, under **Apps** in the side panel, shows what's coming out, and what you already have, month by month from Sonarr, Radarr and Lidarr
 together. Tick **Shows**, **Movies** or **Music** to choose what you see. Click anything to open its page. With several instances of an app, each entry names its own.
 
+In My Media, people with a user account have a calendar too. **Only mine** there shows just what they follow, asked for or have on My List.
+
 A key above the month says what the colours mean. Each library also has a calendar of its own.
 
 **In your own calendar:** the calendar button at the top makes a private link that Google Calendar, Apple Calendar or Outlook can follow. Anyone with

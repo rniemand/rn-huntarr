@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api, message } from '../../lib/api';
   import { canSave, sizeText } from '../../lib/offline.svelte';
-  import { loadPhoneVideos, phoneVideos, type PhoneVideo } from '../../lib/phoneVideos.svelte';
+  import { loadPhoneVideos, phoneVideos, retryPhoneVideo, type PhoneVideo } from '../../lib/phoneVideos.svelte';
   import { savedAs, savedVideos, saveVideos } from '../../lib/savedVideos.svelte';
   import { poller } from '../../lib/poll';
   import { toast } from '../../lib/toast.svelte';
@@ -34,6 +34,18 @@
   const day = (at: string) => new Date(at).toLocaleString(undefined, { weekday: 'long', hour: 'numeric', minute: '2-digit' });
   const says = (v: PhoneVideo) => v.state === 'ready' ? `${v.height}p · ${sizeText(v.size)} · kept until ${day(v.kept_until!)}`
     : v.state === 'failed' ? v.error : `${v.height}p · ${v.state === 'making' ? `${Math.floor((v.progress ?? 0) * 100)}% made` : 'Waiting for its turn'}`;
+
+  let retrying = $state<number | null>(null);
+  async function retry(v: PhoneVideo) {
+    retrying = v.id;
+    try {
+      await retryPhoneVideo(v);
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      retrying = null;
+    }
+  }
 
   async function remove(event: SubmitEvent) {
     event.preventDefault();
@@ -76,6 +88,7 @@
           </div>
           {#if v.file && canSave && !savedAs(v.id)}<IconButton labelled tone="primary" icon={icons.toDevice} label={`Save ${v.title} in RnHuntarr on this device`} text="Save in RnHuntarr" onclick={() => keep([v])} />{/if}
           {#if v.file}<IconButton labelled={!canSave} sameTab tone={canSave ? undefined : 'primary'} icon={icons.saveFile} href={v.file} label={`Save ${v.title} as a file`} text={canSave ? 'As a file' : 'Save'} />{/if}
+          {#if v.state === 'failed'}<button type="button" disabled={retrying !== null} onclick={() => retry(v)} aria-label={`Try again to make ${v.title} smaller`}>Try again</button>{/if}
           <IconButton icon={icons.clear} label={v.state === 'ready' || v.state === 'failed' ? `Remove ${v.title}` : `Stop making ${v.title}`} onclick={() => (removing = v)} />
         </li>
       {/each}

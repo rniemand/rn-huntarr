@@ -19,7 +19,7 @@ public static partial class UserAccess
         "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/languages", "GET /api/media/{id}/coming/{itemId}", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
         "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening", "GET /api/media/ratings",
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
-        "GET /api/media/screen-time", // USERS-38
+        "GET /api/media/screen-time", "POST /api/media/screen-time/ask", // USERS-38, 40
         "GET /api/media/lines", // MEDIA-78
         "GET /api/cast", "GET /api/cast/devices", "POST /api/cast", "PUT /api/cast/{id}", "PUT /api/cast/{id}/tracks", "POST /api/cast/{id}/{what}", "POST /api/cast/{id}/later", "PUT /api/cast/{id}/later/{key}", "DELETE /api/cast/{id}/later/{key}", // CAST-01..15
         "PUT /api/media/{id}/history", "POST /api/media/{id}/again/{seriesId}", // WATCH-56
@@ -38,13 +38,13 @@ public static partial class UserAccess
         // messages to their own browsers
         "GET /api/push", "POST /api/push", "POST /api/push/remove", "POST /api/push/test", "GET /api/push/choices", "PUT /api/push/choices",
         // NOTIFY-23, MEDIA-67: the same in the app, and what they recommend to each other
-        "GET /api/messages", "GET /api/messages/count", "POST /api/messages/read", "DELETE /api/messages", "DELETE /api/messages/{messageId}", "GET /api/media/{id}/recommend/{itemId}", "POST /api/media/{id}/recommend/{itemId}",
+        "GET /api/messages", "GET /api/messages/count", "POST /api/messages/read", "DELETE /api/messages", "DELETE /api/messages/{messageId}", "POST /api/messages/{messageId}/restore", "GET /api/media/{id}/recommend/{itemId}", "POST /api/media/{id}/recommend/{itemId}",
         // video
         $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",
         "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "PUT /api/watch/{session}/subtitles/{key}/late", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
         "GET /api/phone-videos", "DELETE /api/phone-videos/{videoId}", $"POST {I}/videofiles/{{fileId}}/phone", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}/subtitles", // MEDIA-74
-        "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
+        "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "POST /api/media/picks/{code}/watch", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
         "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music

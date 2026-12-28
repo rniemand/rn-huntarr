@@ -2306,9 +2306,21 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("id");
 
+                    b.Property<DateTime?>("AskedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("asked_at");
+
                     b.Property<DateOnly>("Day")
                         .HasColumnType("TEXT")
                         .HasColumnName("day");
+
+                    b.Property<int>("ExtraMinutes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("extra_minutes");
+
+                    b.Property<DateTime?>("OpenUntil")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("open_until");
 
                     b.Property<double>("Seconds")
                         .HasColumnType("REAL")

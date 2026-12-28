@@ -33,6 +33,11 @@
       busy = false;
     }
   }
+  /** NOTIFY-25 */
+  const remove = (path: string, said: string) => act(async () => {
+    const { undo } = await api<{ undo: number | null }>('DELETE', path);
+    if (undo) toast(said, true, { label: 'Undo', run: () => act(() => post(`/api/messages/${undo}/restore`)) });
+  });
   const read = (id: number | null) => post('/api/messages/read', { id });
   function open(e: MouseEvent, m: InboxMessage) {
     if (!m.read) void read(m.id).then(loadUnread).catch(() => {});
@@ -50,7 +55,7 @@
     {#if list?.length}
       <div class="tools">
         <button type="button" disabled={busy || !list.some((m) => !m.read)} onclick={() => act(() => read(null))}>Mark all as read</button>
-        <button type="button" disabled={busy} onclick={() => act(() => api('DELETE', '/api/messages'))}>Clear</button>
+        <button type="button" disabled={busy} onclick={() => remove('/api/messages', 'Messages cleared.')}>Clear</button>
       </div>
     {/if}
   </div>
@@ -68,7 +73,7 @@
               {#if m.body}<span>{m.body}</span>{/if}
               <span class="muted small">{when(m.created_at)}</span>
             </a>
-            <IconButton icon={icons.clear} label={`Remove the message: ${m.title}`} disabled={busy} onclick={() => act(() => api('DELETE', `/api/messages/${m.id}`))} />
+            <IconButton icon={icons.clear} label={`Remove the message: ${m.title}`} disabled={busy} onclick={() => remove(`/api/messages/${m.id}`, 'Message removed.')} />
           </li>
         {/each}
       </ul>

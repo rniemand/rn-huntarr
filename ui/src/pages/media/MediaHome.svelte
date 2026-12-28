@@ -11,6 +11,7 @@
   import { linkTo, names, type RoomState } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
   import { resumeAt, saved, type ScreenTime } from '../../lib/watch';
+  import AskTime from '../../components/media/AskTime.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -116,7 +117,7 @@
   <h1 class="unseen">My Media</h1>
   <MediaUnreachable list={data?.unreachable} />
   {#if data}<InstallApp />{/if}<!-- UI-83 -->
-  {#if screen?.why}<p class="note">{screen.why}</p>{:else if screen?.seconds_left}<p class="muted">You can watch for {time(screen.seconds_left)} more now.</p>{/if}
+  {#if screen?.why}<p class="note">{screen.why} <AskTime asked={screen.asked} /></p>{:else if screen?.seconds_left}<p class="muted">You can watch for {time(screen.seconds_left)} more now.</p>{/if}
   {#each rooms as r (r.code)}
     <p class="together"><span><strong>{names(r.members.map((m) => m.name))}</strong> {r.members.length > 1 ? 'are' : 'is'} watching <strong>{r.title}</strong></span>
       <IconButton labelled sameTab icon={icons.users} href={linkTo(r)} label={`Join ${names(r.members.map((m) => m.name))}: ${r.title}`} text="Watch along" /></p>

@@ -16,7 +16,7 @@
 - **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
 - **Lists:** make your own beside My List, from **More** on a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
-- **Pick together**, on Movies and Shows: everybody says yes or no to the same titles on their own phone, and the first one you all like wins. Others press **Join in** on My Media's Home, or use your link.
+- **Pick together**, on Movies and Shows: everybody says yes or no to the same titles on their own phone, and the first one you all like wins. Others press **Join in** on My Media's Home, or use your link. **Watch together** then plays it on everybody's own device, in step.
 - **My List** for later, and **History** for what you watched and when. Each time you watched something is there. Removing the only time also marks it as not watched.
 - **Watch again** on a show's page starts it over from the first episode; the dates stay in your history. A movie just plays again.
 - **Share**, under **More** on a title's page, sends its link; whoever opens it needs an account here.
@@ -110,7 +110,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Find intros and credits by their sound** (Settings → General → Video player, off by default) also finds them in episodes without such chapters, by comparing the episodes of a season.
   It reads the first minutes of each episode once, in the background; a big library takes hours or days.
 - **Download** on a movie, episode or season can make a smaller MP4 for a phone or tablet, to watch without a connection. The server converts it first, which can take a while; you get a message when it's ready,
-  and find it under **Downloads** in My Media for 3 days. There, **Save in RnHuntarr** keeps it on your device: it then plays in RnHuntarr without a connection, and where you stopped is passed on later.
+  and find it under **Downloads** in My Media for 3 days. There, **Save in RnHuntarr** keeps it on your device: it then plays in RnHuntarr without a connection, and where you stopped is passed on later. The next episode follows by itself if you saved it too.
   Keep RnHuntarr open while it saves. This needs an https address. **The original** saves the file as it is; a season's come as one zip file.
 - **Keep the next ones here**, under **More** on a show's page, keeps the next few episodes on your phone. Watched ones make room for new ones. RnHuntarr has to be open to save them, at an https address.
 - **Your thumbs**, from History, lists what you liked and what wasn't for you.
@@ -123,7 +123,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Chapters:** marks on the seek bar, and a list to jump from, when the file has them.
 - **What did they say?** The speech bubble (or B) goes back 10 seconds and shows subtitles for just that bit.
 - **Episodes** lists the whole show, so you can jump to any episode.
-- **Sleep timer:** pauses in 15, 30 or 60 minutes, or at the end of the episode.
+- **Sleep timer:** pauses in 15, 30 or 60 minutes, or at the end of the episode. In the last minute you can add 15 more.
 - **Night mode:** quiet speech louder, loud scenes quieter. Not on iPhones and iPads.
 - **Fill the screen** with a wide film, by cutting off its edges.
 - **Pictures on the seek bar** show where you're going. Turn them on in [Settings](settings.md) → General: they give the server a little work.

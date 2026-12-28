@@ -69,6 +69,9 @@ export async function releases({ id, app, name }: Source, query: string): Promis
   return name ? found.map((e) => ({ ...e, tip: `${e.tip} · ${name}`, from: name })) : found;
 }
 
+/** CAL-04: the movie, show or artist an entry is of, as `instance/id`; its address names them. */
+export const itemOf = (e: Pick<CalendarEntry, 'href'>) => e.href.split('/').slice(2, 4).join('/');
+
 const order: AppName[] = ['sonarr', 'radarr', 'lidarr'];
 /** LIB-67: by local day: the episodes by time, then the movies, then the albums. */
 export function byDay(list: CalendarEntry[]): Map<string, CalendarEntry[]> {

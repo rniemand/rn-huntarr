@@ -713,6 +713,9 @@ Decisions and findings made during implementation (newest first). If one changes
   must not stop when the hours begin. `busy` in a 409 means that it can be insisted on; without it, it can't.
 - **CAST-15:** a cast changes hands when another account’s title has its turn, so place, history and screen time need no second kind of owner. `Save` takes the video and whose it is in one go, so a place never lands with the next one's account.
   A title leaves the line only once it plays or can't: two presses of Next at once would lose one otherwise. Order changes are steps, not a whole list, as someone may add meanwhile, or not see all of it.
+- **USERS-40:** what was given is on the day's row of `screen_days`, so it ends with the day by itself. Bedtime needs a moment as well (`open_until`), which is read from any day's row, as it can be past midnight.
+- **MEDIA-82:** the room is made by the server, not by a player as with WATCH-45: the title was in everybody's choice, so everybody may see it (USERS-36). One room under the pick's lock, however many press it.
+- **MEDIA-81:** the next episode is put in the same `<video>`: another element would leave full screen and wait for a tap on an iPhone. A season's last episode can't be told on the device, so the next season waits for a press.
 - **UPD-03:** the server doesn't know what an account was told; `rn-huntarr.news-seen` does (UI-24). Without that key the account's date (`created_at` in `GET /api/auth/mode`) against the release's tells what is new to it; saved choices can't, as every page load saves some.
 - **WATCH-61:** the timing's key is the file's size, date and stream, not the *arr's file id: that stays when RnHuntarr encodes the file, though the streams may change places.
 - **CAST-10..13:** opening a video (`WatchEndpoints.Open`) no longer needs a request: `Auth.For` stands for the account, so age limits, screen time and lists hold when nobody is there. A page only names the

@@ -21,6 +21,21 @@ export const videos = $state<{ lists: Lists; saving: number | null; error: strin
 export const savedVideos = () => videos.lists[who()] ?? [];
 export const partsOf = (v: Pick<SavedVideo, 'size'>) => Math.ceil(v.size / PART);
 export const isWhole = (v: SavedVideo) => v.done >= partsOf(v);
+/** "Show S02E04-E05 · Name": the season and its first and last episode; null: not an episode. */
+function episodeOf(title: string) {
+  const m = / S(\d+)((?:-?E\d+)+)(?: · |$)/.exec(title);
+  if (!m) return null;
+  const numbers = [...m[2].matchAll(/\d+/g)].map(Number);
+  return { season: Number(m[1]), first: numbers[0], last: numbers.at(-1)! };
+}
+/** MEDIA-81: the show's next episode on this device. follows: none is missing in between, as far as can be told from here. */
+export function nextSaved(list: SavedVideo[], v: SavedVideo): { video: SavedVideo; follows: boolean } | null {
+  const now = episodeOf(v.title);
+  if (!now) return null;
+  const later = list.flatMap((o) => { const e = o.url === v.url && isWhole(o) ? episodeOf(o.title) : null; return e && (e.season > now.season || (e.season === now.season && e.first > now.last)) ? [{ video: o, e }] : []; })
+    .sort((a, b) => a.e.season - b.e.season || a.e.first - b.e.first)[0];
+  return later ? { video: later.video, follows: later.e.season === now.season && later.e.first === now.last + 1 } : null;
+}
 export const savedAs = (id: number) => savedVideos().find((v) => v.id === id);
 
 function change(user: string, run: (list: SavedVideo[]) => SavedVideo[]) {

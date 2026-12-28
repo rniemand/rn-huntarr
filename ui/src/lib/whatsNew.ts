@@ -2,6 +2,11 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.318', date: '2026-12-28', title: 'Pick together, watch together', text: 'When you all like the same title, Watch together starts it on everyone’s own device, in step.', link: ['/media/pick', 'Try it'] },
+  { version: '0.2.318', date: '2026-12-28', title: 'Ask for more screen time', text: 'When a child’s time is over, they can ask for more. You get a message, and give 15, 30 or 60 minutes for that day under Users.', link: ['/users', 'Users'], admin: true },
+  { version: '0.2.318', date: '2026-12-28', title: 'Your own calendar', text: 'Tick Only mine on My Media’s calendar to see just what you follow, asked for or have on My List.', link: ['/media/calendar', 'Calendar'] },
+  { version: '0.2.318', date: '2026-12-28', title: 'On and on without a connection', text: 'The next episode on your device now follows by itself.' },
+  { version: '0.2.318', date: '2026-12-28', title: 'Not asleep yet?', text: 'The sleep timer says when a minute is left, and gives you 15 more if you like.' },
   { version: '0.2.317', date: '2026-12-25', title: 'Play after this', text: 'Is the TV busy? Play on a TV now also offers to put your movie or episode after what plays there. Everyone with that TV’s remote can add to the line and change it.' },
   { version: '0.2.317', date: '2026-12-25', title: 'Where was I?', text: 'Come back to a show after two weeks or more, and its page tells what happened in the last episodes you watched.' },
   { version: '0.2.316', date: '2026-12-24', title: 'Subtitle timing stays', text: 'Move subtitles that are early or late once, and they are right from then on, for everyone and on the TV.' },

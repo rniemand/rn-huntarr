@@ -13,6 +13,7 @@ export interface MediaRequest { id: number; kind: HitKind; instance_id: string; 
   approved: boolean | null; item_id: number | null; ready: boolean; reason: string | null;
   waits: boolean; seasons: number[] | null; progress: number | null; seconds_left: number | null;
   rest: boolean; release: Release | null; mbid: string | null; artist: string | null; album_id: number | null;
+  wanted: boolean; // REQ-29: it is looked for
   note: string | null } // REQ-24; rest: the missing episodes of those seasons (REQ-22)
 /** A request's hit in the app it came from. */
 export type Hit = RequestHit & { kind: HitKind; instance_id: string };
@@ -42,7 +43,7 @@ const declined = (r: MediaRequest) => r.approved === false && (r.item_id === nul
 export const timeLeft = (seconds: number) => (seconds < 60 ? 'under a minute left' : seconds < 5400 ? `${Math.round(seconds / 60)} min left` : `${Math.round(seconds / 3600)} h left`);
 export const state = (r: MediaRequest): [string, 'good' | 'muted' | 'warn'] =>
   r.ready ? [r.mbid ? 'Ready to play' : 'Ready to watch', 'good'] : declined(r) ? ['Declined', 'warn'] : r.waits ? ['Waiting for an answer', 'muted']
-    : r.progress === null && r.release ? [releaseText(r.release), 'muted'] : r.progress === null ? ['On its way', 'good'] : [`Downloading ${Math.floor(r.progress * 100)}%${r.seconds_left ? ` · ${timeLeft(r.seconds_left)}` : ''}`, 'good'];
+    : r.progress === null && r.release ? [releaseText(r.release), 'muted'] : r.progress === null ? [r.wanted ? 'Being looked for' : 'Not looked for now', 'muted'] : [`Downloading ${Math.floor(r.progress * 100)}%${r.seconds_left ? ` · ${timeLeft(r.seconds_left)}` : ''}`, 'good'];
 /** REQ-26: what several ask for is one entry, the first of them for its state. */
 export function together(list: MediaRequest[]): MediaRequest[][] {
   const groups = new Map<string, MediaRequest[]>();
@@ -54,7 +55,7 @@ export function together(list: MediaRequest[]): MediaRequest[][] {
 }
 /** REQ-25 */
 export const statuses: Record<string, [string, (r: MediaRequest) => boolean]> = {
-  waiting: ['Waiting for an answer', (r) => !r.ready && !declined(r) && r.waits], coming: ['On its way', (r) => !r.ready && !declined(r) && !r.waits], ready: ['Ready', (r) => r.ready], declined: ['Declined', (r) => !r.ready && declined(r)],
+  waiting: ['Waiting for an answer', (r) => !r.ready && !declined(r) && r.waits], coming: ['Not here yet', (r) => !r.ready && !declined(r) && !r.waits], ready: ['Ready', (r) => r.ready], declined: ['Declined', (r) => !r.ready && declined(r)],
 };
 /** Every word is in its title, whose it is, or who asked. */
 export function filterRequests(list: MediaRequest[], text: string, status: string) {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import type Hls from 'hls.js';
-  import { ApiError, message, post, put } from '../lib/api';
+  import { ApiError, get, message, post, put } from '../lib/api';
   import { navigate } from '../lib/router.svelte';
   import { fetchSubtitle, languageName, sendSubtitle } from '../lib/subtitles.svelte';
   import { player } from '../lib/player.svelte';
@@ -12,7 +12,9 @@
   import { castVideo } from '../lib/cast.svelte';
   import { nextOnList, type NextOnList } from '../lib/lists.svelte';
   import { toast } from '../lib/toast.svelte';
+  import { poller } from '../lib/poll';
   import AfterFilm from '../components/media/AfterFilm.svelte';
+  import AskTime from '../components/media/AskTime.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import Toasts from '../components/Toasts.svelte';
   import WatchControls from '../components/WatchControls.svelte';
@@ -130,8 +132,23 @@
     if (!t.why || error) return;
     [left, resumed] = [null, 0];
     fail(t.why);
+    over = t;
     video?.pause(); // a file that plays as it is goes on by itself, also behind the message
   }
+
+  // USERS-40: with more, or once the night is over, it goes on by itself
+  let over = $state.raw<ScreenTime | null>(null);
+  const waitsForTime = $derived(!!over);
+  $effect(() => {
+    if (!waitsForTime) return;
+    return untrack(() => poller(async () => {
+      const t = await get<ScreenTime>('/api/media/screen-time');
+      if (!over || closed) return;
+      if (t.why) return void (over = t);
+      still = !over.asked; // nobody may be there any more
+      retry();
+    }, 10_000).start());
+  });
 
   function startOver() {
     resumed = place = 0;
@@ -217,13 +234,16 @@
   // WATCH-33
   let sleep = $state<Sleep>(null);
   let sleepAt = $state(0);
+  let soon = $state(false); // WATCH-63: the last minute
   function setSleep(to: Sleep) {
     sleep = to;
     sleepAt = typeof to === 'number' ? Date.now() + to * 60_000 : 0;
+    soon = false;
   }
   $effect(() => {
     if (!sleepAt) return;
     const t = setInterval(() => {
+      soon = sleepAt - Date.now() <= 60_000;
       if (Date.now() < sleepAt) return;
       if (left) left = 0; // counting down to the next one: it waits
       else if (!error && !video?.readyState) return; // the next one is still opening: once it's there
@@ -396,6 +416,7 @@
     const mine = ++attempt;
     drop();
     error = '';
+    over = null;
     lost = false;
     try {
       const [started, lib] = await Promise.all([startStream(id, playing, convert, burned, audio, height, tv ? { late } : null), import('hls.js')]);
@@ -451,7 +472,10 @@
     } catch (e) {
       if (mine !== attempt || closed) return;
       if (e instanceof ApiError && e.status === 0) disconnected();
-      else fail(message(e));
+      else {
+        fail(message(e));
+        if (e instanceof ApiError && e.data.screen_time) over = { seconds_left: 0, why: e.message, asked: false };
+      }
     }
   }
 
@@ -585,6 +609,9 @@
     {#if screen !== null && screen <= 300 && !error}
       <div class="resumed" role="status"><span class="pad">{screen < 60 ? 'Less than a minute' : `${Math.round(screen / 60)} ${Math.round(screen / 60) === 1 ? 'minute' : 'minutes'}`} left for now</span></div><!-- USERS-38 -->
     {/if}
+    {#if soon && !error}
+      <div class="resumed" role="status">The sleep timer stops this in a minute <button type="button" onclick={() => { sleepAt += 15 * 60_000; soon = false; }}>15 more minutes</button></div>
+    {/if}
     {#if resumed && !error}
       <div class="resumed" role="status">Carrying on from {clock(resumed)} <button type="button" onclick={startOver}>Start over</button></div>
     {/if}
@@ -634,7 +661,7 @@
     </div>
   {/if}
   {#if error}
-    <div class="problem" role="alert"><p>{error}</p><button type="button" class="primary" onclick={() => { still = false; retry(); }}>Try again</button></div>
+    <div class="problem" role="alert"><p>{error}</p>{#if over}<AskTime asked={over.asked} primary />{:else}<button type="button" class="primary" onclick={() => { still = false; retry(); }}>Try again</button>{/if}</div>
   {/if}
   <Toasts />
 </main>

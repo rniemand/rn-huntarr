@@ -8,12 +8,15 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { get, message } from '../lib/api';
-  import { byDay, releases, type Source } from '../lib/calendar';
+  import { byDay, itemOf, releases, type Source } from '../lib/calendar';
   import { instanceName, matches } from '../lib/library';
   import { listView } from '../lib/paged.svelte';
   import { libraryPrefs, visible } from '../lib/libraryPrefs.svelte';
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
-  import { loadSources, sources as sourcesHere } from '../lib/titles.svelte';
+  import { loadRequests, requests } from '../lib/requests.svelte';
+  import { session } from '../lib/session.svelte';
+  import { toast } from '../lib/toast.svelte';
+  import { loadSources, sources as sourcesHere, titles } from '../lib/titles.svelte';
   import { tip } from '../lib/tooltip';
   import { userPath } from '../lib/userPaths';
   import * as icons from '../lib/icons';
@@ -104,12 +107,30 @@
     localStorage.setItem(hiddenKey, hidden.join(','));
   }
 
+  // CAL-04: only what this account follows, asked for or has on My List
+  const oursKey = 'rn-huntarr.calendar.mine';
+  let onlyOurs = $state(untrack(() => mine) && localStorage.getItem(oursKey) === 'on');
+  let ours = $state.raw<Set<string> | null>(null); // null: not known yet
+  $effect(() => {
+    if (!onlyOurs || untrack(() => ours)) return;
+    type Followed = { instance_id: string; id: number }[];
+    Promise.all([get<{ shows: Followed; movies: Followed; artists: Followed }>('/api/media/following'), loadRequests(), titles.read.load()]).then(([f]) => {
+      ours = new Set([...f.shows, ...f.movies, ...f.artists, ...titles.data!.titles.filter((t) => t.listed),
+        ...requests.list!.flatMap((r) => (r.item_id && r.approved !== false && r.username === session.username ? [{ instance_id: r.instance_id, id: r.item_id }] : []))].map((t) => `${t.instance_id}/${t.id}`));
+    }).catch((e) => { onlyOurs = false; toast(message(e), false); });
+  });
+  function showOurs(on: boolean) {
+    onlyOurs = on;
+    if (on) localStorage.setItem(oursKey, 'on');
+    else localStorage.removeItem(oursKey);
+  }
+
   // LIB-98: a search, kept while the app is open
   const view = untrack(() => listView(`calendar ${id ?? 'all'}`));
   let query = $state(view.query);
   $effect(() => void (view.query = query));
 
-  const listed = $derived(byDay((mine ? entries.filter((e) => e.monitored) : visible(entries)).filter((e) => !isHidden(e.app) && matches(`${e.title} ${e.sub ?? ''} ${e.meta}`, query))));
+  const listed = $derived(byDay((mine ? entries.filter((e) => e.monitored && (!onlyOurs || ours?.has(itemOf(e)))) : visible(entries)).filter((e) => !isHidden(e.app) && matches(`${e.title} ${e.sub ?? ''} ${e.meta}`, query))));
   const shownCount = $derived(days.reduce((n, d) => n + (listed.get(d.toDateString())?.length ?? 0), 0));
 
   // LIB-74: what the edges mean; only albums can be partly there
@@ -152,7 +173,7 @@
           <label class="check small"><input type="checkbox" checked={!isHidden(a)} onchange={(e) => show(a, e.currentTarget.checked)} /> {label}</label>
         {/each}
       {/if}
-      {#if !mine}<UnmonitoredToggle />{/if}
+      {#if mine}<label class="check small" title="What you follow, asked for or have on My List"><input type="checkbox" checked={onlyOurs} onchange={(e) => showOurs(e.currentTarget.checked)} /> Only mine</label>{:else}<UnmonitoredToggle />{/if}
     </div>
     <input type="search" class="find" bind:value={query} placeholder="Find a title" aria-label="Find a title in the calendar" />
     {#if !id && !mine}<CalendarLink />{/if}
@@ -172,7 +193,7 @@
 
 <h2 class="month">
   {month.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
-  {#if waiting || (!sources && !errors.length)}<span class="muted small">Loading…</span>{/if}
+  {#if waiting || (!sources && !errors.length) || (onlyOurs && !ours)}<span class="muted small">Loading…</span>{/if}
 </h2>
 {#if sources?.length}
   <ul class="key small muted" aria-label="Colours">
@@ -202,8 +223,8 @@
     </div>
   {/each}
 </div>
-{#if sources?.length && !waiting && !errors.length && !shownCount}<!-- UI-34 -->
-  <p class="muted">{#if query.trim()}Nothing matches this month. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button> ·{:else}Nothing this month.{/if}{' '}<button type="button" class="link" onclick={() => shift(1)}>Next month</button></p>
+{#if sources?.length && !waiting && !errors.length && !shownCount && (!onlyOurs || ours)}<!-- UI-34 -->
+  <p class="muted">{#if query.trim()}Nothing matches this month. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button> ·{:else if onlyOurs}Nothing of what you follow, asked for or have on My List this month. <button type="button" class="link" onclick={() => showOurs(false)}>Show everything</button> ·{:else}Nothing this month.{/if}{' '}<button type="button" class="link" onclick={() => shift(1)}>Next month</button></p>
 {/if}
 
 <style>

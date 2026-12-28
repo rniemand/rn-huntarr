@@ -4,6 +4,7 @@
   import * as icons from '../../lib/icons';
   import { lasts, type MediaTitle } from '../../lib/media';
   import { poller } from '../../lib/poll';
+  import { navigate } from '../../lib/router.svelte';
   import { swipe } from '../../lib/swipe';
   import { names } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
@@ -13,7 +14,7 @@
 
   // MEDIA-77: choosing something to watch with others, each on their own device: the first title everybody says yes to.
   type Card = Pick<MediaTitle, 'kind' | 'instance_id' | 'id' | 'title' | 'year' | 'poster' | 'runtime' | 'rating' | 'genres'>;
-  interface State { code: string; kind: 'movie' | 'show'; cards: number; members: { name: string; voted: number; done: boolean }[]; match: Card | null; best: { card: Card; yes: number }[] }
+  interface State { code: string; kind: 'movie' | 'show'; cards: number; members: { name: string; voted: number; done: boolean }[]; match: Card | null; best: { card: Card; yes: number }[]; watch: string | null }
   interface Joined { member: string; titles: Card[]; voted: (boolean | null)[]; state: State }
 
   let code = $state(new URLSearchParams(location.search).get('code') ?? '');
@@ -71,7 +72,24 @@
   }
   async function take(state: State) {
     if (state.cards !== now?.cards) await join(code); // somebody came who may not see all of them, or a choice was turned down
-    else now = state;
+    else {
+      const off = state.watch && state.watch !== now.watch; // not one from before this page opened: Back would lead there again
+      now = state;
+      if (off) navigate(state.watch!);
+    }
+  }
+  // MEDIA-82: starts it for everybody here; when it runs already, this one joins
+  async function together() {
+    busy = true;
+    try {
+      const state = await post<State>(`/api/media/picks/${code}/watch`, { member, instance_id: now!.match!.instance_id, id: now!.match!.id });
+      if (state.watch && state.watch === now?.watch) navigate(state.watch);
+      else await take(state);
+    } catch (e) {
+      failed(e);
+    } finally {
+      busy = false;
+    }
   }
   async function vote(yes: boolean) {
     const c = card;
@@ -125,7 +143,9 @@
       <div class="won" role="status">
         <a href={link(now.match)}>{@render picture(now.match)}</a>
         <div><p>You all like</p><h2>{now.match.title}</h2><p class="muted">{facts(now.match)}</p>
-          <div class="actions"><IconButton labelled sameTab tone="primary" icon={icons.play} href={link(now.match)} label={`Open ${now.match.title}`} text="Open it" /><button type="button" onclick={again}>Not this one, go on</button></div></div>
+          <div class="actions">{#if others}<IconButton labelled tone="primary" icon={icons.users} disabled={busy} label={`Watch ${now.match.title} together`} text="Watch together" onclick={together} />{/if}
+            <IconButton labelled sameTab icon={icons.play} href={link(now.match)} label={`Open ${now.match.title}`} text="Open it" /><button type="button" onclick={again}>Not this one, go on</button></div>
+          {#if others}<p class="muted small">Watch together plays it on everybody's own device, in step. On one TV? Open it instead.</p>{/if}</div>
       </div>
     {:else if card}
       <div class="card one" use:swipe={(d) => { if (d === 'left' || d === 'right') void vote(d === 'right'); }}>
@@ -164,5 +184,6 @@
   .won img, .won .blank { width: 14rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius); }
   .won h2 { margin: 0.25rem 0; font-size: 1.6rem; }
   .won p { margin: 0; }
+  .won .actions + p { margin-top: 0.75rem; }
   .actions { display: flex; flex-wrap: wrap; gap: 0.6rem; margin-top: 1rem; }
 </style>

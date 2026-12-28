@@ -14,10 +14,11 @@ public sealed record RequestHits(Guid InstanceId, List<RequestHit> Results);
 /// <summary>REQ-22: Rest: what is missing of those seasons. REQ-23: Mbid instead of Key for music; Album: it is one, else an artist.</summary>
 public sealed record RequestBody(Guid InstanceId, int Key, List<int>? Seasons = null, bool Rest = false, Guid? Mbid = null, bool Album = false, string? Note = null); // Note: REQ-24
 /// <summary>REQ-09: Progress: 0 to 1, while it downloads. REQ-10: Waits: nobody answered it and it isn't here yet.
+/// Wanted: the *arr looks for it (REQ-29).
 /// REQ-03: Kind: movie, show, artist or album; ItemId: the *arr's, once it is in the library; Ready: something of it is downloaded, or with Rest all that aired.</summary>
 public sealed record RequestOut(long Id, string Kind, Guid InstanceId, int Key, string Title, int Year, string? Poster, string Username, DateTimeOffset CreatedAt, bool? Approved, int? ItemId, bool Ready, string? Reason = null,
     bool Waits = false, List<int>? Seasons = null, double? Progress = null, int? SecondsLeft = null,
-    bool Rest = false, Release? Release = null, string? Mbid = null, string? Artist = null, int? AlbumId = null, string? Note = null);
+    bool Rest = false, Release? Release = null, string? Mbid = null, string? Artist = null, int? AlbumId = null, string? Note = null, bool Wanted = false);
 public sealed record RequestRules(int? PerMonth, int? Left, bool AutoMovies, bool AutoShows);
 public sealed record DeclineBody(string? Reason);
 
@@ -187,9 +188,9 @@ public static class RequestEndpoints
                 if (i.App == ArrApp.Radarr)
                     return ([], ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId)
                         .ToDictionary(m => m.TmdbId, m => new InLibrary(m.Id, m.HasFile, SearchIndex.Cover(i.Id, m.Images, "poster"), null,
-                            Release.Movie(m.InCinemas, m.DigitalRelease, m.PhysicalRelease, m.Status, now))), coming));
+                            Release.Movie(m.InCinemas, m.DigitalRelease, m.PhysicalRelease, m.Status, now), m.Monitored)), coming));
                 return ([], ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Where(s => s.TvdbId > 0).DistinctBy(s => s.TvdbId)
-                    .ToDictionary(s => s.TvdbId, s => new InLibrary(s.Id, s.Statistics?.EpisodeFileCount > 0, SearchIndex.Cover(i.Id, s.Images, "poster"), s, Release.Show(s.FirstAired, s.Status, now))), coming));
+                    .ToDictionary(s => s.TvdbId, s => new InLibrary(s.Id, s.Statistics?.EpisodeFileCount > 0, SearchIndex.Cover(i.Id, s.Images, "poster"), s, Release.Show(s.FirstAired, s.Status, now), s.Monitored)), coming));
             });
             var music = !rows.Exists(r => r.Request.App == ArrApp.Lidarr) ? [] : (await MediaEndpoints.Every<(Dictionary<string, MusicRequests.Known> Known, List<ArrQueueEndpoints.Coming> Coming)>(db, arr, ct, async (i, _, client) =>
             {
@@ -213,7 +214,8 @@ public static class RequestEndpoints
                 return new RequestOut(q.Id, q.App == ArrApp.Radarr ? "movie" : "show", q.InstanceId, q.Key, q.Title, q.Year, known?.Poster, r.Username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.Id, ready, q.Approved == false ? q.Reason : null,
                     q.Approved is null && (known is null || known.Show is { } show && seasons is not null && !seasons.TrueForAll(n => q.Rest ? Complete(show, n, false) : Held(show, n))), seasons,
                     size > 0 ? (double)(size - downloads.Sum(c => c.Left)) / size : null, downloads.Max(c => c.Time) is { } left ? (int)left.TotalSeconds : null,
-                    q.Rest, ready || q.Rest ? null : known?.Show is { } dated && seasons is not null ? Release.Show(dated.FirstAired, dated.Status, now) ?? Release.Seasons(dated, seasons, now) : known?.Release, Note: q.Note);
+                    q.Rest, ready || q.Rest ? null : known?.Show is { } dated && seasons is not null ? Release.Show(dated.FirstAired, dated.Status, now) ?? Release.Seasons(dated, seasons, now) : known?.Release, Note: q.Note,
+                    Wanted: known?.Wanted == true && (known.Show?.Seasons is not { } all || all.Exists(s => s.Monitored && (seasons is null ? s.SeasonNumber > 0 : seasons.Contains(s.SeasonNumber)))));
             }).ToList();
         });
 
@@ -374,11 +376,11 @@ public static class RequestEndpoints
         if (known is { Held: false } && q.Approved != true) known = null;
         return new(q.Id, album ? "album" : "artist", q.InstanceId, 0, q.Title, q.Year, known?.Cover, username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.ArtistId, known?.Ready == true, q.Approved == false ? q.Reason : null,
             q.Approved is null && known is null, null, size > 0 ? (double)(size - downloads.Sum(c => c.Left)) / size : null, downloads.Max(c => c.Time) is { } left ? (int)left.TotalSeconds : null,
-            Release: known is { Ready: false } && known.Released > now ? new("home", known.Released) : null, Mbid: q.Mbid, Artist: q.Artist, AlbumId: known is { AlbumId: > 0 } ? known.AlbumId : null, Note: q.Note);
+            Release: known is { Ready: false } && known.Released > now ? new("home", known.Released) : null, Mbid: q.Mbid, Artist: q.Artist, AlbumId: known is { AlbumId: > 0 } ? known.AlbumId : null, Note: q.Note, Wanted: known?.Wanted == true);
     }
 
     private static string Asks(string? note) => note is null ? "Approve or decline it under Requests." : $"“{note}”";
-    private sealed record InLibrary(int Id, bool Ready, string? Poster, SonarrSeries? Show, Release? Release);
+    private sealed record InLibrary(int Id, bool Ready, string? Poster, SonarrSeries? Show, Release? Release, bool Wanted);
     /// <summary>REQ-10: "1,3" as numbers.</summary>
     internal static List<int>? Numbers(string? seasons) => seasons?.Split(',').Select(int.Parse).ToList();
     private static string Said(List<int>? seasons) => seasons is null ? "" : $", {(seasons.Count == 1 ? "season" : "seasons")} {string.Join(", ", seasons)}";

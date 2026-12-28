@@ -10,7 +10,7 @@ namespace RnHuntarr.Watch;
 /// <summary>AudioLanguage: the one this account's player goes by; Quiet: no message once it is made, as the app asked by itself (MEDIA-76).</summary>
 public sealed record PhoneVideoBody(int Height, string? AudioLanguage = null, bool Quiet = false);
 /// <summary>State: waiting, making, ready or failed; Progress: 0 to 1; Size: the most it can be, until it is ready; File: where to save it from.</summary>
-public sealed record PhoneVideoOut(long Id, string Title, string Url, int Height, long Size, string State, double? Progress, string? Error, DateTime? KeptUntil, string? File, Guid InstanceId, int ItemId);
+public sealed record PhoneVideoOut(long Id, string Title, string Url, int Height, long Size, string State, double? Progress, string? Error, DateTime? KeptUntil, string? File, Guid InstanceId, int ItemId, int FileId);
 public sealed record PhoneSubtitleOut(string? Language, string Label, bool Forced, bool Sdh, string Text);
 
 /// <summary>MEDIA-74: asking for a movie or episode as a smaller MP4, and saving it once it is made. Each account sees its own.</summary>
@@ -113,7 +113,7 @@ public static class PhoneVideoEndpoints
     {
         var progress = v is { ReadyAt: null, Error: null } ? videos.Progress(v.Key) : null;
         return new(v.Id, v.Title, v.Url, v.Height, v.Size, v.Error is not null ? "failed" : v.ReadyAt is not null ? "ready" : progress is null ? "waiting" : "making", progress, v.Error,
-            v.ReadyAt is { } at ? DateTime.SpecifyKind(at + PhoneVideos.Kept, DateTimeKind.Utc) : null, v.ReadyAt is null ? null : $"/api/instances/{v.InstanceId}/videofiles/{v.FileId}/phone/{v.Id}", v.InstanceId, v.ItemId);
+            v.ReadyAt is { } at ? DateTime.SpecifyKind(at + PhoneVideos.Kept, DateTimeKind.Utc) : null, v.ReadyAt is null ? null : $"/api/instances/{v.InstanceId}/videofiles/{v.FileId}/phone/{v.Id}", v.InstanceId, v.ItemId, v.FileId);
     }
 
     private static async Task<(string Title, int Item)> About(ArrClient client, ArrApp app, VideoFile file, CancellationToken ct)
