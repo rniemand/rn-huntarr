@@ -59,6 +59,9 @@ public sealed class User
     /// <summary>MEDIA-93: the others see on a title's page that this account gave it a thumb up.</summary>
     public bool ShowsThumbs { get; set; }
 
+    /// <summary>AUTH-15: asked for when someone switches to this account on a shared device, as bcrypt; null: nothing is.</summary>
+    public string? PinHash { get; set; }
+
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }
 

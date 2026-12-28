@@ -11,6 +11,8 @@ public sealed record UserDto(string Username, bool TwoFactorEnabled);
 public sealed record Look(string? Colour, string? Icon);
 /// <summary>MEDIA-93.</summary>
 public sealed record ThumbsShown(bool Shown);
+/// <summary>AUTH-15.</summary>
+public sealed record PinSet(bool Set);
 public sealed record AccountLook(int Id, string Username, string Colour, string Icon);
 
 public sealed record UsernameChange(string? Username, string? Password);
@@ -84,6 +86,19 @@ public static partial class UserEndpoints
             await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.ShowsThumbs, body.Shown), ct);
             return Results.NoContent();
         });
+
+        user.MapGet("/pin", (HttpContext ctx) => new PinSet(Auth.Account(ctx)!.PinHash is not null)); // AUTH-15
+        user.MapPut("/pin", async (PinBody body, HttpContext ctx, HuntarrDb db) =>
+        {
+            var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
+            var errors = new Dictionary<string, string[]>();
+            if (!Auth.Verify(body.Password ?? "", u.PasswordHash)) errors["password"] = ["Wrong password."];
+            if (body.Pin is not null && !Accounts.IsPin(body.Pin)) errors["pin"] = ["From 4 to 8 digits."];
+            if (errors.Count > 0) return Results.ValidationProblem(errors);
+            u.PinHash = body.Pin is null ? null : Auth.HashPassword(body.Pin);
+            await db.SaveChangesAsync();
+            return Results.NoContent();
+        }).RequireRateLimiting(Auth.LoginLimit);
 
         user.MapPut("/password", async (PasswordChange body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {

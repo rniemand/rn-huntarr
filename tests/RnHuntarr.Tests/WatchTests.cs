@@ -553,6 +553,9 @@ public sealed class WatchTests : IAsyncLifetime
     [InlineData(100, 0)] // a shorter file since
     public void Playing_carries_on_a_little_before_the_saved_place(double saved, double start) => Assert.Equal(start, WatchPlan.StartAt(saved, 100));
 
+    [Fact] // WATCH-07
+    public void A_day_later_it_goes_back_further() => Assert.Equal((55, 45, 0), (WatchPlan.StartAt(60, 100, TimeSpan.FromHours(23)), WatchPlan.StartAt(60, 100, TimeSpan.FromDays(1)), WatchPlan.StartAt(30, 100, TimeSpan.FromDays(9))));
+
     [Theory] // WATCH-09
     [InlineData(1, 5)] // the file holds 1 and 2; 3 has no file; on to the next season
     [InlineData(2, 5)]

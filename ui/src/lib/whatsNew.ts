@@ -2,6 +2,11 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.325', date: '2026-12-28', title: 'Guests add songs', text: 'For a party: under Let guests add songs in the player’s ⋮ menu, guests scan a code and add songs from their phone. No account needed.' },
+  { version: '0.2.325', date: '2026-12-28', title: 'Wake up to music', text: 'Pick a playlist, a time and a speaker. It starts quietly and gets louder.', link: ['/media/wake-up', 'Wake up to music'] },
+  { version: '0.2.325', date: '2026-12-28', title: 'Your own channel', text: 'Let a list play like a channel: after every episode another show or movie from it.', link: ['/media/list', 'Lists'] },
+  { version: '0.2.325', date: '2026-12-28', title: 'A PIN for your account', text: 'On a shared TV or tablet, nobody switches to your account without it.', link: ['/user', 'Account'] },
+  { version: '0.2.325', date: '2026-12-28', title: 'Back into the story', text: 'After a day or longer, a video goes back 15 seconds instead of 5.' },
   { version: '0.2.324', date: '2026-12-28', title: 'Plan a movie night', text: 'Under More on a title’s page, pick a day and time and invite others. Everyone gets a reminder, and it plays for all of you in step.', link: ['/media/nights', 'Movie nights'] },
   { version: '0.2.324', date: '2026-12-28', title: 'Carry on here', text: 'Started something on another device? My Media’s Home shows it, and moves it here at the same second. Music too.', link: ['/media', 'My Media'] },
   { version: '0.2.324', date: '2026-12-28', title: 'Not for me', text: 'Under More on a title’s page: it is never suggested to you again. Find them under Your thumbs.', link: ['/media/thumbs', 'Your thumbs'] },

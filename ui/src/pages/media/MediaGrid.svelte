@@ -9,7 +9,7 @@
   import { untrack } from 'svelte';
   import { api, message, post, put } from '../../lib/api';
   import { listRulesText, newListRules } from '../../lib/autoList';
-  import { lists, loadLists, nextOnList } from '../../lib/lists.svelte';
+  import { lists, loadLists, nextOnList, type Mix } from '../../lib/lists.svelte';
   import * as icons from '../../lib/icons';
   import { decadeOf, isLength, isRated, keep, lengths, type MediaTitle, pictures, ratings, readFilter, seens, sorted, sorts, takes, toWatch, writeFilter } from '../../lib/media';
   import { byName } from '../../lib/spoken';
@@ -128,14 +128,15 @@
   let share = $state(shareOf());
   let fills = $state(false); // MEDIA-94
   let rules = $state(newListRules());
+  let mix = $state<Mix>('');
   let busy = $state(false);
-  const start = (what: 'new' | 'change' | 'delete') => ([fills, rules, act, name, share] = [what !== 'new' && !!named!.rules, (what !== 'new' && named!.rules && { ...named!.rules }) || newListRules(), what, what === 'new' ? '' : named!.name, what === 'new' ? shareOf() : shareOf(named!.shared, named!.shared_with)]);
+  const start = (what: 'new' | 'change' | 'delete') => ([mix, fills, rules, act, name, share] = [what === 'new' ? '' : named!.mix, what !== 'new' && !!named!.rules, (what !== 'new' && named!.rules && { ...named!.rules }) || newListRules(), what, what === 'new' ? '' : named!.name, what === 'new' ? shareOf() : shareOf(named!.shared, named!.shared_with)]);
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
     try {
-      const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, ...shareBody(share), ...(fills && { rules }) }) : null;
-      if (act === 'change') await put(`/api/media/lists/${list}`, { name, ...shareBody(share), ...(fills && { rules }) });
+      const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, mix, ...shareBody(share), ...(fills && { rules }) }) : null;
+      if (act === 'change') await put(`/api/media/lists/${list}`, { name, mix, ...shareBody(share), ...(fills && { rules }) });
       if (act === 'delete') {
         const [path, was] = [`/api/media/lists/${list}`, named!.name];
         await api('DELETE', path);
@@ -198,7 +199,7 @@
         </select>
         </div>
         {#if kind === 'list'}
-          <IconButton labelled tone="primary" icon={icons.play} text="Play" label={`Play ${heading}: starts with the first title you haven't watched, and goes on with the next`} busy={starting} disabled={!all.some((t) => t.here)} onclick={playList} />
+          <IconButton labelled tone="primary" icon={icons.play} text="Play" label={named?.mix ? `Play ${heading} like a channel` : `Play ${heading}: starts with the first title you haven't watched, and goes on with the next`} busy={starting} disabled={!all.some((t) => t.here)} onclick={playList} />
           {#if all.length > 1 && !named?.rules}<button type="button" onclick={() => (ordering = true)}>Order…</button>{/if}
         {/if}
         <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!playable.length} onclick={surprise} />
@@ -217,6 +218,7 @@
     </nav>
   {/if}
   {#if named?.rules}<p class="muted small">Fills itself: {listRulesText(named.rules)}</p>{/if}
+  {#if named?.mix}<p class="muted small">Plays like a channel: {named.mix === 'order' ? 'mixed, each show in its own order' : 'mixed, any episode'}.</p>{/if}
   <MediaUnreachable list={data?.unreachable} />
 
   {#if error}
@@ -253,6 +255,12 @@
       <label>Name <input bind:value={name} maxlength="60" required placeholder="Film night" /></label>
       {#if act === 'new'}<label class="check"><input type="checkbox" bind:checked={fills} /> Fill it by itself, by rules</label>{/if}
       {#if fills}<ListRulesFields bind:rules />{/if}
+      <label>When it plays <select bind:value={mix}>
+        <option value="">One after the other, each show to its end</option>
+        <option value="order">Like a channel: mixed, each show in its own order</option>
+        <option value="random">Like a channel: mixed, any episode</option>
+      </select></label>
+      {#if mix}<p class="muted small">After every episode something else from the list plays. {mix === 'order' ? 'Each show goes on where you are in it.' : 'Watched ones come by too.'}</p>{/if}
       <ShareWith bind:share can={fills ? 'see it and play it' : 'add to it and take from it'} />
     {/if}
     <div class="actions"><button type="button" onclick={() => (act = null)}>Cancel</button> <button class={act === 'delete' ? 'danger' : 'primary'} disabled={busy || !name.trim() || !shareReady(share)}>{act === 'delete' ? 'Delete' : act === 'new' ? 'Make' : 'Save'}</button></div>

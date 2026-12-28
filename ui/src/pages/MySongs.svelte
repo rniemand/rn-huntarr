@@ -162,6 +162,9 @@
       <li class:on={path === '/skipped-albums'}>
         <a href="/skipped-albums"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.skipAlbum}")`}></span>Skipped albums</a>
       </li>
+      <li><!-- CAST-17 -->
+        <a href="/media/wake-up"><span class="icon" aria-hidden="true" style:mask-image={`url("${icons.wakeUp}")`}></span>Wake up to music</a>
+      </li>
       {#if manyPlaylists()}
         <li class="find"><input type="search" class="small" bind:value={find} placeholder="Find a playlist" aria-label="Find a playlist" /></li>
         {#if !found.length}<li class="muted small none" role="status">No playlist matches.</li>{/if}

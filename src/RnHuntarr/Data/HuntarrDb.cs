@@ -42,6 +42,7 @@ public class HuntarrDb : DbContext
     public DbSet<MediaListItem> MediaList => Set<MediaListItem>();
     public DbSet<TitleRating> TitleRatings => Set<TitleRating>();
     public DbSet<HiddenTitle> HiddenTitles => Set<HiddenTitle>();
+    public DbSet<WakeUp> WakeUps => Set<WakeUp>();
     public DbSet<MovieNight> MovieNights => Set<MovieNight>();
     public DbSet<MovieNightGuest> MovieNightGuests => Set<MovieNightGuest>();
     public DbSet<WatchedTime> WatchedTimes => Set<WatchedTime>();
@@ -118,6 +119,7 @@ public class HuntarrDb : DbContext
         b.Entity<MediaListItem>().ToTable("media_list").HasIndex(l => new { l.UserId, l.InstanceId, l.ItemId }).IsUnique();
         b.Entity<TitleRating>().ToTable("title_ratings").HasIndex(r => new { r.UserId, r.InstanceId, r.ItemId }).IsUnique();
         b.Entity<HiddenTitle>().ToTable("hidden_titles").HasIndex(h => new { h.UserId, h.InstanceId, h.ItemId }).IsUnique();
+        b.Entity<WakeUp>().ToTable("wake_ups").HasIndex(w => w.UserId);
         b.Entity<MovieNight>().ToTable("movie_nights").HasIndex(n => n.At);
         b.Entity<MovieNightGuest>().ToTable("movie_night_guests").HasIndex(g => new { g.NightId, g.UserId }).IsUnique();
         b.Entity<WatchedTime>().ToTable("watched_time").HasIndex(t => new { t.UserId, t.InstanceId, t.ItemId, t.Day }).IsUnique();

@@ -730,6 +730,10 @@ Decisions and findings made during implementation (newest first). If one changes
 - **WATCH-67:** in the browser, not the server: it is the browser that says what was played. Only a Chromecast is followed by the server, which is told.
 - **MEDIA-99:** the room is made when the first one starts it, and which it is stays in memory: rooms don't outlive a restart either.
 - **USERS-45:** no preferences and messages in the file: those are of this RnHuntarr.
+- **AUTH-15:** wrong PINs are counted in memory by session, before looking at them, so that many at once are not all the first. A restart forgets the count; five more tries are no help with 10,000 PINs.
+- **PLAY-51:** the queue lives in the host's browser, so that asks for the songs. An answer that got lost is given again, as the page says which song it had last.
+- **MEDIA-100:** picked at random each time, without a memory of what came before, but never the same title twice in a row. Keep one if people find that shows come by unevenly.
+- **CAST-17:** a time that doesn't exist on the day summer time starts is skipped that day. `Caster.Start(quiet:)` also ends nothing else of the account, as nobody is there to have meant that.
 - **MEDIA-90:** neither service documents its export, so Trakt's files are read by their shape (anything with a time it was watched) and Letterboxd's by the names of the columns. The file is sent twice, to look and to save, so the server keeps nothing in between. It merges as Plex's plays do (`Rewatch.Merge`).
 - **MEDIA-91:** the ids are in one column as `,2,5,`, asked with `LIKE`: a list has a few, and no other table has to follow when it is deleted. Chosen people of whom none is left must never turn into everyone, so that is refused.
 - **PLAY-47:** a room of its own beside WATCH-45's: there everybody waits for whoever loads, which would stop the music for each phone. The queue has a version of its own, so all players telling at once that the song ended move it on once.

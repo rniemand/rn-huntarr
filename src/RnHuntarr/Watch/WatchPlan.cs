@@ -46,8 +46,8 @@ public static partial class WatchPlan
     /// <summary>WATCH-06: this much of an episode or movie, and it's watched.</summary>
     public const double WatchedAt = 0.9;
 
-    /// <summary>WATCH-07: where to carry on from a saved place: a little before it, or the start when it's hardly begun (or past the end of a new file).</summary>
-    public static double StartAt(double saved, double duration) => saved > 30 && saved < duration ? saved - 5 : 0;
+    /// <summary>WATCH-07: where to carry on from a saved place: a little before it, more after a day or longer, or the start when it's hardly begun (or past the end of a new file).</summary>
+    public static double StartAt(double saved, double duration, TimeSpan since = default) => saved > 30 && saved < duration ? saved - (since >= TimeSpan.FromDays(1) ? 15 : 5) : 0;
 
     /// <summary>WATCH-29/30: the chapters named as an intro, a recap or credits; a file of several episodes has more than one of each.
     /// One longer than such a part lasts is likely a scene of the film, and "Credits" near the start are the opening ones.</summary>

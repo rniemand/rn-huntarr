@@ -11,6 +11,8 @@ public sealed class NamedList
     public string SharedWith { get; set; } = "";
     /// <summary>MEDIA-94: what it fills itself with, as JSON (<see cref="Media.ListRules"/>); empty: with what is put on it.</summary>
     public string Rules { get; set; } = "";
+    /// <summary>MEDIA-100: played as a channel: after each episode another title, a show going on where the account is ("order") or with any episode ("random"); empty: one after the other.</summary>
+    public string Mix { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 }
 

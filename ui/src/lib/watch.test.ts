@@ -51,6 +51,8 @@ test('the remembered language picks the full text track first, then pictures, an
 test('resumes a little before the saved place, but not one hardly begun or past the end', () => {
   const at = (position: number, duration = 6000) => resumeAt({ position, duration });
   expect([at(100), at(30), at(7000), resumeAt(undefined)]).toEqual([95, 0, 0, 0]);
+  const after = (hours: number) => resumeAt({ position: 100, duration: 6000, updated_at: new Date(Date.now() - hours * 3_600_000).toISOString() });
+  expect([after(23), after(25)]).toEqual([95, 85]); // longer ago: more to get back into it
 });
 
 test("a show keeps its own languages, until one is used for everything (WATCH-53)", () => {

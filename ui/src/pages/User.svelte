@@ -30,6 +30,9 @@
   let user = $state<User | null>(null);
   let loadError = $state('');
 
+  let pinSet = $state(false); // AUTH-15
+  let pin = $state('');
+  let pinPassword = $state('');
   let newName = $state('');
   let namePassword = $state('');
   let currentPassword = $state('');
@@ -42,13 +45,13 @@
 
   const tabs = [['account', 'Account'], ['twofa', 'Two-factor'], ['passkeys', 'Passkeys'], ['devices', 'Devices'], ['news', 'What’s new']] as const;
   let tab = $state<(typeof tabs)[number][0]>('account');
-  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'passkey' | 'passkey-off' | 'device' | 'devices' | 'look'>('');
-  const titles = { look: 'Your colour and picture', name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
+  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'passkey' | 'passkey-off' | 'device' | 'devices' | 'look' | 'pin'>('');
+  const titles = { pin: 'PIN', look: 'Your colour and picture', name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
 
   function openModal(which: typeof modal) {
     notes = {};
     if (user) newName = user.username;
-    namePassword = currentPassword = newPassword = confirmPassword = offPassword = offCode = passkeyName = passkeyPassword = '';
+    namePassword = currentPassword = newPassword = confirmPassword = offPassword = offCode = passkeyName = passkeyPassword = pin = pinPassword = '';
     modal = which;
   }
   // USERS-44
@@ -77,6 +80,7 @@
     try {
       user = await get<User>('/api/user');
       newName = user.username;
+      pinSet = (await get<{ set: boolean }>('/api/user/pin')).set;
     } catch (e) {
       loadError = message(e);
     }
@@ -148,6 +152,14 @@
     });
   }
 
+  function savePin(to: string | null) {
+    act('pin', async () => {
+      await put('/api/user/pin', { pin: to, password: pinPassword });
+      pinSet = to !== null;
+      return to === null ? 'The PIN is gone.' : 'Saved. Whoever switches to your account in a browser where you are signed in has to give the PIN.';
+    });
+  }
+
   function changePassword(event: SubmitEvent) {
     event.preventDefault();
     if (newPassword !== confirmPassword) {
@@ -198,6 +210,10 @@
         <div class="row">
           <div><span class="label">Password</span><span class="muted">••••••••</span></div>
           <button onclick={() => openModal('password')}>Change</button>
+        </div>
+        <div class="row"><!-- AUTH-15 -->
+          <div><span class="label">PIN</span><span class="muted">{pinSet ? 'Asked for when someone switches to your account' : 'None. On a shared device, anyone can switch to your account'}</span></div>
+          <button aria-label={pinSet ? 'Change your PIN' : 'Set a PIN'} onclick={() => openModal('pin')}>{pinSet ? 'Change' : 'Set'}</button>
         </div>
       </section>
       <section class="card rows">
@@ -303,6 +319,20 @@
       <div class="actions">
         <button type="button" onclick={() => (modal = '')}>Cancel</button>
         <button class="primary" disabled={busy || newName.trim() === user?.username || newName.trim().length < 3}>Change username</button>
+      </div>
+    </form>
+  {:else if modal === 'pin'}
+    <form onsubmit={(e) => { e.preventDefault(); savePin(pin); }}>
+      <p class="small muted">For a TV or tablet that more people use: after Switch account, your account opens only with this PIN. It never replaces your password when signing in.</p>
+      <label>New PIN, 4 to 8 digits <input type="password" inputmode="numeric" pattern={'[0-9]{4,8}'} title="4 to 8 digits" autocomplete="off" maxlength="8" bind:value={pin} /></label>
+      {#if fieldError('pin', 'pin')}<p class="error small">{fieldError('pin', 'pin')}</p>{/if}
+      <PasswordField label="Your password" bind:value={pinPassword} autocomplete="current-password" />
+      {#if fieldError('pin', 'password')}<p class="error small">{fieldError('pin', 'password')}</p>{/if}
+      {#if notes.pin && !notes.pin.fields?.pin && !notes.pin.fields?.password}<p class="error small" role="alert">{notes.pin.text}</p>{/if}
+      <div class="actions">
+        <button type="button" onclick={() => (modal = '')}>Cancel</button>
+        {#if pinSet}<button type="button" class="danger" disabled={busy || !pinPassword} onclick={() => savePin(null)}>Remove the PIN</button>{/if}
+        <button class="primary" disabled={busy || pin.length < 4 || !pinPassword}>Save</button>
       </div>
     </form>
   {:else if modal === 'password'}

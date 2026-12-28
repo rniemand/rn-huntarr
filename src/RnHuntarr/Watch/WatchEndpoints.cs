@@ -325,12 +325,12 @@ public static class WatchEndpoints
                 var skips = WatchPlan.Skips(original);
                 if (s.FindIntros && seriesId > 0) skips = [.. (await IntroFinder.Of(db, id, fileId, path, ct)).Where(f => !skips.Exists(p => p.Kind == f.Kind)).Concat(skips).OrderBy(p => p.From)]; // WATCH-43, 60
                 var user = LikeEndpoints.UserId(ctx);
-                var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => p.Position).SingleOrDefaultAsync(ct);
+                var place = await db.WatchProgress.Where(p => p.UserId == user && p.InstanceId == id && p.ItemId == itemId).Select(p => new { p.Position, p.UpdatedAt }).SingleOrDefaultAsync(ct);
                 var tv = body.Tv ? Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)) : null;
                 var added = sessions.Add(play, probe, direct, subtitles, burn, cuts, Look, quality, tv, words);
                 if (added is not null) sessions.Opened(user, id, itemId, detail is null ? title : $"{title} {detail}");
                 if (added is not { } session) return Error(StatusCodes.Status409Conflict, $"{WatchSessions.MaxConverting} videos are being converted to play already. Try again in a few minutes.");
-                var (sounds, from, poster) = (WatchAudio.Of(original), WatchPlan.StartAt(place, probe.Duration), SearchIndex.Cover(id, images, "poster"));
+                var (sounds, from, poster) = (WatchAudio.Of(original), place is null ? 0 : WatchPlan.StartAt(place.Position, probe.Duration, clock.GetUtcNow().UtcDateTime - place.UpdatedAt), SearchIndex.Cover(id, images, "poster"));
                 if (tv is not null) sessions.Shows(new(session, id, itemId, instance.App.ToString().ToLowerInvariant(), title, detail, poster, seriesId, offered, drawn?.Key, sounds, track, skips,
                     next is null ? null : new(next.ItemId, next.Code, next.Title), from, seriesId > 0 ? seriesId : itemId, certification));
                 return Results.Ok(new WatchOut(session, direct ? "direct" : cuts is null ? "converted" : "repackaged", $"/api/{(tv is null ? $"watch/{session}" : $"tv/{tv}")}/{(direct ? tv is null ? "file" : "video.mp4" : "index.m3u8")}", title, detail, probe.Duration,

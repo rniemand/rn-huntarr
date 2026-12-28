@@ -8,7 +8,7 @@
   const names: Record<string, string> = { requests: 'What you asked for is ready, or was declined', problems: 'Answers to problems you reported', follows: 'Something you follow has something new, or a movie you wait for is here',
     downloads: 'A video made for your phone is ready to save',
     recommended: 'Somebody recommends something to you or answers yours, watched something with you, or invites you',
-    lists: 'Others added to a list or playlist of yours, once a day', sign_ins: 'Your account was used on a new device',
+    lists: 'Others added to a list or playlist of yours, once a day', sign_ins: 'Your account was used on a new device', wake_ups: 'The music to wake up to didn’t start',
     leaving: 'Movies and shows that are about to leave', new_requests: 'Somebody asks for something', new_problems: 'Somebody reports a problem, or writes about one' };
   let open = $state(false);
   let choices = $state<Choices | null>(null);

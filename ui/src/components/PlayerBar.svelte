@@ -42,6 +42,8 @@
   import { blends, crossfades, learnStart, levels, sameAlbum, startCost, savedCrossfade, saveCrossfade, sleepLevel } from '../lib/crossfade';
   import { listening, listenWith } from '../lib/listen.svelte';
   import ListenTogether from './ListenTogether.svelte';
+  import Guests from './Guests.svelte';
+  import { guests, resumeGuests } from '../lib/guests.svelte';
   import { canTone, isFlat, most, setTone, shaper, tone, toneName, tones, type Tone } from '../lib/tone.svelte';
   import { announce } from '../lib/players.svelte';
   import { canTraceless, setTraceless, traceless } from '../lib/traceless.svelte';
@@ -223,6 +225,8 @@
     untrack(() => listening.noticed());
   });
   let listenMenu = $state(false);
+  let guestMenu = $state(false); // PLAY-51
+  resumeGuests();
 
   // Back where it was after a reload; later loads start at 0 (go() resets position).
   function loaded() {
@@ -787,11 +791,13 @@
     {/if}
     {@render moreItem(icons.radio, 'Start a radio…', () => { closeMore(); showRadio = true; })}
     {@render moreItem(icons.users, 'Listen together…', () => { closeMore(); listenMenu = true; }, player.room ? `${listening.members.length} here` : 'Off', player.room)}
+    {@render moreItem(icons.guests, 'Let guests add songs…', () => { closeMore(); guestMenu = true; }, guests.on ? 'On' : 'Off', guests.on)}
     {@render moreItem(icons.pickSongs, 'Pick songs to play…', () => { closeMore(); picker?.show(); })}
     {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track!.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
     {#if track!.artistId}{@render moreItem(icons.skipArtist, 'Skip this artist in shuffle', skipArtist, artistSkipped ? 'On' : 'Off', artistSkipped)}{/if}
     {#if track!.albumId}{@render moreItem(icons.skipAlbum, 'Skip this album in shuffle', skipAlbum, albumSkipped ? 'On' : 'Off', albumSkipped)}{/if}
     {@render moreItem(icons.sleep, 'Sleep timer…', () => choose('sleep'), sleep === null ? 'Off' : sleep === 'end' ? 'After this song' : sleepTime(), sleep !== null)}
+    {@render moreLink(icons.wakeUp, 'Wake up to music', '/media/wake-up')}
     {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
     {@render moreItem(icons.cast, 'Play on a TV or speaker…', () => choose('speaker'), far ? far.device : there ? 'Playing there' : speaker ? 'Ready' : 'Off', speaker || !!far)}
     {@render moreItem(icons.quality, 'Music quality…', () => choose('quality'), qualityName(), music.quality !== 'original')}
@@ -841,6 +847,7 @@
       <span class="active">
         {#if far}<span class="on"><IconButton plain icon={icons.cast} label={`Playing on ${far.device}`} onclick={() => choose('speaker')} /></span>{/if}
         {#if player.room}{@render roomButton()}{/if}
+        {#if guests.on}<span class="on"><IconButton plain icon={icons.guests} label="Guests can add songs" onclick={() => (guestMenu = true)} /></span>{/if}
         {#if player.continuous}{@render continuousButton()}{/if}
         {#if sleep !== null}{@render sleepButton()}{/if}
         {#if rate !== 1}{@render rateButton()}{/if}
@@ -973,6 +980,7 @@
 </Modal>
 
 <Modal bind:open={listenMenu} title="Listen together"><ListenTogether onjoined={() => (listenMenu = false)} /></Modal>
+<Modal bind:open={guestMenu} title="Let guests add songs"><Guests /></Modal>
 
 <Modal bind:open={showRadio} title="Start a radio">
   {#if track}
@@ -1018,7 +1026,7 @@
         ondrop={(e) => { e.preventDefault(); dropAt(i); }} ondragend={() => { [dragFrom, dragOver] = [null, null]; }}>
         <input type="checkbox" checked={ticked.has(q.key)} aria-label={`Select ${q.title}`} onclick={(e) => ticks.pick(listed, q.key, e.shiftKey)} />
         <button type="button" class="link" onclick={() => playAt(i)} aria-current={i === player.index || undefined}>
-          {q.title} <span class="muted">· {q.artist} – {q.album}</span>
+          {q.title} <span class="muted">· {q.artist} – {q.album}{#if q.asked !== undefined}{' '}· added by {q.asked || 'a guest'}{/if}</span>
         </button>
         <span class="row-actions">
           <IconButton plain icon={icons.playNext} label={`Play ${q.title} next`} disabled={i === player.index || i === player.index + 1} onclick={() => upNext(i)} />

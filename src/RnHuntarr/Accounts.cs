@@ -5,9 +5,11 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr;
 
-/// <summary>AUTH-11: an account that is also signed in in this browser. Password: switching to it asks for that.</summary>
-public sealed record OtherAccount(int Id, string Username, bool Password);
-public sealed record SwitchBody(int UserId);
+/// <summary>AUTH-11: an account that is also signed in in this browser. Password: switching to it asks for that; Pin: for its PIN (AUTH-15).</summary>
+public sealed record OtherAccount(int Id, string Username, bool Password, bool Pin = false);
+public sealed record SwitchBody(int UserId, string? Pin = null);
+/// <summary>AUTH-15: Pin null: none any more.</summary>
+public sealed record PinBody(string? Pin, string? Password);
 
 /// <summary>AUTH-11: several accounts signed in in one browser, as on a tablet or TV that a family shares. The sessions of those that aren't used now are
 /// named in a cookie of their own, which only RnHuntarr can read or make. Each stays a session like any other: listed on its Account page, and over when it would be.</summary>
@@ -15,6 +17,10 @@ public static class Accounts
 {
     public const string Cookie = "rnh-accounts";
     public const int Most = 8;
+    /// <summary>AUTH-15: wrong PINs before the account is signed out here, so that it takes the password. In memory, by session.</summary>
+    public const int MostTries = 5;
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, int> Tries = new();
+    public static bool IsPin(string? pin) => pin is { Length: >= 4 and <= 8 } && pin.All(char.IsAsciiDigit);
 
     private static IDataProtector Protector(HttpContext ctx) => ctx.RequestServices.GetRequiredService<IDataProtectionProvider>().CreateProtector("RnHuntarr.Accounts");
 
@@ -71,7 +77,7 @@ public static class Accounts
     public static void MapAccountEndpoints(RouteGroupBuilder auth)
     {
         auth.MapGet("/accounts", async (HttpContext ctx, HuntarrDb db, TimeProvider clock) => Auth.Account(ctx) is not { } me ? []
-            : (await Others(ctx, db, clock)).OrderBy(o => o.User.Username, StringComparer.OrdinalIgnoreCase).Select(o => new OtherAccount(o.User.Id, o.User.Username, NeedsPassword(me, o.User))).ToList());
+            : (await Others(ctx, db, clock)).OrderBy(o => o.User.Username, StringComparer.OrdinalIgnoreCase).Select(o => new OtherAccount(o.User.Id, o.User.Username, NeedsPassword(me, o.User), !NeedsPassword(me, o.User) && o.User.PinHash is not null)).ToList());
 
         auth.MapPost("/switch", async (SwitchBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {
@@ -79,6 +85,19 @@ public static class Accounts
             var (session, user) = (await Others(ctx, db, clock)).Find(o => o.User.Id == body.UserId);
             if (session is null) return Results.Json(new { error = "This account isn't signed in here any more. Sign in to it again." }, statusCode: StatusCodes.Status404NotFound);
             if (NeedsPassword(me, user)) return Results.Json(new { error = $"Enter the password of {user.Username}.", password_required = true }, statusCode: StatusCodes.Status403Forbidden);
+            if (user.PinHash is { } pin)
+            {
+                if (string.IsNullOrEmpty(body.Pin)) return Results.Json(new { error = $"Enter the PIN of {user.Username}.", pin_required = true }, statusCode: StatusCodes.Status403Forbidden);
+                // counted before it is looked at, or many at once would all be the first
+                var tries = Tries.AddOrUpdate(session.Id, 1, (_, n) => n + 1);
+                if (tries > MostTries || !Auth.Verify(body.Pin, pin))
+                {
+                    if (tries < MostTries) return Results.Json(new { error = "That isn't the PIN.", pin_required = true }, statusCode: StatusCodes.Status403Forbidden);
+                    await db.UserSessions.Where(s => s.Id == session.Id).ExecuteDeleteAsync();
+                    return Results.Json(new { error = $"That was wrong {MostTries} times. {user.Username} has to sign in with the password again." }, statusCode: StatusCodes.Status403Forbidden);
+                }
+                Tries.TryRemove(session.Id, out _);
+            }
             var kept = Read(ctx).Where(id => id != session.Id);
             Write(ctx, Auth.SessionId(ctx.User) is { } mine ? [.. kept, mine] : kept);
             await Auth.Resume(ctx, user, session);

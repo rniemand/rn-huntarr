@@ -104,6 +104,9 @@ public static partial class Auth
             o.AddPolicy(LoginLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = LoginPermitsPerMinute, Window = TimeSpan.FromMinutes(1) }));
+            o.AddPolicy(Watch.Guests.Limit, ctx => RateLimitPartition.GetFixedWindowLimiter(
+                ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                _ => new FixedWindowRateLimiterOptions { PermitLimit = Watch.Guests.PermitsPerMinute, Window = TimeSpan.FromMinutes(1) }));
         });
     }
 
@@ -415,6 +418,7 @@ public static partial class Auth
         app.MapGet("/login", Page).AllowAnonymous();
         app.MapGet("/setup", Page).AllowAnonymous();
         app.MapGet("/invite", Page).AllowAnonymous(); // USERS-39
+        app.MapGet("/guest", Page).AllowAnonymous(); // PLAY-51
         app.MapGet("/password", Page).AllowAnonymous(); // AUTH-13
         app.MapFallback(Page);
     }

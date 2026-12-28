@@ -100,6 +100,8 @@ In `docs/SPEC.md`, §30.
 | `GET, POST /api/media/nights`, `DELETE …/{night}`, `POST …/{night}/answer`, `…/start` | MEDIA-99. |
 | `GET /api/media/data`, `POST /api/media/data?save=` | USERS-45: the account's data as a file; without `save=true` it only says what it would add. |
 | `GET /api/players`, `PUT, DELETE …/{player}`, `POST …/{player}/take`, `…/give` | PLAY-49. |
+| `GET, POST, DELETE /api/guests`, `POST …/take`; without a session `POST /api/guest`, `…/songs`, `…/add` | PLAY-51. |
+| `GET, POST /api/wake-ups`, `PUT, DELETE …/{wake_up}`, `POST …/{wake_up}/try` | CAST-17. |
 | `POST /api/media/history/import?name=&save=&list=` | MEDIA-90: the export as body; without `save=true` it only says what it would do; `list=true` also puts its watchlist on My List (MEDIA-96). |
 | `GET /api/media/requests/suggestions?kind=` | REQ-21. |
 | `/api/media/lists`, `/api/media/{instance}/lists/{list_id}/{item_id}` | MEDIA-47. |

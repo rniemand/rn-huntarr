@@ -13,7 +13,7 @@ public sealed record DataTitle(string? Kind, string? Title, int Year, int? Tmdb,
 /// <summary>Watched: false: only as far as Position. Season and Episode: of a show.</summary>
 public sealed record DataViewing(DataTitle? Of, int? Season, int? Episode, DateTimeOffset At, bool Watched, double Position, double Duration);
 public sealed record DataThumb(DataTitle? Of, bool Up, DateTimeOffset At);
-public sealed record DataList(string? Name, ListRules? Rules, List<DataTitle>? Titles);
+public sealed record DataList(string? Name, ListRules? Rules, List<DataTitle>? Titles, string? Mix = null);
 public sealed record DataSong(string? Title, string? Artist, string? Album);
 public sealed record DataPlaylist(string? Name, AutoRules? Rules, List<DataSong>? Songs);
 public sealed record DataLike(DataSong? Song, DateTimeOffset At);
@@ -97,7 +97,7 @@ public static class AccountData
             var file = new DataFile(Mark, 1, clock.GetUtcNow(), history,
                 [.. (await db.TitleRatings.AsNoTracking().Where(r => r.UserId == user).ToListAsync(ct)).Where(r => Title(r.InstanceId, r.ItemId) is not null).Select(r => new DataThumb(Title(r.InstanceId, r.ItemId), r.Up, MediaPlan.Utc(r.CreatedAt)))],
                 [.. (await db.MediaList.AsNoTracking().Where(l => l.UserId == user).OrderBy(l => l.Place).ThenByDescending(l => l.Id).ToListAsync(ct)).Select(l => Title(l.InstanceId, l.ItemId)).OfType<DataTitle>()],
-                lists.ConvertAll(l => new DataList(l.Name, AutoList.Read(l.Rules), l.Rules.Length > 0 ? null : [.. items[l.Id].Select(i => Title(i.InstanceId, i.ItemId)).OfType<DataTitle>()])),
+                lists.ConvertAll(l => new DataList(l.Name, AutoList.Read(l.Rules), l.Rules.Length > 0 ? null : [.. items[l.Id].Select(i => Title(i.InstanceId, i.ItemId)).OfType<DataTitle>()], l.Mix)),
                 (await db.SavedQueues.AsNoTracking().Where(q => q.UserId == user).OrderBy(q => q.Id).ToListAsync(ct)).ConvertAll(q => q.RulesJson is { } rules ? new DataPlaylist(q.Name, AutoPlaylist.Read(rules), null)
                     : new(q.Name, null, SavedQueueEndpoints.Read(q).ConvertAll(t => new DataSong(t.Title, t.Artist, t.Album)))),
                 [.. (await db.LikedTracks.AsNoTracking().Where(l => l.UserId == user).OrderBy(l => l.Id).ToListAsync(ct)).Select(l => new DataLike(new(l.Title, l.Artist, l.Album), MediaPlan.Utc(l.LikedAt)))],
@@ -164,7 +164,7 @@ public static class AccountData
                 if (l.Name?.Trim() is not { Length: > 0 and <= ListEndpoints.MaxName } name || l.Rules is { } r && AutoList.Problem(r) is not null) continue;
                 var items = l.Rules is null ? Rows(l.Titles).Select(Find).OfType<(Guid Instance, int Id)>().Distinct().Take(ListEndpoints.MaxItems).ToList() : [];
                 if (names.Count >= ListEndpoints.MaxLists || !names.Add(name)) continue;
-                newLists.Add((new() { UserId = user, Name = name, Rules = AutoList.Write(l.Rules), CreatedAt = now }, items));
+                newLists.Add((new() { UserId = user, Name = name, Rules = AutoList.Write(l.Rules), Mix = l.Mix is "order" or "random" ? l.Mix : "", CreatedAt = now }, items));
             }
 
             var lidarrs = await db.Instances.Where(i => i.App == ArrApp.Lidarr && i.DeletedAt == null).Select(i => i.Id).ToListAsync(ct);

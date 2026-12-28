@@ -1752,6 +1752,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Mix")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("mix");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("longtext")
@@ -3154,6 +3159,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("password_hash");
 
+                    b.Property<string>("PinHash")
+                        .HasColumnType("longtext")
+                        .HasColumnName("pin_hash");
+
                     b.Property<TimeSpan?>("QuietEnd")
                         .HasColumnType("time(6)")
                         .HasColumnName("quiet_end");
@@ -3294,6 +3303,69 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasIndex("UserId");
 
                     b.ToTable("user_sessions", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.WakeUp", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("address");
+
+                    b.Property<TimeSpan>("At")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("at");
+
+                    b.Property<int>("Days")
+                        .HasColumnType("int")
+                        .HasColumnName("days");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("device_name");
+
+                    b.Property<DateTime?>("Done")
+                        .HasColumnType("date")
+                        .HasColumnName("done");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("enabled");
+
+                    b.Property<long>("PlaylistId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("playlist_id");
+
+                    b.Property<bool>("Shuffle")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("shuffle");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.Property<int>("Volume")
+                        .HasColumnType("int")
+                        .HasColumnName("volume");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("wake_ups", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

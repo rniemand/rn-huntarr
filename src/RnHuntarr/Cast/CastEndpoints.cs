@@ -168,12 +168,12 @@ public static class CastEndpoints
     private static IResult Said((CastOut? Cast, string? Error) said) => said.Cast is null ? Gone() : said.Error is { } error ? Error(409, error) : Results.Ok(said.Cast);
     private static async Task<CastViewer> Who(HttpContext ctx, HuntarrDb db, CancellationToken ct) => new(LikeEndpoints.UserId(ctx), AgeLimit.Of(ctx), await db.GeneralSettings.Select(g => g.CastShared).SingleAsync(ct));
 
-    private static async Task<Dictionary<string, CastRule>> Rules(HuntarrDb db, CancellationToken ct) => CastRule.Read(await db.GeneralSettings.Select(g => g.CastRules).SingleAsync(ct));
+    internal static async Task<Dictionary<string, CastRule>> Rules(HuntarrDb db, CancellationToken ct) => CastRule.Read(await db.GeneralSettings.Select(g => g.CastRules).SingleAsync(ct));
 
     private static bool Fine(List<CastSong> songs) => songs.Count is > 0 and <= Caster.MostSongs && !songs.Contains(null!);
     private static Task<CastDevices.Saved> Saved(HuntarrDb db, CancellationToken ct) => db.GeneralSettings.Select(g => new CastDevices.Saved(g.CastDevices, g.CastIds)).SingleAsync(ct);
 
-    private static async Task<CastDevices.Looked> Look(HuntarrDb db, CastDevices devices, bool again, CancellationToken ct)
+    internal static async Task<CastDevices.Looked> Look(HuntarrDb db, CastDevices devices, bool again, CancellationToken ct)
     {
         var before = await Saved(db, ct);
         var there = await devices.All(before, again, ct);
@@ -199,7 +199,7 @@ public static class CastEndpoints
     private static IResult Gone() => Error(404, "That isn't playing any more.");
 
     /// <summary>CAST-05: the address a TV gets. It knows no "localhost", and none of the names only this network's computers know, so those become an address.</summary>
-    private static async Task<(string? Url, string? Error)> Reach(string setting, HttpContext ctx, IPAddress here)
+    internal static async Task<(string? Url, string? Error)> Reach(string setting, HttpContext ctx, IPAddress here)
     {
         if (setting.Length > 0) return (setting, null);
         // the browser's own word for it, also behind a proxy; a page can't set it

@@ -1685,6 +1685,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("created_at");
 
+                    b.Property<string>("Mix")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("mix");
+
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -3020,6 +3025,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("password_hash");
 
+                    b.Property<string>("PinHash")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("pin_hash");
+
                     b.Property<TimeOnly?>("QuietEnd")
                         .HasColumnType("TEXT")
                         .HasColumnName("quiet_end");
@@ -3154,6 +3163,67 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("user_sessions", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.WakeUp", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Address")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("address");
+
+                    b.Property<TimeOnly>("At")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("at");
+
+                    b.Property<int>("Days")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("days");
+
+                    b.Property<string>("DeviceId")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("device_id");
+
+                    b.Property<string>("DeviceName")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("device_name");
+
+                    b.Property<DateOnly?>("Done")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("done");
+
+                    b.Property<bool>("Enabled")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("enabled");
+
+                    b.Property<long>("PlaylistId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("playlist_id");
+
+                    b.Property<bool>("Shuffle")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("shuffle");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.Property<int>("Volume")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("volume");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("wake_ups", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.WatchProgress", b =>

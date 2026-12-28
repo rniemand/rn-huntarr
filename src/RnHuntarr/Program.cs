@@ -81,10 +81,13 @@ builder.Services.AddSingleton<RnHuntarr.Watch.Together>(); // WATCH-45
 builder.Services.AddSingleton<RnHuntarr.Watch.ListenRooms>(); // PLAY-47
 builder.Services.AddSingleton<RnHuntarr.Watch.Players>(); // PLAY-49
 builder.Services.AddSingleton<RnHuntarr.Media.MovieNights>(); // MEDIA-99
+builder.Services.AddSingleton<RnHuntarr.Watch.Guests>(); // PLAY-51
 builder.Services.AddSingleton<RnHuntarr.Arr.SpeakerSongs>(); // PLAY-45
 builder.Services.AddSingleton<RnHuntarr.Cast.ICastFinder, RnHuntarr.Cast.MdnsFinder>(); // CAST-02
 builder.Services.AddSingleton<RnHuntarr.Cast.CastDevices>();
 builder.Services.AddSingleton<RnHuntarr.Cast.Caster>(); // CAST-03
+builder.Services.AddSingleton<RnHuntarr.Cast.WakeUps>(); // CAST-17
+builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Cast.WakeUps>());
 builder.Services.AddSingleton<RnHuntarr.Media.Picks>(); // MEDIA-77
 builder.Services.AddSingleton<RnHuntarr.Media.EpisodePictures>(); // MEDIA-15
 builder.Services.AddSingleton<RnHuntarr.Media.RemovedRows>(); // REQ-16, PROB-06
@@ -206,6 +209,8 @@ RnHuntarr.Watch.ListenEndpoints.MapListenEndpoints(app);
 RnHuntarr.Media.PickEndpoints.MapPickEndpoints(app);
 RnHuntarr.Media.MovieNights.MapNightEndpoints(app);
 RnHuntarr.Watch.Players.MapPlayerEndpoints(app);
+RnHuntarr.Watch.Guests.MapGuestEndpoints(app);
+RnHuntarr.Cast.WakeUps.MapWakeUpEndpoints(app);
 RnHuntarr.AccountData.MapDataEndpoints(app);
 RnHuntarr.Media.MediaEndpoints.MapMediaEndpoints(app);
 RnHuntarr.Media.Viewing.MapViewingEndpoints(app);

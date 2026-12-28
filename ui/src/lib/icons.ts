@@ -6,6 +6,8 @@ export { default as scheduling } from 'bootstrap-icons/icons/calendar-check.svg?
 export { default as settings } from 'bootstrap-icons/icons/gear.svg?url';
 export { default as user } from 'bootstrap-icons/icons/person-circle.svg?url';
 export { default as users } from 'bootstrap-icons/icons/people.svg?url'; // USERS-12
+export { default as guests } from 'bootstrap-icons/icons/person-plus.svg?url'; // PLAY-51
+export { default as wakeUp } from 'bootstrap-icons/icons/alarm.svg?url'; // CAST-17
 export { default as tv } from 'bootstrap-icons/icons/tv.svg?url';
 export { default as library } from 'bootstrap-icons/icons/collection-play.svg?url';
 export { default as details } from 'bootstrap-icons/icons/info-circle.svg?url'; // MEDIA-05

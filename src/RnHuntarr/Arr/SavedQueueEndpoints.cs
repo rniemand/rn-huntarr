@@ -186,7 +186,16 @@ public static class SavedQueueEndpoints
     }
 
     /// <summary>QUEUE-25: this account's, and those others share.</summary>
-    private static IQueryable<SavedQueue> Open(HttpContext ctx, HuntarrDb db)
+    /// <summary>The songs of a playlist of this account's or shared with it, as they are now; null: there is none.</summary>
+    internal static async Task<(List<ResolvedTrack> Tracks, List<string> Errors)?> Songs(long id, HttpContext ctx, CancellationToken ct)
+    {
+        var (db, arr, clock) = (ctx.RequestServices.GetRequiredService<HuntarrDb>(), ctx.RequestServices.GetRequiredService<ArrClientFactory>(), ctx.RequestServices.GetRequiredService<TimeProvider>());
+        if (await Open(ctx, db).AsNoTracking().SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue) return null;
+        var (tracks, errors) = await TrackLookup.Resolve(queue.RulesJson is { } json ? await AutoPlaylist.Songs(db, queue.UserId, AutoPlaylist.Read(json), clock.GetUtcNow().UtcDateTime, ct) : Read(queue), db, arr, ct);
+        return ([.. tracks.OfType<ResolvedTrack>()], errors);
+    }
+
+    internal static IQueryable<SavedQueue> Open(HttpContext ctx, HuntarrDb db)
     {
         var user = LikeEndpoints.UserId(ctx);
         var mark = Data.SharedWith.Mark(user);

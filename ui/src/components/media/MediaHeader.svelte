@@ -39,7 +39,7 @@
   $effect(() => { if (untrack(() => !nights.list)) loadNights().catch(() => {}); });
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
-  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : ['/media/viewing', '/media/thumbs', '/media/moments', '/media/year'].includes(route.path) ? '/media/history' : route.path === '/media/listening' ? '/media/music' : route.path === '/media/following' && videos ? '/media/shows' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
+  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : ['/media/viewing', '/media/thumbs', '/media/moments', '/media/year'].includes(route.path) ? '/media/history' : ['/media/listening', '/media/wake-up'].includes(route.path) ? '/media/music' : route.path === '/media/following' && videos ? '/media/shows' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
 
   // MEDIA-48
   const fresh = $derived(mediaNews(session.role === 'admin'));

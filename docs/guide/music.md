@@ -60,6 +60,7 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 
 - Sleep timer: the music fades out at the end (on iPhones and iPads it just stops), and in the last minute you can add 15 more.
 - **Listen together**, from the player's ⋮ menu: others with an account hear your queue on their own devices, in step, and can add songs. Invite them, send the link, or they join from **My Media → Music**. Not on a TV or speaker.
+- **Let guests add songs** (in the ⋮ menu), for a party: guests scan a code with their phone, search your music and add songs. They need no account and reach nothing else. Keep the page with the player open. It ends after 12 hours, or when you press **Stop**. Away from your own network it only works with a **Public URL**.
 - Playback speed, repeat, and dragging the queue into order.
 - **Even volume** (in the ⋮ menu) turns loud songs down, so all sound about as loud. A song you play for the first time may need a moment to be measured. Not on iPhones and iPads.
 - **Crossfade** (in the ⋮ menu) lets songs overlap by 3, 6 or 10 seconds, except songs of one album in a row. Not on iPhones and iPads.
@@ -69,6 +70,7 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 - **Without a trace** (in the ⋮ menu) keeps an evening of music out of your history and suggestions.
 - **On another device,** the queue goes on where you left it, also in a page that was open already: pause here, look there.
 - **Play on a TV or speaker** (in the ⋮ menu): pick a Chromecast, and the queue plays there, also after you close RnHuntarr. The player is its remote. How to add one that isn't found is under [Playing on a TV](video.md#playing-on-a-tv). In Safari there is AirPlay too; keep RnHuntarr open for that.
+- **Wake up to music** (in the ⋮ menu and under My Songs): a playlist starts on a Chromecast at a time you set, quietly, and gets louder. Press **Try it now** once to hear that it works. Don't rely on it alone when you can't be late: it needs RnHuntarr, your network and the speaker.
 - Clearing or replacing the queue can be undone.
 - Download a song or a whole album.
 - On a phone, swipe the player left or right to change songs.

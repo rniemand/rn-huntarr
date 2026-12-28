@@ -38,6 +38,7 @@
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
   Tick **Show the others here what I gave a thumb up** under **Your thumbs** or on the Account page, and they see on a title's page that you liked it.
 - **Lists that fill themselves:** **New list** → **Fill it by itself, by rules**, for example comedies under 100 minutes you haven't watched. Shared, everyone sees what fits for them.
+- **Your own channel:** make a list of shows and movies, and under **Change** let it play **like a channel**: after every episode something else from it comes. Each show goes on where you are, or any episode comes by. **Play** on the list starts it, also on a TV.
 - **Not for me**, under **More** on a title's page, keeps it out of your suggestions, Surprise me and Pick together. It stays in the library. **Your thumbs** lists them.
 - **How long is left:** a show's page and Continue watching say how many episodes are to go and how long they take, and the show's page when you finish at your pace. Lists say how long all of it takes.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.

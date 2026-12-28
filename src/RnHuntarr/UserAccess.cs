@@ -22,6 +22,9 @@ public static partial class UserAccess
         "GET /api/media/nights", "POST /api/media/nights", "DELETE /api/media/nights/{nightId}", "POST /api/media/nights/{nightId}/answer", "POST /api/media/nights/{nightId}/start", // MEDIA-99
         "GET /api/players", "PUT /api/players/{playerId}", "DELETE /api/players/{playerId}", "POST /api/players/{playerId}/take", "POST /api/players/{playerId}/give", // PLAY-49
         "GET /api/media/data", "POST /api/media/data", // USERS-45
+        "GET /api/user/pin", "PUT /api/user/pin", // AUTH-15
+        "GET /api/guests", "POST /api/guests", "DELETE /api/guests", "POST /api/guests/take", // PLAY-51
+        "GET /api/wake-ups", "POST /api/wake-ups", "PUT /api/wake-ups/{wakeUpId}", "DELETE /api/wake-ups/{wakeUpId}", "POST /api/wake-ups/{wakeUpId}/try", // CAST-17
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "GET /api/media/screen-time", "POST /api/media/screen-time/ask", // USERS-38, 40
         "GET /api/media/lines", // MEDIA-78

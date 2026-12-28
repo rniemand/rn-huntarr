@@ -69,7 +69,8 @@
   // WATCH-54: played from a list: after a movie, or a show's last episode, its next title takes over
   let list = $state<number | null>(null);
   let upcoming = $state.raw<NextOnList | null>(null);
-  const following = $derived(shown.next ? named(shown.next) : upcoming ? `${upcoming.title}${upcoming.detail ? ` · ${upcoming.detail}` : ''}` : null);
+  const ownNext = $derived(upcoming?.mixed ? null : shown.next); // MEDIA-100: on a channel another title comes first
+  const following = $derived(ownNext ? named(ownNext) : upcoming ? `${upcoming.title}${upcoming.detail ? ` · ${upcoming.detail}` : ''}` : null);
   const skip = $derived(skippable(shown.skips, at, shown.duration, !!following)); // WATCH-29/30
   let straight = -Infinity; // WATCH-47: when direct play was last tried again
   let renewals = 0; // new streams since something last played, so a stream that never plays doesn't go round for ever
@@ -240,11 +241,11 @@
   };
   $effect(() => {
     upcoming = null;
-    if (!stream || shown.next || list === null || party) return;
+    if (!stream || list === null || party) return;
     const mine = stream;
     nextOnList(list, { instance: id, item: shown.series_id || Number(item) }).then((n) => { if (stream === mine) upcoming = n; }).catch(() => {}); // without it the list just ends here
   });
-  const goNext = () => go(shown.next ?? upcoming);
+  const goNext = () => go(ownNext ?? upcoming);
   let auto = $state(autoNext()); // WATCH-32
   const wait = () => (auto && following ? 10 : 0);
   // WATCH-33
@@ -675,13 +676,13 @@
     {#if skip && left === null && !error}
       <span class="skip-part">
         {#if part && !skips}<button type="button" title="Intros and recaps, on this device" onclick={() => setSkips(true)}>Always skip</button>{/if}
-        <button type="button" onclick={skipPart}>{skip.to === null && !shown.next ? 'Next on the list' : skip.label}</button>
+        <button type="button" onclick={skipPart}>{skip.to === null && !ownNext ? 'Next on the list' : skip.label}</button>
       </span>
     {/if}
   </div>
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} poster={shown.poster} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
-      next={following} follows={shown.next ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} onkeep={openKeep} reporting={reporting || noting} onfind={shown.file_id ? find : null}
+      next={following} follows={ownNext ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} onkeep={openKeep} reporting={reporting || noting} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} seconds={alongside(shown.subtitles, subtitle ?? null)} {second} onsecond={setSecond} single={own} oneverywhere={everywhere}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} height={height && shown.heights.includes(height) ? height : null} kept={shown.mode !== 'converted'} onheight={resize} onlower={(to) => resize(to, false)}
@@ -697,9 +698,9 @@
     <div class="problem next">
       {#if following}
         {#if asking}<p role="alert">Still watching? {unattended + 1} videos have played with nobody touching anything.</p>{/if}
-        <p role="status">{shown.next ? 'Next' : 'Next on the list'}: <strong>{following}</strong></p>
+        <p role="status">{ownNext ? 'Next' : 'Next on the list'}: <strong>{following}</strong></p>
         {#if left}<p class="muted">Starts in {left} s</p>{/if}
-        <label class="check"><input type="checkbox" checked={auto} onchange={(e) => setAuto(e.currentTarget.checked)} /> Play the next {shown.next ? 'episode' : 'one'} by itself</label>
+        <label class="check"><input type="checkbox" checked={auto} onchange={(e) => setAuto(e.currentTarget.checked)} /> Play the next {ownNext ? 'episode' : 'one'} by itself</label>
         <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left ? (left = null) : close())}>{left ? 'Cancel' : 'Close'}</button>
       {:else}
         <p role="status">{#if app === 'sonarr'}There is no next episode to play.{:else}<strong>{shown.title}</strong> has ended.{/if}</p>

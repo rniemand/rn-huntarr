@@ -19,6 +19,7 @@ export interface QueueItem {
   album: string;
   albumUrl: string;
   cover: string | null;
+  asked?: string; // PLAY-51: a guest wants it: their name, or empty
 }
 
 /** PLAY-30: only songs of this genre, by this artist, under this length; empty or 0 for any. */
@@ -168,6 +169,15 @@ export function playNext(items: QueueItem[]) {
   save();
 }
 
+/** PLAY-51: a guest's songs go before the queue's own, after those that guests asked for earlier. */
+export function playAsked(items: QueueItem[]) {
+  if (!player.queue.length) return playNow(items);
+  let at = player.index + 1;
+  while (player.queue[at]?.asked !== undefined) at++;
+  player.queue.splice(at, 0, ...items);
+  save();
+}
+
 /** QUEUE-08: moves a queued song to straight after the current one. */
 export function upNext(index: number) {
   if (index === player.index || index < 0 || index >= player.queue.length) return;
@@ -179,7 +189,7 @@ export function upNext(index: number) {
 
 export function finished(keep = player.repeat === 'all') {
   const [done] = player.queue.splice(player.index, 1);
-  if (keep && done) player.queue.push(entry((({ key: _, ...rest }) => rest)(done)));
+  if (keep && done) player.queue.push(entry((({ key: _, asked: _by, ...rest }) => rest)(done)));
   if (player.queue.length === 0) clear();
   else if (player.index < player.queue.length) go(player.index);
   else {

@@ -87,6 +87,7 @@ All below `/api`; `{i}` is `instances/{id}`.
 | Movie nights and what is not for them | `GET, POST media/nights`, `DELETE media/nights/{night}`, `POST media/nights/{night}/answer`, `…/start`; `PUT, DELETE media/{i}/hidden/{item}` |
 | Their data as a file | `GET, POST media/data` |
 | What plays on their devices | `GET players`, `PUT, DELETE players/{player}`, `POST players/{player}/take`, `…/give` |
+| A PIN, guests, waking up | `GET, PUT user/pin`; `GET, POST, DELETE guests`, `POST guests/take`; `GET, POST wake-ups`, `PUT, DELETE wake-ups/{w}`, `POST wake-ups/{w}/try` |
 | Their sign-in | `GET auth/accounts`, `POST auth/switch`; `GET, DELETE user/sessions`, `DELETE user/sessions/{session}`; `GET, POST user/passkeys`, `POST user/passkeys/challenge`, `DELETE user/passkeys/{passkey}`; `GET, POST user/tv/{code}` |
 | Their messages and calendar | `GET, DELETE messages`, `GET messages/count`, `messages/recommended`, `POST messages/read`, `messages/{message}/reply`, `messages/{message}/restore`, `DELETE messages/{message}`; `GET, POST media/{id}/recommend/{item}`, `media/{id}/watched-with/{item}`; `GET, POST, DELETE media/calendar-link` |
 | What there is | `GET media/sources` (new), `GET {i}/cover/{path}` |

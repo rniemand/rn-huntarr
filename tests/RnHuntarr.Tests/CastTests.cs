@@ -25,7 +25,7 @@ internal sealed class FakeTv : IDisposable
     public string? App; // what runs on it
     public string Url = "", State = "IDLE";
     public int Media;
-    public double At;
+    public double At, Volume = 0.4;
     /// <summary>What a LOAD of an address comes to; null: it plays.</summary>
     public Func<string, string?> Refuses = _ => null;
 
@@ -80,6 +80,7 @@ internal sealed class FakeTv : IDisposable
         {
             if ((string?)said["type"] == "LAUNCH") App = (string)said["appId"]!;
             if ((string?)said["type"] == "STOP") App = null;
+            if ((double?)said["volume"]?["level"] is { } level) Volume = level;
             return Receiver();
         }
         switch ((string?)said["type"])
@@ -105,7 +106,7 @@ internal sealed class FakeTv : IDisposable
 
     private JsonObject Receiver() => new() { ["type"] = "RECEIVER_STATUS", ["status"] = new JsonObject {
         ["applications"] = App is null ? null : new JsonArray(new JsonObject { ["appId"] = App, ["displayName"] = App == Caster.Player ? "Default Media Receiver" : App, ["sessionId"] = $"s-{App}", ["transportId"] = $"t-{App}" }),
-        ["volume"] = new JsonObject { ["level"] = 0.4, ["muted"] = false, ["controlType"] = "attenuation" } } };
+        ["volume"] = new JsonObject { ["level"] = Volume, ["muted"] = false, ["controlType"] = "attenuation" } } };
 
     private JsonObject Status(string? idle = null) => new() { ["type"] = "MEDIA_STATUS", ["status"] = Url.Length == 0 ? new JsonArray() : new JsonArray(new JsonObject {
         ["mediaSessionId"] = Media, ["playerState"] = idle is null ? State : "IDLE", ["idleReason"] = idle, ["currentTime"] = At, ["media"] = new JsonObject { ["contentId"] = Url, ["duration"] = 200 } }) };

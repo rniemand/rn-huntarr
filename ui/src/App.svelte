@@ -54,6 +54,8 @@
     MediaMessages: () => import('./pages/media/MediaMessages.svelte'), // NOTIFY-23
     MediaDownloads: () => import('./pages/media/MediaDownloads.svelte'), // MEDIA-74
     MediaPick: () => import('./pages/media/MediaPick.svelte'), // MEDIA-77
+    Guest: () => import('./pages/Guest.svelte'), // PLAY-51
+    MediaWakeUps: () => import('./pages/media/MediaWakeUps.svelte'), // CAST-17
     MediaNights: () => import('./pages/media/MediaNights.svelte'), // MEDIA-99
     MediaMoments: () => import('./pages/media/MediaMoments.svelte'), // WATCH-65
     MediaYear: () => import('./pages/media/MediaYear.svelte'), // WATCH-65
@@ -124,7 +126,7 @@
     if (session.setupRequired) {
       if (path !== '/setup') navigate('/setup', true, true);
     } else if (!session.authenticated) {
-      if (path !== '/login' && path !== '/invite' && path !== '/password') {
+      if (path !== '/login' && path !== '/invite' && path !== '/password' && path !== '/guest') {
         sessionStorage.setItem(returnKey, location.pathname + location.search + location.hash);
         navigate('/login', true, true);
       }
@@ -136,7 +138,7 @@
   });
 
   // USERS-21: a user has My Media in place of Home and the libraries, and no other admin pages.
-  const elsewhere = $derived(session.role === 'user' && route.path !== '/invite' && route.path !== '/password' && (route.path === '/' || userPath(route.path) !== route.path));
+  const elsewhere = $derived(session.role === 'user' && route.path !== '/invite' && route.path !== '/password' && route.path !== '/guest' && (route.path === '/' || userPath(route.path) !== route.path));
   $effect(() => {
     if (!elsewhere || !session.authenticated || session.mustChangePassword) return;
     if (route.path !== '/') navigate(route.path, true, true);
@@ -206,6 +208,8 @@
   <Login />
 {:else if route.path === '/invite'}
   {@render page(lazy.Invite)}
+{:else if route.path === '/guest'}
+  {@render page(lazy.Guest)}
 {:else if route.path === '/password'}
   {@render page(lazy.ChoosePassword)}
 {:else if session.authenticated && session.mustChangePassword}
@@ -281,6 +285,8 @@
       {@render page(lazy.MediaPick)}
     {:else if route.path === '/media/year'}
       {@render page(lazy.MediaYear)}
+    {:else if route.path === '/media/wake-up'}
+      {@render page(lazy.MediaWakeUps)}
     {:else if route.path === '/media/nights'}
       {@render page(lazy.MediaNights)}
     {:else if route.path === '/media/moments'}

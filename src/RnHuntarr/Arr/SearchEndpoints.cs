@@ -358,35 +358,41 @@ public static class SearchEndpoints
         // are still being read (the next search may find more).
         app.MapGet("/api/songs", async (string? q, string? field, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct) =>
         {
-            if (string.IsNullOrWhiteSpace(q)) return Results.Ok(new { songs = Array.Empty<SongHit>(), complete = true });
-            var instances = await db.Instances.AsNoTracking()
-                .Where(i => i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != "" && i.App == ArrApp.Lidarr).ToListAsync(ct);
-            var general = await db.GeneralSettings.SingleAsync(ct);
-            var builds = instances.Select(i => index.For(i, general, cache, true)).ToList();
-            await Task.WhenAny(Task.WhenAll(builds), Task.Delay(Wait, ct));
-            ct.ThrowIfCancellationRequested();
-            var parts = instances.Select(i => index.Now(i.Id, true)).ToList();
-            var tracks = parts.SelectMany(p => p.Entries).Where(e => e.Hit.Song is not null);
-            var query = new SearchQuery(q);
-            var scored = field switch
-            {
-                "title" => tracks.Select(e => (e.Hit, Score: query.Score(e.Title, null))),
-                "artist" => tracks.Select(e => (e.Hit, Score: query.Score(SearchQuery.Plain(e.Hit.Song!.Artist), null))),
-                "album" => tracks.Select(e => (e.Hit, Score: query.Score(SearchQuery.Plain(e.Hit.Song!.Album), null))),
-                _ => tracks.Select(e => (e.Hit, Score: query.Score(e.Title, e.Subtitle))),
-            };
-            scored = scored.Where(x => x.Score > 0);
-            var ordered = field is "artist" or "album"
-                ? scored.OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Song!.Artist, StringComparer.OrdinalIgnoreCase)
-                    .ThenBy(x => x.Hit.Song!.Album, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
-                    .Take(ListLimit)
-                : scored.OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase).Take(SongLimit);
-            var songs = ordered
-                .Select(x => new SongHit(x.Hit.InstanceId, x.Hit.Song!.TrackId, x.Hit.Song.ArtistId, x.Hit.Song.AlbumId, x.Hit.Title,
-                    x.Hit.Song.Artist, x.Hit.Song.Album, x.Hit.Image, x.Hit.Song.HasFile, x.Hit.Song.TrackFileId))
-                .ToList();
-            return Results.Ok(new { songs, complete = parts.All(p => p.Complete) });
+            if (string.IsNullOrWhiteSpace(q)) return Results.Ok(new { songs = new List<SongHit>(), complete = true });
+            var (songs, complete) = await Songs(q, field, db, index, cache, ct);
+            return Results.Ok(new { songs, complete });
         });
+    }
+
+    internal static async Task<(List<SongHit> Songs, bool Complete)> Songs(string q, string? field, HuntarrDb db, SearchIndex index, ArrCache cache, CancellationToken ct)
+    {
+        var instances = await db.Instances.AsNoTracking()
+            .Where(i => i.DeletedAt == null && i.ApiUrl != "" && i.ApiKey != "" && i.App == ArrApp.Lidarr).ToListAsync(ct);
+        var general = await db.GeneralSettings.SingleAsync(ct);
+        var builds = instances.Select(i => index.For(i, general, cache, true)).ToList();
+        await Task.WhenAny(Task.WhenAll(builds), Task.Delay(Wait, ct));
+        ct.ThrowIfCancellationRequested();
+        var parts = instances.Select(i => index.Now(i.Id, true)).ToList();
+        var tracks = parts.SelectMany(p => p.Entries).Where(e => e.Hit.Song is not null);
+        var query = new SearchQuery(q);
+        var scored = field switch
+        {
+            "title" => tracks.Select(e => (e.Hit, Score: query.Score(e.Title, null))),
+            "artist" => tracks.Select(e => (e.Hit, Score: query.Score(SearchQuery.Plain(e.Hit.Song!.Artist), null))),
+            "album" => tracks.Select(e => (e.Hit, Score: query.Score(SearchQuery.Plain(e.Hit.Song!.Album), null))),
+            _ => tracks.Select(e => (e.Hit, Score: query.Score(e.Title, e.Subtitle))),
+        };
+        scored = scored.Where(x => x.Score > 0);
+        var ordered = field is "artist" or "album"
+            ? scored.OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Song!.Artist, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Hit.Song!.Album, StringComparer.OrdinalIgnoreCase).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase)
+                .Take(ListLimit)
+            : scored.OrderByDescending(x => x.Score).ThenBy(x => x.Hit.Title, StringComparer.OrdinalIgnoreCase).Take(SongLimit);
+        var songs = ordered
+            .Select(x => new SongHit(x.Hit.InstanceId, x.Hit.Song!.TrackId, x.Hit.Song.ArtistId, x.Hit.Song.AlbumId, x.Hit.Title,
+                x.Hit.Song.Artist, x.Hit.Song.Album, x.Hit.Image, x.Hit.Song.HasFile, x.Hit.Song.TrackFileId))
+            .ToList();
+        return (songs, parts.All(p => p.Complete));
     }
 
     private const int SongLimit = 100;

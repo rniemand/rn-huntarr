@@ -59,6 +59,7 @@ under **Configuration → Users**, in one of two ways:
 - **Your data:** **Download** on the Account page gives your history, thumbs, lists, playlists and liked songs as one file. **Read in a file** adds them, here or on another RnHuntarr.
 - **Without a trace** on the Account page: what plays in that browser isn't kept, for 12 hours. Accounts with an age limit or screen time don't have it.
 - **Switch account:** on a shared tablet or TV, change to another account from the bottom of the side panel, without signing out. Add each one there once, with its password. An admin's account always asks for the password, and so does leaving a child's account (one with an age limit or screen time). Anyone who uses the device can open the others. Signing out signs out all of them.
+- **PIN:** set one on the Account page, and nobody can switch to your account on a shared device without it. After five wrong tries it takes your password. An admin's account already asks for the password when someone else switches to it.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
 - Removing someone also deletes their likes, playlists and progress.
 - For people outside your home, set up a [reverse proxy](installation.md#reverse-proxy) with HTTPS.

@@ -8,14 +8,14 @@ namespace RnHuntarr.Media;
 
 /// <summary>SharedWith (MEDIA-91): the accounts that see it; none: everyone; null: as it is.</summary>
 /// Rules (MEDIA-94): what it fills itself with, when it is made or changed; a list keeps its sort: one with rules stays one.
-public sealed record ListBody(string? Name, bool Shared = false, List<int>? SharedWith = null, ListRules? Rules = null);
+public sealed record ListBody(string? Name, bool Shared = false, List<int>? SharedWith = null, ListRules? Rules = null, string? Mix = null); // Mix: MEDIA-100; null: as it is
 public sealed record ListItemOut(Guid InstanceId, int ItemId);
 /// <summary>Items: the whole list in its new order; none: the last added first again.</summary>
 public sealed record ListOrder(List<ListItemOut>? Items);
 /// <summary>MEDIA-68: what a list plays next: ItemId is a movie, or the episode a show goes on with.</summary>
-public sealed record NextOnList(ArrApp App, Guid InstanceId, int ItemId, string Title, string? Detail);
+public sealed record NextOnList(ArrApp App, Guid InstanceId, int ItemId, string Title, string? Detail, bool Mixed = false); // Mixed: MEDIA-100: before the show's own next episode
 /// <summary>Owner: whose shared list it is; null for your own. Items: in the order they were put in (MEDIA-68), else the last added first. Ordered: they were.</summary>
-public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items, bool Ordered = false, List<int>? SharedWith = null, ListRules? Rules = null);
+public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items, bool Ordered = false, List<int>? SharedWith = null, ListRules? Rules = null, string Mix = "");
 
 /// <summary>MEDIA-47: lists with a name, next to My List. Only its owner changes a list itself; what is on a shared one, everyone does.</summary>
 public static class ListEndpoints
@@ -37,7 +37,7 @@ public static class ListEndpoints
             var titles = rules.Count > 0 ? (await MediaEndpoints.Titles(ctx, db, arr, cache, false, ct)).Titles : [];
             return lists.OrderBy(l => l.UserId != user).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
                 .Select(l => new NamedListOut(l.Id, l.Name, l.Shared, l.UserId == user ? null : names.GetValueOrDefault(l.UserId, "?"),
-                    rules.TryGetValue(l.Id, out var r) ? [.. AutoList.Pick(titles, r).Select(t => new ListItemOut(t.InstanceId, t.Id))] : [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))], items[l.Id].Any(i => i.Place > 0), l.UserId == user ? Data.SharedWith.Read(l.SharedWith) : null, r)).ToList();
+                    rules.TryGetValue(l.Id, out var r) ? [.. AutoList.Pick(titles, r).Select(t => new ListItemOut(t.InstanceId, t.Id))] : [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))], items[l.Id].Any(i => i.Place > 0), l.UserId == user ? Data.SharedWith.Read(l.SharedWith) : null, r, l.Mix)).ToList();
         });
 
         app.MapPost("/api/media/lists", async (ListBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
@@ -45,10 +45,11 @@ public static class ListEndpoints
             var user = LikeEndpoints.UserId(ctx);
             if (Name(body) is not { } name) return BadName();
             if (body.Rules is { } rules && AutoList.Problem(rules) is { } bad) return BadRules(bad);
+            if (body.Mix is not (null or "" or "order" or "random")) return BadMix();
             var (with, wrong) = Data.SharedWith.Set(db, user, "", body.SharedWith);
             if (wrong is not null) return BadShare(wrong);
             if (await db.NamedLists.CountAsync(l => l.UserId == user, ct) >= MaxLists) return Full($"You have {MaxLists} lists, which is the most.");
-            var list = new NamedList { UserId = user, Name = name, Shared = body.Shared, SharedWith = with, Rules = AutoList.Write(body.Rules), CreatedAt = clock.GetUtcNow().UtcDateTime };
+            var list = new NamedList { UserId = user, Name = name, Shared = body.Shared, SharedWith = with, Rules = AutoList.Write(body.Rules), Mix = body.Mix ?? "", CreatedAt = clock.GetUtcNow().UtcDateTime };
             db.NamedLists.Add(list);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { list.Id });
@@ -57,12 +58,14 @@ public static class ListEndpoints
         {
             var user = LikeEndpoints.UserId(ctx);
             if (Name(body) is not { } name) return BadName();
-            if (await db.NamedLists.AsNoTracking().Where(l => l.Id == listId && l.UserId == user).Select(l => new { l.SharedWith, l.Rules }).SingleOrDefaultAsync(ct) is not { } now) return Gone();
+            if (await db.NamedLists.AsNoTracking().Where(l => l.Id == listId && l.UserId == user).Select(l => new { l.SharedWith, l.Rules, l.Mix }).SingleOrDefaultAsync(ct) is not { } now) return Gone();
             if (body.Rules is { } rules && AutoList.Problem(rules) is { } bad) return BadRules(bad);
+            if (body.Mix is not (null or "" or "order" or "random")) return BadMix();
+            var mix = body.Mix ?? now.Mix;
             var filled = now.Rules.Length > 0 && body.Rules is not null ? AutoList.Write(body.Rules) : now.Rules;
             var (with, wrong) = Data.SharedWith.Set(db, user, now.SharedWith, body.SharedWith);
             if (wrong is not null) return BadShare(wrong);
-            return await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteUpdateAsync(u => u.SetProperty(l => l.Name, name).SetProperty(l => l.Shared, body.Shared).SetProperty(l => l.SharedWith, with).SetProperty(l => l.Rules, filled), ct) > 0 ? Results.NoContent() : Gone();
+            return await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteUpdateAsync(u => u.SetProperty(l => l.Name, name).SetProperty(l => l.Shared, body.Shared).SetProperty(l => l.SharedWith, with).SetProperty(l => l.Rules, filled).SetProperty(l => l.Mix, mix), ct) > 0 ? Results.NoContent() : Gone();
         });
         app.MapDelete("/api/media/lists/{listId:long}", async (long listId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
@@ -153,14 +156,19 @@ public static class ListEndpoints
     {
         var (db, arr, cache) = (ctx.RequestServices.GetRequiredService<HuntarrDb>(), ctx.RequestServices.GetRequiredService<ArrClientFactory>(), ctx.RequestServices.GetRequiredService<ArrCache>());
         var user = LikeEndpoints.UserId(ctx);
-        var kept = listId == 0 ? "" : await Open(db, ctx, listId).Select(l => l.Rules).SingleOrDefaultAsync(ct);
-        if (kept is null) return null;
+        var of = listId == 0 ? new { Rules = "", Mix = "" } : await Open(db, ctx, listId).Select(l => new { l.Rules, l.Mix }).SingleOrDefaultAsync(ct);
+        if (of is null) return null;
         (Guid, int)? after = instanceId is { } at && itemId is { } last ? (at, last) : null;
-        var items = AutoList.Read(kept) is { } rules
+        var items = AutoList.Read(of.Rules) is { } rules
             ? AutoList.Pick((await MediaEndpoints.Titles(ctx, db, arr, cache, false, ct)).Titles, rules, after).ConvertAll(t => new ListItemOut(t.InstanceId, t.Id))
             : await (listId == 0 ? db.MediaList.Where(l => l.UserId == user).OrderBy(l => l.Place).ThenByDescending(l => l.Id).Select(l => new ListItemOut(l.InstanceId, l.ItemId))
             : db.NamedListItems.Where(i => i.ListId == listId).OrderBy(i => i.Place).ThenByDescending(i => i.Id).Select(i => new ListItemOut(i.InstanceId, i.ItemId))).ToListAsync(ct);
-        if (itemId is not null) items = [.. items.SkipWhile(x => (x.InstanceId, x.ItemId) != (instanceId, itemId)).Skip(1)];
+        if (of.Mix.Length > 0) // MEDIA-100: any but the one that was on
+        {
+            items.RemoveAll(x => (x.InstanceId, x.ItemId) == (instanceId, itemId));
+            Random.Shared.Shuffle(System.Runtime.InteropServices.CollectionsMarshal.AsSpan(items));
+        }
+        else if (itemId is not null) items = [.. items.SkipWhile(x => (x.InstanceId, x.ItemId) != (instanceId, itemId)).Skip(1)];
         if (items.Count == 0) return null;
         var asked = items.Select(x => x.InstanceId).ToHashSet();
         var instances = await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled && asked.Contains(i.Id)).ToDictionaryAsync(i => i.Id, ct);
@@ -174,13 +182,13 @@ public static class ListEndpoints
             {
                 if (i.App == ArrApp.Radarr)
                 {
-                    if ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == x.ItemId) is not { HasFile: true } m || progress[i.Id].Any(p => p.ItemId == m.Id && p.Watched && p.Position == 0)) continue;
-                    return new(i.App, i.Id, m.Id, m.Title, m.Year > 0 ? $"{m.Year}" : null);
+                    if ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == x.ItemId) is not { HasFile: true } m || of.Mix != "random" && progress[i.Id].Any(p => p.ItemId == m.Id && p.Watched && p.Position == 0)) continue;
+                    return new(i.App, i.Id, m.Id, m.Title, m.Year > 0 ? $"{m.Year}" : null, of.Mix.Length > 0);
                 }
                 if ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == x.ItemId) is not { Statistics.EpisodeFileCount: > 0 } s) continue;
                 var (show, rows) = (await WatchEndpoints.Show(cache, i, client, s.Id, null, ct), progress[i.Id].Where(p => p.SeriesId == s.Id).ToList());
-                if ((rows.Count > 0 ? WatchPlan.Continue(show, rows) : First(show)) is not { } e) continue;
-                return new(i.App, i.Id, e.Id, s.Title, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber));
+                if ((of.Mix == "random" ? Any(show) : rows.Count > 0 ? WatchPlan.Continue(show, rows) : First(show)) is not { } e) continue;
+                return new(i.App, i.Id, e.Id, s.Title, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber), of.Mix.Length > 0);
             }
             catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested) { } // its app doesn't answer: the next one that can play
         }
@@ -189,6 +197,11 @@ public static class ListEndpoints
 
     /// <summary>The first episode that can play; specials only when there is nothing else.</summary>
     internal static SonarrEpisode? First(IEnumerable<SonarrEpisode> show) => show.Where(e => e.HasFile).OrderBy(e => e.SeasonNumber == 0).ThenBy(e => e.SeasonNumber).ThenBy(e => e.EpisodeNumber).FirstOrDefault();
+
+    private static SonarrEpisode? Any(IEnumerable<SonarrEpisode> show) => show.Where(e => e.HasFile && e.SeasonNumber > 0).ToList() is { Count: > 0 } all ? all[Random.Shared.Next(all.Count)] : First(show);
+
+    /// <summary>MEDIA-100: on this list another title follows an episode, not the show's next.</summary>
+    internal static Task<bool> Mixes(HuntarrDb db, HttpContext ctx, long id, CancellationToken ct) => Open(db, ctx, id).AnyAsync(l => l.Mix != "", ct);
 
     /// <summary>The list when it's this account's or shared.</summary>
     private static IQueryable<NamedList> Open(HuntarrDb db, HttpContext ctx, long id)
@@ -209,6 +222,7 @@ public static class ListEndpoints
     private static string? Name(ListBody body) => body.Name?.Trim() is { Length: > 0 and <= MaxName } name ? name : null;
     private static IResult BadName() => Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [$"From 1 to {MaxName} characters."] });
     private static IResult BadShare(string error) => Results.ValidationProblem(new Dictionary<string, string[]> { ["shared_with"] = [error] });
+    private static IResult BadMix() => Results.ValidationProblem(new Dictionary<string, string[]> { ["mix"] = ["One after the other, mixed in order, or mixed at random."] });
     private static IResult BadRules(string error) => Results.ValidationProblem(new Dictionary<string, string[]> { ["rules"] = [error] });
     private static IResult Full(string error) => Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
     private static IResult Gone() => Results.Json(new { error = "This list is gone, or isn't yours." }, statusCode: StatusCodes.Status404NotFound);

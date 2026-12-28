@@ -121,7 +121,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     /// <param name="reach">The address the TV can reach RnHuntarr at, given this server's own one on its network; an error when there is none.</param>
     /// <param name="over">Though the TV plays something else.</param>
     public async Task<Started> Start(User user, CastDevice device, CastVideo? video, CastWants wants, List<CastSong> songs, string repeat, double position, bool over,
-        Func<IPAddress, Task<(string? Url, string? Error)>> reach, CancellationToken ct, bool traceless = false)
+        Func<IPAddress, Task<(string? Url, string? Error)>> reach, CancellationToken ct, bool traceless = false, double? quiet = null)
     {
         var c = new Cast(user.Id, user.Username, device, video, wants, songs, repeat, clock.GetUtcNow()) { Position = position, At = clock.GetUtcNow(), Traceless = traceless ? user.Id : null };
         try
@@ -130,7 +130,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             if (await reach(link.Here) is var (url, error) && url is null) return await Not(error!);
             c.Base = url.TrimEnd('/');
             var status = await link.Ask(CastLink.Receiver, CastLink.Tv, new() { ["type"] = "GET_STATUS" }, Wait, ct);
-            var mine = _casts.Values.Where(o => o.User == user.Id && o.Over is null && (o.Device.Id == device.Id || o.Video is null == video is null)).ToList();
+            var mine = _casts.Values.Where(o => quiet is null && o.User == user.Id && o.Over is null && (o.Device.Id == device.Id || o.Video is null == video is null)).ToList();
             if (!over && Running(status) is { } app && !mine.Exists(o => o.Device.Id == device.Id && o.Session == CastLink.Text(app, "sessionId")))
             {
                 await Not("");
@@ -147,6 +147,9 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             }
             if (c.App.Length == 0) return await Not($"{device.Name} didn't start its player.");
             await link.Send(CastLink.Connection, c.App, new() { ["type"] = "CONNECT" }, ct);
+            if (quiet is { } level) // before anything is heard
+                try { await link.Ask(CastLink.Receiver, CastLink.Tv, new() { ["type"] = "SET_VOLUME", ["volume"] = new JsonObject { ["level"] = level } }, Wait, ct); }
+                catch (IOException e) { log.LogWarning("{Device} doesn't take a volume: {Reason}", device.Name, e.Message); } // better loud than not at all
         }
         catch (Exception e) when (e is IOException or SocketException)
         {
@@ -277,7 +280,9 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             log.LogWarning("{Device} leaves out {What}: {Reason}", c.Device.Name, later.Title, why);
             lock (c.Gate) c.Later = [.. c.Later.Where(l => l.Key != later.Key)];
         }
-        return auto && (v.Next ?? await OnList(c, v)) is { } next ? (true, await Next(c, v, next, ask)) : (why is not null, why);
+        // MEDIA-100: on a channel the next title comes before the show's next episode; one looked up already has an instance of its own
+        var following = !auto ? null : v.Next is { InstanceId: null } && await Mixed(c) ? await OnList(c, v) ?? v.Next : v.Next ?? await OnList(c, v);
+        return following is { } next ? (true, await Next(c, v, next, ask)) : (why is not null, why);
     }
 
     private static WatchEndpoints.WatchBody Asked(CastWants w) => new(["h264"], ["aac"], Tv: true, Height: w.Height, AudioLanguage: w.Audio, BurnLanguage: w.Subtitles); // WATCH-58: what every TV plays
@@ -345,12 +350,21 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             ? new(n.ItemId, n.Title, n.Detail, n.InstanceId, n.App.ToString().ToLowerInvariant()) : null;
     }
 
+    private async Task<bool> Mixed(Cast c)
+    {
+        if (c.Wants.List is not { } list) return false;
+        using var scope = scopes.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+        return await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == c.User) is { } account && await Media.ListEndpoints.Mixes(db, Auth.For(account, scope.ServiceProvider), list, c.Gone.Token);
+    }
+
     /// <summary>So that the remote can name it.</summary>
     private async Task LookAhead(Cast c)
     {
-        if (c.Video is not { Next: null } v || c.Wants.List is null) return;
+        if (c.Video is not { } v || c.Wants.List is null) return;
         try
         {
+            if (v.Next is not null && !await Mixed(c)) return;
             if (await OnList(c, v) is { } next) lock (c.Gate) if (c.Video.Session == v.Session) c.Video = c.Video with { Next = next };
         }
         catch (Exception e) when (e is not OutOfMemoryException) { log.LogDebug("Can't tell what the list goes on with: {Reason}", e.Message); } // asked again at the end
