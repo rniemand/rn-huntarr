@@ -39,7 +39,7 @@ export async function askFor(instance: string, key: number, name: string, season
 /** Nobody answered it, and it isn't in the library: an admin added it by hand otherwise. */
 export const waits = (r: MediaRequest) => r.waits;
 /** Not that of a title which came after all; seasons of a show that is here can be. */
-const declined = (r: MediaRequest) => r.approved === false && (r.item_id === null || !!r.seasons);
+export const declined = (r: MediaRequest) => r.approved === false && (r.item_id === null || !!r.seasons);
 export const timeLeft = (seconds: number) => (seconds < 60 ? 'under a minute left' : seconds < 5400 ? `${Math.round(seconds / 60)} min left` : `${Math.round(seconds / 3600)} h left`);
 export const state = (r: MediaRequest): [string, 'good' | 'muted' | 'warn'] =>
   r.ready ? [r.mbid ? 'Ready to play' : 'Ready to watch', 'good'] : declined(r) ? ['Declined', 'warn'] : r.waits ? ['Waiting for an answer', 'muted']

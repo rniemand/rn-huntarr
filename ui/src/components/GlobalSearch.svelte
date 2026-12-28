@@ -5,6 +5,9 @@
   import { appTitles, type AppName, type InstanceStatus } from '../lib/settings';
   import { findSettings } from '../lib/settingsFields';
   import { playlists, loadPlaylists, songCount } from '../lib/playlists.svelte';
+  import { lists, loadLists } from '../lib/lists.svelte';
+  import { sources } from '../lib/titles.svelte';
+  import { lookupPath } from '../lib/url';
   import { enqueue, entry, playNow } from '../lib/player.svelte';
   import { session } from '../lib/session.svelte';
   import IconButton from './IconButton.svelte';
@@ -22,7 +25,7 @@
 
   // LIB-44: which libraries to search, and whether episodes and tracks (the slow part) are included; both kept in this browser.
   const scopes = [
-    { id: '', label: 'All', placeholder: 'Search your libraries, playlists, pages and settings…', deep: 'episodes and tracks' },
+    { id: '', label: 'All', placeholder: 'Search your libraries, lists, pages and settings…', deep: 'episodes and tracks' },
     { id: 'sonarr', label: 'TV', placeholder: 'Search shows and episodes…', deep: 'episodes' },
     { id: 'radarr', label: 'Movies', placeholder: 'Search movies…', deep: '' },
     { id: 'lidarr', label: 'Music', placeholder: 'Search artists, albums, tracks…', deep: 'tracks' },
@@ -56,6 +59,8 @@
   const pages: [string, string, string, string][] = [ // path, name, icon, other words for it
     ['/', 'Home', home, 'dashboard queue'],
     ['/media', 'My Media', media, 'watch play continue watching'], ['/media/movies', 'Movies', film, 'my media watch films'], ['/media/shows', 'Shows', tv, 'my media watch series tv'], // UI-73
+    ['/media/pick', 'Pick together', media, 'my media choose decide vote what to watch others'], ['/media/messages', 'Messages', media, 'my media notifications bell inbox news recommended'],
+    ['/media/downloads', 'Downloads', media, 'my media videos phone offline saved smaller'], ['/media/year', 'Your year', history, 'my media look back statistics review'], ['/saved', 'On this device', playlist, 'my songs music offline saved downloaded'],
     ['/media/nights', 'Movie nights', film, 'my media plan invite watch together evening'],
     ['/media/music', 'Music', music, 'my media artists listen'], ['/media/collections', 'Collections', film, 'my media watch film series movies trilogy'], ['/media/list', 'My List', media, 'my media watch later watchlist'], ['/media/history', 'Watch history', history, 'my media watched seen'], ['/media/viewing', 'Your viewing', history, 'my media statistics hours watched year'], ['/media/listening', 'Your listening', music, 'my media music statistics hours played year songs artists'], ['/media/requests', 'Requests', media, 'my media ask approve decline add'], ['/media/problems', 'Problems', media, 'my media report reported wrong broken solved'], ['/media/moments', 'Your moments', history, 'my media saved scenes notes bookmarks'], ['/media/listen', 'Listen together', music, 'my media music others in step'], ['/media/thumbs', 'Your thumbs', media, 'my media liked disliked rating up down'],
     ...(session.mode === 'login' ? [['/user', 'Account', user, 'password two-factor sign-in profile'], ['/users', 'Users', users, 'accounts people roles']] as [string, string, string, string][] : []),
@@ -72,7 +77,7 @@
     ['/apps/plex', 'Plex settings', settings, 'app watch history sync'],
   ];
   const admin = session.role === 'admin'; // USERS-22: users find what they can play, their playlists and their own pages
-  const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|disliked|skipped|media|calendar$|user$)/.test(path);
+  const mine = (path: string) => admin || path === '/' || /^\/(liked|rated|recent|saved|disliked|skipped|media|calendar$|user$)/.test(path);
   let connected = $state<AppName[]>([]); // the *arrs to offer a lookup in
   let searched = $state(''); // the query `hits` answer
   let close = $state(false); // LIB-107: nothing has its words; `hits` are named almost like it
@@ -92,6 +97,7 @@
     return [
       ...pages.filter(([path, name, , more]) => mine(path) && has(`${name} ${more}`)).map(([path, title, icon]) => ({ title, path, icon, about: 'Page' })).slice(0, 4),
       ...(playlists.list ?? []).filter((p) => has(p.name)).map((p) => ({ title: p.name, path: `/queues/${p.id}`, icon: playlist, about: `Playlist · ${songCount(p.track_count)}` })).slice(0, 4),
+      ...(lists.list ?? []).filter((l) => has(l.name)).map((l) => ({ title: l.name, path: `/media/list/${l.id}`, icon: media, about: `List${l.owner ? ` · ${l.owner}` : ''}` })).slice(0, 4),
       ...(admin ? findSettings(q) : []).map((f) => ({ title: f.label, path: `/settings#${f.key}`, icon: settings, about: `Setting · ${f.tab}` })).slice(0, 4),
     ];
   });
@@ -107,11 +113,16 @@
   function remember({ title, path, about, app, kind, instance_id, instance_name, image, link }: Row) {
     setOpened([{ title, path, about, app, kind, instance_id, instance_name, image, link }, ...opened.filter((o) => o.path !== path)].slice(0, 8));
   }
-  const recent = $derived(opened.filter((o) => (!scope || o.app === scope) && !(o.path.startsWith('/queues/') && playlists.list?.every((p) => `/queues/${p.id}` !== o.path))) // a deleted playlist
-    .map((o): Row => ({ ...o, icon: o.app ? icons[o.app] : o.path.startsWith('/queues/') ? playlist : pages.find(([path]) => path === o.path)?.[2] ?? settings })));
-  const lookups = $derived(query.trim() && searched === query.trim() && !loading && !error && (!hits.length || close)
-    ? connected.filter((a) => !scope || a === scope).map((a): Row => ({ title: `Look up “${searched}” in ${appTitles[a]}`, icon: searchIcon, about: 'Not in your library? Find it and add it',
-      path: `/?app=${a}&${a}=search&${a}-find=${encodeURIComponent(searched.slice(0, 200))}` })) : []);
+  const recent = $derived(opened.filter((o) => (!scope || o.app === scope) && !(o.path.startsWith('/queues/') && playlists.list?.every((p) => `/queues/${p.id}` !== o.path))
+    && !(o.path.startsWith('/media/list/') && lists.list?.every((l) => `/media/list/${l.id}` !== o.path))) // a deleted playlist or list
+    .map((o): Row => ({ ...o, icon: o.app ? icons[o.app] : o.path.startsWith('/queues/') ? playlist : o.path.startsWith('/media/list/') ? media : pages.find(([path]) => path === o.path)?.[2] ?? settings })));
+  const lookups = $derived.by((): Row[] => {
+    if (!query.trim() || searched !== query.trim() || loading || error || (hits.length && !close)) return [];
+    if (session.role === 'user') return sources.list?.some((s) => !scope || s.app === scope) ? [{ title: `Ask for “${searched}”`, icon: searchIcon, about: 'Not in the library? Ask to have it added',
+      path: `/media/requests?term=${encodeURIComponent(searched.slice(0, 200))}${scope === 'lidarr' ? '&kind=artist' : ''}` }] : []; // REQ-12
+    return connected.filter((a) => !scope || a === scope).map((a): Row => ({ title: `Look up “${searched}” in ${appTitles[a]}`, icon: searchIcon, about: 'Not in your library? Find it and add it',
+      path: lookupPath(a, searched) }));
+  });
   // A page, playlist or setting whose name starts with the query comes first; the rest go after the library.
   const starts = (r: Row) => r.title.toLowerCase().startsWith(query.trim().toLowerCase());
   const rows = $derived<Row[]>(!query.trim() ? recent : [...own.filter(starts), ...hits.map((h) => ({ ...h, icon: icons[h.app], about: `${h.kind}${h.subtitle ? ` · ${h.subtitle}` : ''} · ${h.instance_name}` })),
@@ -123,6 +134,7 @@
   /** MOB-04: also opened from the search buttons in the layout, for touch devices. */
   export function show() {
     loadPlaylists();
+    loadLists().catch(() => {});
     if (admin) get<InstanceStatus[]>('/api/status').then((all) => (connected = (['sonarr', 'radarr', 'lidarr'] as const).filter((a) => all.some((i) => i.app === a)))).catch(() => {});
     dialog.showModal();
     input?.focus();
@@ -222,7 +234,7 @@
 <dialog class="global-search" bind:this={dialog} aria-label="Search" onclick={(e) => e.target === dialog && dialog.close()}>
   <div class="box">
     <div class="field">
-      <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder={admin || scope ? current.placeholder : 'Search shows, movies, music and playlists…'}
+      <input bind:this={input} bind:value={query} oninput={search} onkeydown={onInputKey} type="search" placeholder={admin || scope ? current.placeholder : 'Search shows, movies, music and lists…'}
         aria-label="Search" aria-controls="global-search-results" aria-activedescendant={rows.length ? `global-search-${selected}` : undefined} autocomplete="off" />
       <button type="button" class="link cancel" onclick={() => dialog.close()}>Cancel</button>
     </div>

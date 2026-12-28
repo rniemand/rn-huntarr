@@ -329,11 +329,11 @@ public static class RequestEndpoints
     internal static async Task<HashSet<(Guid, int)>> Asked(HuntarrDb db, int user, CancellationToken ct) =>
         [.. (await db.MediaRequests.Where(r => r.UserId == user && r.Approved != false && !r.Removed).Select(r => new { r.InstanceId, r.Key }).ToListAsync(ct)).Select(r => (r.InstanceId, r.Key))];
 
-    /// <summary>Everyone waiting for the same: another's other seasons are a request of their own, unless the whole show comes.</summary>
+    /// <summary>Everyone waiting for the same, or declined with it when that is approved after all: another's other seasons are a request of their own, unless the whole show comes.</summary>
     private static IQueryable<MediaRequest> Same(HuntarrDb db, MediaRequest request, bool approved)
     {
-        var whole = approved && request.Seasons == null;
-        return db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Mbid == request.Mbid && r.Approved == null && (whole || r.Seasons == request.Seasons) || r.Id == request.Id);
+        var (whole, after) = (approved && request.Seasons == null, approved && request.Approved == false);
+        return db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Mbid == request.Mbid && (r.Approved == null || after && r.Approved == false) && (whole || r.Seasons == request.Seasons) || r.Id == request.Id);
     }
 
     /// <summary>No request token: once it is added, the answer is kept.</summary>

@@ -1,17 +1,27 @@
 <script lang="ts">
   import { get } from '../../lib/api';
-  import { afterFilm, keyOf, type MediaMore, type MediaTitle } from '../../lib/media';
+  import { afterFilm, keyOf, near, notHere, onDay, type MediaMore, type MediaTitle } from '../../lib/media';
   import { navigate } from '../../lib/router.svelte';
+  import FollowButton from './FollowButton.svelte';
   import Thumbs from './Thumbs.svelte';
 
   // WATCH-57: at the end of a film: a thumb for it and, unless its series goes on (similar off), films like it that weren't watched. An extra: when they can't be read there are none.
-  let { id, itemId, title, similar }: { id: string; itemId: string; title: string; similar: boolean } = $props();
+  // show: the same after the last episode here of a show (itemId is the show's), with when it goes on and Follow.
+  let { id, itemId, title, similar, show = false }: { id: string; itemId: string; title: string; similar: boolean; show?: boolean } = $props();
   let list = $state.raw<MediaTitle[]>([]);
   let faceless = $state.raw(new Set<string>());
   $effect(() => {
     if (!similar) return;
     let gone = false;
     get<MediaMore>(`/api/media/${id}/more/${itemId}`).then((m) => { if (!gone) list = afterFilm(m); }).catch(() => {});
+    return () => { gone = true; };
+  });
+  let airs = $state<string | null>(null);
+  $effect(() => {
+    if (!show) return;
+    let gone = false;
+    get<{ has_file: boolean; air_date_utc: string | null }[]>(`/api/instances/${id}/series/${itemId}/episodes`)
+      .then((all) => { if (!gone) airs = notHere(all, Date.now()).coming[0]?.air_date_utc ?? null; }).catch(() => {});
     return () => { gone = true; };
   });
   /** In the player's place in the history: Back from there goes to where the film was opened, not to its end. */
@@ -22,7 +32,8 @@
   }
 </script>
 
-<div class="liked"><span>Did you like it?</span> <Thumbs {id} {itemId} {title} /></div>
+{#if airs}<p>A new episode airs <strong>{near(airs) ?? onDay(airs)}</strong>.</p>{/if}
+<div class="liked"><span>Did you like {show ? title : 'it'}?</span> <Thumbs {id} {itemId} {title} />{#if show}<FollowButton {id} {itemId} {title} />{/if}</div>
 {#if list.length}
   <p id="like-it">More like this</p>
   <ul aria-labelledby="like-it">
@@ -37,7 +48,7 @@
 {/if}
 
 <style>
-  .liked { display: flex; align-items: center; justify-content: center; gap: 0.75rem; margin-bottom: 0.75rem; }
+  .liked { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 0.75rem; margin-bottom: 0.75rem; }
   p { margin: 0 0 0.5rem; }
   ul { display: grid; grid-template-columns: repeat(4, minmax(0, 5.5rem)); justify-content: center; gap: 0.6rem; list-style: none; margin: 0 0 0.9rem; padding: 0; }
   a { display: grid; gap: 0.25rem; color: inherit; text-decoration: none; font-size: 0.8rem; }

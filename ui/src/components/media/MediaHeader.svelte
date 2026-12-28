@@ -11,6 +11,8 @@
   import { mediaNews, problemsText, requestsText } from '../../lib/mediaNews.svelte';
   import { scrollFade } from '../../lib/poll';
   import { session } from '../../lib/session.svelte';
+  import { appTitles, type AppName } from '../../lib/settings';
+  import { lookupPath } from '../../lib/url';
   import { loadPhoneVideos, phoneVideos } from '../../lib/phoneVideos.svelte';
   import { savedVideos } from '../../lib/savedVideos.svelte';
   import { loadNights, nights } from '../../lib/nights.svelte';
@@ -94,6 +96,7 @@
   const parts = $derived(none ? [] : [found.length && `${formatCount(found.length)} ${found.length === 1 ? 'title' : 'titles'}`,
     singers.length && `${formatCount(singers.length)} ${singers.length === 1 ? 'artist' : 'artists'}`, more, people && `${people} ${people === 1 ? 'person' : 'people'}`,
     scenes && `${scenes} ${scenes === 1 ? 'scene' : 'scenes'}`].filter(Boolean));
+  const apps = $derived((['radarr', 'sonarr', 'lidarr'] as AppName[]).filter((a) => has(a)));
   const kinds = $derived(!videos ? 'music' : music ? 'movies, shows and music' : 'movies and shows');
 </script>
 
@@ -142,6 +145,8 @@
   {#if here !== '/media/music'}{@render singing()}{/if}
   {#if session.role === 'user' && !reading}<!-- REQ-12 -->
     <p class="ask"><a href={`/media/requests?term=${encodeURIComponent(text.trim())}`} onclick={() => (text = '')}>Ask for “{text.trim()}”</a>{found.length ? ", if it isn't one of these" : ' to be added'}</p>
+  {:else if session.role === 'admin' && !reading && apps.length}
+    <p class="ask">Not here? Find and add “{text.trim()}” in {#each apps as a, i (a)}{i ? (i === apps.length - 1 ? ' or ' : ', ') : ''}<a href={lookupPath(a, text.trim())} onclick={() => (text = '')}>{appTitles[a]}</a>{/each}</p>
   {/if}
 {:else}
   {@render children()}

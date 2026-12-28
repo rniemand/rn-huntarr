@@ -704,7 +704,8 @@
         <button type="button" class="primary" onclick={goNext} {@attach (b) => b.focus()}>Play now</button> <button type="button" onclick={() => (left ? (left = null) : close())}>{left ? 'Cancel' : 'Close'}</button>
       {:else}
         <p role="status">{#if app === 'sonarr'}There is no next episode to play.{:else}<strong>{shown.title}</strong> has ended.{/if}</p>
-        {#if app === 'radarr'}<AfterFilm {id} itemId={item} title={shown.title} similar={!shown.next_film} />{/if}
+        {#if app === 'radarr'}<AfterFilm {id} itemId={item} title={shown.title} similar={!shown.next_film} />
+        {:else if shown.series_id}<AfterFilm show {id} itemId={String(shown.series_id)} title={shown.title} similar />{/if}
         {#if shown.next_film}<!-- WATCH-48 -->
           {@const film = shown.next_film}
           <p>Next in the series: <strong>{film.title}{film.year ? ` (${film.year})` : ''}</strong></p>
@@ -727,7 +728,7 @@
   .on-tv { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; font-size: 1.2rem; color: #fff; pointer-events: none; }
   /* Always dark, whatever the theme: it's a cinema. */
   .watch { position: fixed; inset: 0; overflow: hidden; color-scheme: dark; background: #000; color: var(--text);
-    --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; }
+    --text: #fff; --muted: #b6bec8; --accent: #4f9cf9; --accent-text: #0b1220; --panel: #1a1f25; --panel-2: #222830; --border: #2e3640; --hover: #29303a; }
   video { position: absolute; inset: 0; width: 100%; height: 100%; }
   .filled video { object-fit: cover; } /* WATCH-36 */
   video[hidden] { display: none; }

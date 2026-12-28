@@ -141,6 +141,20 @@ public sealed class RequestTests : IAsyncLifetime
         Assert.Equal((949, 6, "/a", true), ((int)sent["tmdbId"]!, (int)sent["qualityProfileId"]!, (string)sent["rootFolderPath"]!, (bool)sent["addOptions"]!["searchForMovie"]!));
     }
 
+    [Fact] // REQ-04
+    public async Task A_declined_request_can_be_approved_after_all_for_everyone_who_asked()
+    {
+        await Ask(_user, 949);
+        await Ask(_other, 949);
+        var id = (long)(await List(_user))[0]["id"]!;
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/decline", new { reason = "On Netflix" }));
+        Assert.All(await List(_admin), r => Assert.False((bool)r["approved"]!));
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/approve", new { quality_profile_id = 6 }));
+        var all = await List(_admin);
+        Assert.Equal(2, all.Count);
+        Assert.All(all, r => Assert.Equal((true, null), ((bool)r["approved"]!, (string?)r["reason"])));
+    }
+
     [Fact] // REQ-24
     public async Task A_note_goes_with_a_request()
     {

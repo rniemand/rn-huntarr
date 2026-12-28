@@ -122,6 +122,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Resumes** where you stopped, on any device you sign in on. The next episode starts by itself, and asks whether you're
   still watching when nobody has touched anything for a few episodes. After a film in a series it offers the next one you have;
   after any other, a few you haven't watched that are like it. You can give the film a thumb there too.
+  After the last episode you have of a show, it says when a new one airs, and has **Follow**, a thumb and shows like it.
 - **Skip intro**, **Skip recap** and **Next episode** at the credits, when the file has chapters with such names.
   **Always skip** does it by itself from then on, on this device.
 - **Find intros and credits by their sound** (Settings → General → Video player, off by default) also finds them in episodes without such chapters, by comparing the episodes of a season.

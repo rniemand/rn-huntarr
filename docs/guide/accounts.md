@@ -39,6 +39,7 @@ under **Configuration → Users**, in one of two ways:
 
 - Everyone has their own likes, playlists, ratings, watch progress and My List. Playlists and lists can be shared, with everyone or with chosen people.
 - **Requests:** someone asks for a movie, show, artist or album under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. When several ask for the same, one answer does for all. A [notification](dashboard.md#notifications) can tell you.
+  Changed your mind? A declined one has **Approve anyway**, for everyone who asked.
   **Answer several** does more at once, and the message on your device has **Approve** and **Decline** (not on iPhones and iPads). Both use the quality and folder you chose last.
   A show can be asked for by season, also one that is here already. The page shows how far each download is.
   Under **Users → Requests** you can let someone's requests for movies and shows be added at once (music always waits for you), with a quality you choose, and set how many they may make in a month.

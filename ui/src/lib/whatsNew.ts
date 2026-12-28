@@ -2,6 +2,9 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.326', date: '2026-12-28', title: 'What after the last episode?', text: 'When you finish a show, the player says when it goes on, asks if you liked it, and has a few like it.' },
+  { version: '0.2.326', date: '2026-12-28', title: 'Not found? Ask for it', text: 'When the search at the top finds nothing, you can ask for it right there. It finds your lists by name too.' },
+  { version: '0.2.326', date: '2026-12-28', title: 'Changed your mind?', text: 'A request you declined has Approve anyway, for everyone who asked.', link: ['/media/requests', 'Requests'], admin: true },
   { version: '0.2.325', date: '2026-12-28', title: 'Guests add songs', text: 'For a party: under Let guests add songs in the player’s ⋮ menu, guests scan a code and add songs from their phone. No account needed.' },
   { version: '0.2.325', date: '2026-12-28', title: 'Wake up to music', text: 'Pick a playlist, a time and a speaker. It starts quietly and gets louder.', link: ['/media/wake-up', 'Wake up to music'] },
   { version: '0.2.325', date: '2026-12-28', title: 'Your own channel', text: 'Let a list play like a channel: after every episode another show or movie from it.', link: ['/media/list', 'Lists'] },

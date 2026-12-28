@@ -5,10 +5,10 @@
   import * as icons from '../../lib/icons';
   import { spaced } from '../../lib/library';
   import { onDay } from '../../lib/media';
-  import { urlParam } from '../../lib/url';
+  import { lookupPath, urlParam } from '../../lib/url';
   import { isTitleLink, sharedTerm } from '../../lib/titleLink';
   import { navigate } from '../../lib/router.svelte';
-  import { filterRequests, statuses, together, askFor, loadRequests, news, releaseText, requests, sawAnswers, seasonText, state as stateOf, waits, type Hit, type HitKind, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
+  import { filterRequests, statuses, together, askFor, declined, loadRequests, news, releaseText, requests, sawAnswers, seasonText, state as stateOf, waits, type Hit, type HitKind, type MediaRequest, type RequestHit, type RequestRules } from '../../lib/requests.svelte';
   import { session } from '../../lib/session.svelte';
   import { poller } from '../../lib/poll';
   import { loadSources, sources } from '../../lib/titles.svelte';
@@ -75,7 +75,10 @@
       searching = false;
     }
   }
-  if (!admin && untrack(() => term).trim()) void Promise.resolve(sources.list ?? loadSources().catch(() => {})).then(() => find()); // which kinds there are is asked first
+  if (!admin && untrack(() => term).trim()) void Promise.resolve(sources.list ?? loadSources().catch(() => {})).then(() => { // which kinds there are is asked first
+    if (urlParam('kind') === 'artist') chosen = Math.max(0, groups.findIndex(([, k]) => k.includes('artist')));
+    return find();
+  });
   // REQ-28: an admin adds it at once: to the title's page when it is here, else to the search that adds it
   let looked = $state('');
   if (admin && untrack(() => term).trim() && location.search) void (async () => {
@@ -85,7 +88,7 @@
     const hit = found?.[0];
     if (hit?.here && hit.item_id) return navigate(page(hit), true);
     const app = (hit?.kind ?? videos[0]) === 'show' ? 'sonarr' : 'radarr';
-    if (hit || !isTitleLink(term)) return navigate(`/?app=${app}&${app}=search&${app}-find=${encodeURIComponent(hit && isTitleLink(term) ? `${app === 'radarr' ? 'tmdb' : 'tvdb'}:${hit.key}` : term.trim())}`, true);
+    if (hit || !isTitleLink(term)) return navigate(lookupPath(app, hit && isTitleLink(term) ? `${app === 'radarr' ? 'tmdb' : 'tvdb'}:${hit.key}` : term.trim()), true);
     looked = "Radarr and Sonarr don't know what you shared.";
   })();
   // REQ-10: a show with several seasons asks which; of one that is here, those that aren't
@@ -294,6 +297,7 @@
             <button type="button" disabled={working !== null} aria-label={`Decline ${named(r)}`} onclick={() => { [declining, reason] = [r, '']; }}>Decline</button>
             </div>
           {:else}
+            {#if admin && declined(r)}<button type="button" disabled={working !== null} aria-label={`Approve ${named(r)} anyway`} onclick={() => approve(r)}>Approve anyway</button>{/if}<!-- REQ-04 -->
             <IconButton plain icon={icons.clear} disabled={working !== null} label={`${waits(r) ? 'Take back' : 'Remove'} the request for ${named(r)}`} onclick={() => remove(r, all)} />
           {/if}
         </li>
