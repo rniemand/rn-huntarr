@@ -84,18 +84,18 @@ test('a message puts the number of unread ones on the icon, where there is one (
 });
 
 test('an admin answers a request from the message, and the page opens when that fails (REQ-27)', async () => {
-  const run = async (status: number, action: string) => {
+  const run = async (status: number, action: string, about: object = { url: '/media/requests', request: 7 }) => {
     const did: string[] = [];
     const on: Record<string, (e: unknown) => void> = {};
     const registration = { showNotification: async (title: string, o: { body: string; actions?: { action: string }[] }) => void did.push(`${title}: ${o.body}${o.actions ? ` [${o.actions.map((a) => a.action)}]` : ''}`) };
     const clients = { matchAll: async () => [], openWindow: async (url: string) => void did.push(`new ${url}`) };
-    const fetched = async (url: string, o: { headers: Record<string, string> }) => { did.push(`${url} ${o.headers['X-CSRF-Token']}`); return new Response(null, { status }); };
+    const fetched = async (url: string, o: { headers: Record<string, string>; body: string }) => { did.push(`${url} ${o.headers['X-CSRF-Token']}${o.body === '{}' ? '' : ` ${o.body}`}`); return new Response(null, { status }); };
     new Function('addEventListener', 'clients', 'registration', 'fetch', 'cookieStore', script)((name: string, r: (e: unknown) => void) => (on[name] = r), clients, registration, fetched, { get: async () => ({ value: 'a%2Bb' }) });
     let done: Promise<unknown> | undefined;
     const waitUntil = (p: Promise<unknown>) => (done = p);
-    on.push({ data: { json: () => ({ title: 'anna asks for Heat', body: '', url: '/media/requests', request: 7 }) }, waitUntil });
+    on.push({ data: { json: () => ({ title: 'anna asks for Heat', body: '', ...about }) }, waitUntil });
     await done;
-    on.notificationclick({ action, notification: { close() {}, title: 'anna asks for Heat', data: { url: '/media/requests', request: 7 } }, waitUntil });
+    on.notificationclick({ action, notification: { close() {}, title: 'anna asks for Heat', data: about }, waitUntil });
     await done;
     return did;
   };
@@ -104,4 +104,8 @@ test('an admin answers a request from the message, and the page opens when that 
   expect(await run(204, 'decline')).toEqual([asked, '/api/media/requests/7/decline a+b', 'Declined: anna asks for Heat']);
   expect(await run(400, 'approve')).toEqual([asked, '/api/media/requests/7/approve?usual=true a+b', 'new /media/requests']);
   expect(await run(204, '')).toEqual([asked, 'new /media/requests']);
+  // USERS-41: screen time, the same way
+  const [time, gave] = [{ url: '/users', time: 3 }, '/api/users/3/screen-time/more a+b {"minutes":15,"asked":true}'];
+  expect(await run(204, '15', time)).toEqual(['anna asks for Heat:  [15,30]', gave, 'Gave 15 minutes: anna asks for Heat']);
+  expect(await run(409, '15', time)).toEqual(['anna asks for Heat:  [15,30]', gave, 'new /users']);
 });

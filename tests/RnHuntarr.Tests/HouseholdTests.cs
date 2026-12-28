@@ -30,6 +30,7 @@ public sealed class HouseholdTests : IAsyncLifetime
         {
             "movie" => Json(Movies),
             "series" => Json("""[{"id": 7, "title": "Bluey", "certification": "TV-Y", "statistics": {"episodeFileCount": 2}}]"""),
+            "episode/71" => Json("""{"id": 71, "seriesId": 7}"""),
             "episode" => Json("""[{"id": 71, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "episodeFileId": 1}, {"id": 72, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "episodeFileId": 2}, {"id": 70, "seriesId": 7, "seasonNumber": 0, "episodeNumber": 1, "hasFile": true, "episodeFileId": 3}]"""),
             _ => Json("[]"),
         });
@@ -205,6 +206,7 @@ public sealed class HouseholdTests : IAsyncLifetime
         Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.BadRequest, HttpStatusCode.NoContent), (await Give(15, _kid), await Give(20), await Give(15)));
         var time = await Time();
         Assert.Equal((900, null, false), ((int)time["seconds_left"]!, (string?)time["why"], (bool)time["asked"]!));
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(_admin, "POST", $"/api/users/{kid}/screen-time/more", new { minutes = 15, asked = true })).Status); // USERS-41: somebody was first
         Assert.Equal((15, false), ((int)(await Row())["extra_today"]!, (bool)(await Row())["asked_for_time"]!));
 
         await Send(_admin, "PUT", $"/api/users/{kid}/screen-time", new { bed_start = "20:00:00", bed_end = "07:00:00" }); // it is 18:00
@@ -218,6 +220,53 @@ public sealed class HouseholdTests : IAsyncLifetime
         Assert.Contains("bedtime", (string)(await Time())["why"]!);
         await Send(_admin, "PUT", $"/api/users/{kid}/screen-time", new { daily_minutes = 0 });
         Assert.Equal(0, (int)(await Time())["seconds_left"]!); // yesterday's extra is gone
+    }
+
+    [Fact] // MEDIA-83
+    public async Task Others_are_invited_to_a_room_but_not_to_what_they_may_not_see()
+    {
+        static List<string> Names(JsonNode? body) => [.. body!.AsArray().Select(o => (string)o!["username"]!)];
+        var (anna, kid) = (await IdOf("anna"), await IdOf("kid"));
+        var rooms = _app.Services.GetRequiredService<RnHuntarr.Watch.Together>();
+        string Room(string app, Guid instance, int item, string name) => $"/api/media/invite/watch/{rooms.Start(new(app, instance, item, name), 0, false)!.Code}";
+
+        var alien = Room("radarr", _radarr, 1, "Alien");
+        Assert.Equal(["anna"], Names((await Send(_admin, "GET", alien)).Body)); // it is rated R
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), ((await Send(_kid, "GET", alien)).Status, (await Send(_admin, "GET", "/api/media/invite/watch/none")).Status));
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(_admin, "POST", alien, new { users = new[] { kid } })).Status);
+        for (var n = 0; n < 2; n++) Assert.Equal(HttpStatusCode.NoContent, (await Send(_admin, "POST", alien, new { users = new[] { anna, kid } })).Status);
+        var told = Assert.Single((await _anna.GetFromJsonAsync<JsonArray>("/api/messages"))!)!; // once, though asked twice
+        Assert.Equal(("tester invites you to watch Alien together", $"/watch/radarr/{_radarr}/1?together={alien.Split('/')[^1]}"), ((string)told["title"]!, (string)told["url"]!));
+        Assert.Empty((await _kid.GetFromJsonAsync<JsonArray>("/api/messages"))!);
+
+        Assert.Equal(["anna", "kid"], Names((await Send(_admin, "GET", Room("sonarr", _sonarr, 71, "Bluey S01E01"))).Body)); // by the show of the episode
+
+        var pick = _app.Services.GetRequiredService<RnHuntarr.Media.Picks>().Start("movie", true, [new("movie", _radarr, 2, "Up", 2009, null, 90, 7, [])])!;
+        pick.Join(null, "anna", new HashSet<(Guid, int)>());
+        Assert.Equal(["kid"], Names((await Send(_admin, "GET", $"/api/media/invite/pick/{pick.Code}")).Body)); // anna is there
+        await Send(_admin, "POST", $"/api/media/invite/pick/{pick.Code}", new { users = new[] { kid } });
+        Assert.Equal("tester wants to pick a movie with you", (string)Assert.Single((await _kid.GetFromJsonAsync<JsonArray>("/api/messages"))!)!["title"]!);
+    }
+
+    [Fact] // MEDIA-84
+    public async Task Pick_together_keeps_to_a_length_and_a_genre()
+    {
+        const string films = """
+            [{"id": 1, "title": "A", "runtime": 80, "genres": ["Comedy"], "hasFile": true}, {"id": 2, "title": "B", "runtime": 89, "genres": ["Comedy", "Drama"], "hasFile": true},
+             {"id": 3, "title": "C", "runtime": 90, "genres": ["Comedy"], "hasFile": true}, {"id": 4, "title": "D", "genres": ["Comedy"], "hasFile": true}, {"id": 5, "title": "E", "runtime": 70, "genres": ["Drama"], "hasFile": true}]
+            """;
+        _app.Arr.Respond = (path, _) => Task.FromResult(Json(path.Split('?')[0] == "movie" ? films : "[]"));
+        async Task<string> Titles(object body)
+        {
+            var (status, state) = await Send(_anna, "POST", "/api/media/picks", body);
+            if (status != HttpStatusCode.OK) return status.ToString();
+            var joined = (await Send(_anna, "POST", $"/api/media/picks/{state!["code"]}/join")).Body!;
+            return string.Concat(joined["titles"]!.AsArray().Select(t => (string)t!["title"]!).Order());
+        }
+        Assert.Equal("ABCDE", await Titles(new { kind = "movie" }));
+        Assert.Equal("AB", await Titles(new { kind = "movie", under = 90, genre = "Comedy" }));
+        Assert.Equal("BE", await Titles(new { kind = "movie", genre = "Drama" }));
+        Assert.Equal("Conflict", await Titles(new { kind = "movie", under = 75 })); // one is nothing to choose from
     }
 
     [Fact] // MEDIA-82

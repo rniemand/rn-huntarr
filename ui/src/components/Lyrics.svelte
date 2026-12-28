@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { keepAwake } from '../lib/awake';
+  import { player } from '../lib/player.svelte';
   import type { LyricLine } from '../lib/lyrics.svelte';
 
   // LYR-02: lyrics that follow the song: the current line is highlighted and kept in the middle; a line seeks to itself.
@@ -12,6 +14,7 @@
   const active = $derived(synced ? lines.filter((l) => l.time! <= time + 0.2).length - 1 : -1);
   const hold = () => (heldUntil = Date.now() + 4000);
 
+  $effect(() => (player.paused ? undefined : keepAwake())); // LYR-06
   $effect(() => {
     const line = box?.children[Math.max(0, active)] as HTMLElement | undefined;
     if (!box || !synced || !line || Date.now() < heldUntil) return;

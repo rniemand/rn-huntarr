@@ -607,7 +607,7 @@
       <div class="resumed" role="status">{#if party.blocked}You are in. <button type="button" onclick={() => void video?.play().catch(() => {})}>Play along</button>{:else}<span class="pad">Waiting for {waitingFor}…</span>{/if}</div>
     {/if}
     {#if screen !== null && screen <= 300 && !error}
-      <div class="resumed" role="status"><span class="pad">{screen < 60 ? 'Less than a minute' : `${Math.round(screen / 60)} ${Math.round(screen / 60) === 1 ? 'minute' : 'minutes'}`} left for now</span></div><!-- USERS-38 -->
+      <div class="resumed" role="status"><span class="pad">{screen < 60 ? 'Less than a minute' : `${Math.round(screen / 60)} ${Math.round(screen / 60) === 1 ? 'minute' : 'minutes'}`} left for now</span> <AskTime asked={false} early /></div><!-- USERS-38, 41 -->
     {/if}
     {#if soon && !error}
       <div class="resumed" role="status">The sleep timer stops this in a minute <button type="button" onclick={() => { sleepAt += 15 * 60_000; soon = false; }}>15 more minutes</button></div>

@@ -61,6 +61,13 @@ public sealed class ListTests : IAsyncLifetime
         Assert.Empty(Assert.Single(await Lists(_anna))["items"]!.AsArray());
 
         await _anna.PutAsync(item, null);
+        // MEDIA-85: deleted by mistake
+        Assert.Equal(HttpStatusCode.NoContent, (await _anna.DeleteAsync(list)).StatusCode);
+        Assert.Empty(await Lists(_anna));
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NoContent, HttpStatusCode.NotFound),
+            ((await _admin.PostAsync($"{list}/restore", null)).StatusCode, (await _anna.PostAsync($"{list}/restore", null)).StatusCode, (await _anna.PostAsync($"{list}/restore", null)).StatusCode));
+        Assert.Equal((id, 1), ((long)Assert.Single(await Lists(_admin))["id"]!, Assert.Single(await Lists(_admin))["items"]!.AsArray().Count));
+
         var anna = (await _admin.GetFromJsonAsync<JsonArray>("/api/users"))!.Single(u => (string?)u!["username"] == "anna")!["id"];
         Assert.Equal(HttpStatusCode.NoContent, (await _admin.DeleteAsync($"/api/users/{anna}")).StatusCode);
         using var scope = _app.Services.CreateScope();

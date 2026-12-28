@@ -7,7 +7,8 @@ namespace RnHuntarr;
 
 /// <summary>USERS-38: SecondsLeft: how much video can still be watched now; null: no limit. Why: what to say once there is none left. Asked: for more, and nobody answered yet (USERS-40).</summary>
 public sealed record ScreenTimeOut(int? SecondsLeft, string? Why, bool Asked = false);
-public sealed record MoreTime(int Minutes);
+/// <summary>Asked: only while the account waits for an answer (USERS-41): another admin may have been first.</summary>
+public sealed record MoreTime(int Minutes, bool Asked = false);
 
 /// <summary>USERS-38: how much video a user may watch in a day, and when none. By the server's clock and calendar; music doesn't count.</summary>
 public static class ScreenTime
@@ -64,6 +65,9 @@ public static class ScreenTime
     /// <summary>Adds to today's; the caller saves.</summary>
     public static async Task Add(HuntarrDb db, int user, double seconds, TimeProvider clock, CancellationToken ct) => (await Today(db, user, clock, ct)).Seconds += seconds;
 
+    /// <summary>USERS-41</summary>
+    public static async Task<bool> Waits(HuntarrDb db, int user, TimeProvider clock, CancellationToken ct) => (await Today(db, user, clock, ct)).AskedAt is not null;
+
     /// <summary>USERS-40: for today, and from now on when it is bedtime by then. The caller saves. Returns until when, by the server's clock.</summary>
     public static async Task<DateTime> Give(HuntarrDb db, int user, int minutes, TimeProvider clock, CancellationToken ct)
     {
@@ -90,7 +94,7 @@ public static class ScreenTime
             if (today.AskedAt > now - AskAgain) return Results.NoContent(); // they know
             today.AskedAt = now;
             await db.SaveChangesAsync(ct);
-            push.SendAdmins(PushKinds.NewRequests, user.Id, $"{user.Username} asks for more screen time", "Give 15, 30 or 60 minutes for today under Users.", "/users");
+            push.SendAdmins(PushKinds.NewRequests, user.Id, $"{user.Username} asks for more screen time", "Give 15, 30 or 60 minutes for today under Users.", "/users", time: user.Id);
             return Results.NoContent();
         });
     }

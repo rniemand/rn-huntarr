@@ -6,12 +6,13 @@ addEventListener('install', () => skipWaiting()); // else a new version waits un
 addEventListener('activate', (e) => e.waitUntil(clients.claim()));
 
 addEventListener('push', (e) => {
-  const { title, body, url, request, unread } = e.data.json();
+  const { title, body, url, request, time, unread } = e.data.json();
   // NOTIFY-24: the number on the installed app's icon; not every system has one
   if (unread !== undefined) e.waitUntil(Promise.resolve(navigator.setAppBadge?.(unread)).catch(() => {}));
-  // REQ-27: an admin answers a request from the message; an iPhone shows no buttons, there a tap opens the page
-  e.waitUntil(registration.showNotification(title, { body, icon: '/icon-192.png', data: request ? { url, request } : url,
-    ...(request && { actions: [{ action: 'approve', title: 'Approve' }, { action: 'decline', title: 'Decline' }] }) }));
+  // REQ-27, USERS-41: an admin answers from the message; an iPhone shows no buttons, there a tap opens the page
+  e.waitUntil(registration.showNotification(title, { body, icon: '/icon-192.png', data: request || time ? { url, request, time } : url,
+    ...(request && { actions: [{ action: 'approve', title: 'Approve' }, { action: 'decline', title: 'Decline' }] }),
+    ...(time && { actions: [{ action: '15', title: '15 minutes' }, { action: '30', title: '30 minutes' }] }) }));
 });
 // REQ-15: in a window that is open and says it is free (not the video player), else a new one. The browser allows this for about a second after the tap.
 const free = (tab) => new Promise((done) => {
@@ -28,13 +29,15 @@ async function show(url) {
   tab.postMessage({ open: url });
 }
 /** REQ-27: as this admin added last. The page opens when it can't be done from here: signed out, answered already, or a browser that keeps its cookies to itself. */
-async function answer(action, title, { url, request }) {
+async function answer(action, title, { url, request, time }) {
+  const [path, body, done] = time ? [`/api/users/${time}/screen-time/more`, { minutes: Number(action), asked: true }, `Gave ${action} minutes`]
+    : [`/api/media/requests/${request}/${action === 'approve' ? 'approve?usual=true' : 'decline'}`, {}, action === 'approve' ? 'Approved' : 'Declined'];
   try {
     const token = await cookieStore.get('XSRF-TOKEN');
-    const res = await fetch(`/api/media/requests/${request}/${action === 'approve' ? 'approve?usual=true' : 'decline'}`,
-      { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': decodeURIComponent(token.value) }, body: '{}' });
+    const res = await fetch(path,
+      { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': decodeURIComponent(token.value) }, body: JSON.stringify(body) });
     if (!res.ok) throw new Error(String(res.status));
-    await registration.showNotification(action === 'approve' ? 'Approved' : 'Declined', { body: title, icon: '/icon-192.png', data: url });
+    await registration.showNotification(done, { body: title, icon: '/icon-192.png', data: url });
   } catch {
     await show(url);
   }
@@ -42,7 +45,7 @@ async function answer(action, title, { url, request }) {
 addEventListener('notificationclick', (e) => {
   const { data, title } = e.notification;
   e.notification.close();
-  e.waitUntil(e.action && data?.request ? answer(e.action, title, data) : show(data?.url ?? data));
+  e.waitUntil(e.action && (data?.request || data?.time) ? answer(e.action, title, data) : show(data?.url ?? data));
 });
 
 /** PLAY-42: a saved song, or the part of it that is asked for: <audio> asks in ranges, and a cache only keeps whole files. */

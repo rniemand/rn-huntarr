@@ -90,6 +90,8 @@ In `docs/SPEC.md`, §30.
 | `PUT /api/media/lists/{list_id}/order`, `GET …/next` | MEDIA-68. |
 | `GET /api/media/screen-time` | `{seconds_left, why, asked}`, USERS-38. |
 | `POST /api/media/screen-time/ask` | USERS-40. |
+| `GET, POST /api/media/invite/{what}/{code}` | `[{id, username}]`; `{users}`, MEDIA-83. |
+| `POST /api/media/lists/{list_id}/restore` | MEDIA-85. |
 | `GET /api/media/requests/suggestions?kind=` | REQ-21. |
 | `/api/media/lists`, `/api/media/{instance}/lists/{list_id}/{item_id}` | MEDIA-47. |
 | `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |

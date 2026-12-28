@@ -117,7 +117,7 @@
   <h1 class="unseen">My Media</h1>
   <MediaUnreachable list={data?.unreachable} />
   {#if data}<InstallApp />{/if}<!-- UI-83 -->
-  {#if screen?.why}<p class="note">{screen.why} <AskTime asked={screen.asked} /></p>{:else if screen?.seconds_left}<p class="muted">You can watch for {time(screen.seconds_left)} more now.</p>{/if}
+  {#if screen?.why}<p class="note">{screen.why} <AskTime asked={screen.asked} /></p>{:else if screen?.seconds_left}<p class="muted">You can watch for {time(screen.seconds_left)} more now. {#if screen.seconds_left <= 300}<AskTime asked={screen.asked} early />{/if}</p>{/if}
   {#each rooms as r (r.code)}
     <p class="together"><span><strong>{names(r.members.map((m) => m.name))}</strong> {r.members.length > 1 ? 'are' : 'is'} watching <strong>{r.title}</strong></span>
       <IconButton labelled sameTab icon={icons.users} href={linkTo(r)} label={`Join ${names(r.members.map((m) => m.name))}: ${r.title}`} text="Watch along" /></p>

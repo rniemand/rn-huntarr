@@ -715,6 +715,8 @@ Decisions and findings made during implementation (newest first). If one changes
   A title leaves the line only once it plays or can't: two presses of Next at once would lose one otherwise. Order changes are steps, not a whole list, as someone may add meanwhile, or not see all of it.
 - **USERS-40:** what was given is on the day's row of `screen_days`, so it ends with the day by itself. Bedtime needs a moment as well (`open_until`), which is read from any day's row, as it can be past midnight.
 - **MEDIA-82:** the room is made by the server, not by a player as with WATCH-45: the title was in everybody's choice, so everybody may see it (USERS-36). One room under the pick's lock, however many press it.
+- **MEDIA-83:** no kind of message of its own (NOTIFY-21): it is somebody here asking you to watch something, as a recommendation is. Undelivered in quiet hours, it stays on the list in the app.
+- **USERS-41:** a phone shows two buttons at most, so 60 minutes are left to the page. The service worker answers for both kinds of message in one function (REQ-27).
 - **MEDIA-81:** the next episode is put in the same `<video>`: another element would leave full screen and wait for a tap on an iPhone. A season's last episode can't be told on the device, so the next season waits for a press.
 - **UPD-03:** the server doesn't know what an account was told; `rn-huntarr.news-seen` does (UI-24). Without that key the account's date (`created_at` in `GET /api/auth/mode`) against the release's tells what is new to it; saved choices can't, as every page load saves some.
 - **WATCH-61:** the timing's key is the file's size, date and stream, not the *arr's file id: that stays when RnHuntarr encodes the file, though the streams may change places.

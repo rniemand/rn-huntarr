@@ -93,25 +93,27 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
     }
     private static string Hash(string endpoint) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(endpoint)));
     /// <param name="request">REQ-27: what an admin can answer from the message.</param>
+    /// <param name="time">USERS-41: the account an admin can give screen time from the message.</param>
     /// <param name="unread">NOTIFY-24: the number on the app's icon.</param>
-    private static byte[] Payload(string title, string body, string url, int unread, long? request = null) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url, request, unread });
+    private static byte[] Payload(string title, string body, string url, int unread, long? request = null, int? time = null) => JsonSerializer.SerializeToUtf8Bytes(new { title, body, url, request, time, unread });
 
     /// <summary>Puts it on the account's list of messages (NOTIFY-23), and sends it to every browser of an account that wants this kind of message, in the background; it never throws. In its quiet hours the message waits (NOTIFY-22).</summary>
     /// <param name="kind">One of <see cref="PushKinds"/>.</param>
     public void Send(string kind, int user, string title, string body, string url) => Send(kind, db => db.Users.Where(u => u.Id == user), title, body, url);
     /// <summary>REQ-13: to every admin's browsers, but not to those of whoever it is from.</summary>
-    public void SendAdmins(string kind, int from, string title, string body, string url, long? request = null) => Send(kind, db => db.Users.Where(u => u.Id != from && u.Role == UserRole.Admin), title, body, url, request);
+    public void SendAdmins(string kind, int from, string title, string body, string url, long? request = null, int? time = null) => Send(kind, db => db.Users.Where(u => u.Id != from && u.Role == UserRole.Admin), title, body, url, request, time);
 
-    private void Send(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, long? request = null) => _ = Task.Run(async () =>
+    private void Send(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, long? request = null, int? time = null) => _ = Task.Run(async () =>
     {
-        try { await Deliver(await Keep(kind, to, title, body, url, null), title, body, url, request); }
+        try { await Deliver(await Keep(kind, to, title, body, url, null), title, body, url, request, time); }
         catch (Exception e) { log.LogError(e, "Sending a message to an account failed"); }
     });
 
     /// <summary>MEDIA-67: from one account to others. It is on their lists when this returns; their devices follow.</summary>
-    public async Task Tell(string kind, List<int> users, string title, string body, string url, int from)
+    /// <param name="hold">False: in their quiet hours it doesn't go to their devices, later neither.</param>
+    public async Task Tell(string kind, List<int> users, string title, string body, string url, int from, bool hold = true)
     {
-        var all = await Keep(kind, db => db.Users.Where(u => users.Contains(u.Id)), title, body, url, from);
+        var all = await Keep(kind, db => db.Users.Where(u => users.Contains(u.Id)), title, body, url, from, hold);
         _ = Task.Run(async () =>
         {
             try { await Deliver(all, title, body, url); }
@@ -120,7 +122,7 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
     }
 
     /// <summary>NOTIFY-23: on the lists of these accounts, also of who doesn't want this kind on a device. Returns the browsers it goes to now.</summary>
-    private async Task<List<PushSubscription>> Keep(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, int? from)
+    private async Task<List<PushSubscription>> Keep(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, int? from, bool hold = true)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
@@ -130,7 +132,7 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
         var quiet = told.Where(u => !PushKinds.Muted(u.MutedPushes).Contains(kind)).ToDictionary(u => u.Id, u => NotificationTarget.QuietLeft(u.QuietStart, u.QuietEnd, now) is not null);
         var ids = quiet.Keys.ToList();
         var all = await db.PushSubscriptions.AsNoTracking().Where(p => ids.Contains(p.UserId)).ToListAsync();
-        db.HeldPushes.AddRange(all.Select(p => p.UserId).Distinct().Where(u => quiet[u]).Select(u => new HeldPush { UserId = u, Title = title, Body = body, Url = url, CreatedAt = at }));
+        if (hold) db.HeldPushes.AddRange(all.Select(p => p.UserId).Distinct().Where(u => quiet[u]).Select(u => new HeldPush { UserId = u, Title = title, Body = body, Url = url, CreatedAt = at }));
         await db.SaveChangesAsync();
         all.RemoveAll(p => quiet[p.UserId]);
         return all;
@@ -175,7 +177,7 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
         }
     }
 
-    private async Task Deliver(List<PushSubscription> all, string title, string body, string url, long? request = null)
+    private async Task Deliver(List<PushSubscription> all, string title, string body, string url, long? request = null, int? time = null)
     {
         if (all.Count == 0) return;
         var users = all.Select(p => p.UserId).Distinct().ToList();
@@ -184,7 +186,7 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
             unread = await scope.ServiceProvider.GetRequiredService<HuntarrDb>().InboxMessages.Where(m => users.Contains(m.UserId) && !m.Read).GroupBy(m => m.UserId).Select(g => new { g.Key, Count = g.Count() }).ToDictionaryAsync(g => g.Key, g => g.Count);
         await Task.WhenAll(all.Select(async one =>
         {
-            var payload = Payload(title, body.Length > 300 ? body[..300] : body, url, unread.GetValueOrDefault(one.UserId), request);
+            var payload = Payload(title, body.Length > 300 ? body[..300] : body, url, unread.GetValueOrDefault(one.UserId), request, time);
             for (var attempt = 0; await Post(one, payload, CancellationToken.None) is { } error; attempt++)
             {
                 if (attempt == RetryDelays.Length || error == Gone)

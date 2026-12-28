@@ -2,6 +2,10 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.319', date: '2026-12-28', title: 'Invite someone', text: 'Pick together and Watch together now have Invite: whoever you choose gets a message that lets them join in.', link: ['/media/pick', 'Pick together'] },
+  { version: '0.2.319', date: '2026-12-28', title: 'What are you in the mood for?', text: 'Pick together can stick to one genre, or to what is short enough for tonight.', link: ['/media/pick', 'Try it'] },
+  { version: '0.2.319', date: '2026-12-28', title: 'Give time from the message', text: 'When a child asks for more screen time, give 15 or 30 minutes right from the message on your phone. They can now ask five minutes before the end, too.', admin: true },
+  { version: '0.2.319', date: '2026-12-28', title: 'Sing along', text: 'The screen stays on while the lyrics are open.' },
   { version: '0.2.318', date: '2026-12-28', title: 'Pick together, watch together', text: 'When you all like the same title, Watch together starts it on everyone’s own device, in step.', link: ['/media/pick', 'Try it'] },
   { version: '0.2.318', date: '2026-12-28', title: 'Ask for more screen time', text: 'When a child’s time is over, they can ask for more. You get a message, and give 15, 30 or 60 minutes for that day under Users.', link: ['/users', 'Users'], admin: true },
   { version: '0.2.318', date: '2026-12-28', title: 'Your own calendar', text: 'Tick Only mine on My Media’s calendar to see just what you follow, asked for or have on My List.', link: ['/media/calendar', 'Calendar'] },

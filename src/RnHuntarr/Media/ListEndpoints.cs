@@ -50,11 +50,22 @@ public static class ListEndpoints
             if (Name(body) is not { } name) return BadName();
             return await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteUpdateAsync(u => u.SetProperty(l => l.Name, name).SetProperty(l => l.Shared, body.Shared), ct) > 0 ? Results.NoContent() : Gone();
         });
-        app.MapDelete("/api/media/lists/{listId:long}", async (long listId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        app.MapDelete("/api/media/lists/{listId:long}", async (long listId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
+            if (await db.NamedLists.AsNoTracking().SingleOrDefaultAsync(l => l.Id == listId && l.UserId == user, ct) is not { } list) return Gone();
+            var items = await db.NamedListItems.AsNoTracking().Where(i => i.ListId == listId).ToListAsync(ct);
             if (await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteDeleteAsync(ct) == 0) return Gone();
             await db.NamedListItems.Where(i => i.ListId == listId).ExecuteDeleteAsync(CancellationToken.None);
+            removed.Keep(listId, new RemovedList(list, items), user);
+            return Results.NoContent();
+        });
+        app.MapPost("/api/media/lists/{listId:long}/restore", async (long listId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) => // MEDIA-85
+        {
+            if (removed.Take<RemovedList>(listId, LikeEndpoints.UserId(ctx)) is not { } old) return Results.Json(new { error = "This list can't be brought back any more." }, statusCode: StatusCodes.Status404NotFound);
+            db.NamedLists.Add(old.List);
+            db.NamedListItems.AddRange(old.Items);
+            await db.SaveChangesAsync(ct);
             return Results.NoContent();
         });
 
@@ -148,6 +159,8 @@ public static class ListEndpoints
         var user = LikeEndpoints.UserId(ctx);
         return db.NamedLists.Where(l => l.Id == id && (l.UserId == user || l.Shared));
     }
+
+    private sealed record RemovedList(NamedList List, List<NamedListItem> Items);
 
     private static string? Name(ListBody body) => body.Name?.Trim() is { Length: > 0 and <= MaxName } name ? name : null;
     private static IResult BadName() => Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [$"From 1 to {MaxName} characters."] });

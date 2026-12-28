@@ -15,7 +15,8 @@ public sealed record PickBest(PickCard Card, int Yes);
 public sealed record PickState(string Code, string Kind, int Cards, List<PickMember> Members, PickCard? Match, List<PickBest> Best, string? Watch = null);
 /// <summary>Voted: what this member said already, so a reload goes on where it was.</summary>
 public sealed record PickJoined(Guid Member, List<PickCard> Titles, List<bool?> Voted, PickState State);
-public sealed record PickStart(string Kind, bool Unseen = true);
+/// <summary>MEDIA-84: Under: minutes, of a show an episode's; what has no known length is left out then.</summary>
+public sealed record PickStart(string Kind, bool Unseen = true, int? Under = null, string? Genre = null);
 public sealed record PickJoin(Guid? Member = null);
 public sealed record PickVote(Guid Member, Guid InstanceId, int Id, bool Yes);
 public sealed record PickWatch(Guid Member, Guid InstanceId, int Id);
@@ -171,7 +172,9 @@ public static class PickEndpoints
         app.MapPost("/api/media/picks", async (PickStart body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, Picks picks, CancellationToken ct) =>
         {
             if (body.Kind is not ("movie" or "show")) return Error(StatusCodes.Status400BadRequest, "kind must be movie or show.");
-            var titles = (await Mine(body.Kind, body.Unseen, ctx, db, arr, cache, ct)).Select(t => new PickCard(t.Kind, t.InstanceId, t.Id, t.Title, t.Year, t.Poster, t.Runtime, t.Rating, t.Genres)).ToList();
+            var titles = (await Mine(body.Kind, body.Unseen, ctx, db, arr, cache, ct))
+                .Where(t => (body.Under is not { } most || (t.Runtime > 0 && t.Runtime < most)) && (string.IsNullOrEmpty(body.Genre) || t.Genres.Contains(body.Genre)))
+                .Select(t => new PickCard(t.Kind, t.InstanceId, t.Id, t.Title, t.Year, t.Poster, t.Runtime, t.Rating, t.Genres)).ToList();
             if (titles.Count < 2) return Error(StatusCodes.Status409Conflict, "There is too little to choose from.");
             return picks.Start(body.Kind, body.Unseen, titles) is { } room ? Results.Ok(room.Now()) : Error(StatusCodes.Status429TooManyRequests, "Too many people are choosing something.");
         });

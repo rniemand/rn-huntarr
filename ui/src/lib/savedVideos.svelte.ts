@@ -1,5 +1,6 @@
 // MEDIA-75: videos kept on this device, in the browser's own storage, so they play while RnHuntarr is out of reach. In parts, so a save that breaks off goes on where it was; sw.js puts them together.
 import { api, ApiError, get } from './api';
+import { keepAwake } from './awake';
 import { unanswered } from './connection.svelte';
 import { canSave, keepApp, videosKey, who } from './offline.svelte';
 import type { PhoneVideo } from './phoneVideos.svelte';
@@ -72,12 +73,8 @@ async function saveAll(user: string) {
   stop = new AbortController();
   const { signal } = stop;
   videos.error = '';
-  let awake: WakeLockSentinel | null = null;
-  const wake = async () => { awake = await navigator.wakeLock?.request('screen').catch(() => null) ?? null; }; // a phone that sleeps stops it
-  const again = () => { if (!document.hidden) void wake(); };
-  document.addEventListener('visibilitychange', again);
+  const sleep = keepAwake(); // a phone that sleeps stops it
   try {
-    void wake();
     void navigator.storage?.persist?.().catch(() => {});
     await keepApp(true);
     for (let v; (v = (read()[user] ?? []).find((x) => !isWhole(x))) && !signal.aborted; ) {
@@ -89,8 +86,7 @@ async function saveAll(user: string) {
     videos.error = e instanceof DOMException && e.name === 'QuotaExceededError' ? 'This device has no room for more.' : e instanceof TypeError ? "Can't reach RnHuntarr." : e instanceof Error ? e.message : String(e);
   } finally {
     videos.saving = null;
-    document.removeEventListener('visibilitychange', again);
-    void (awake as WakeLockSentinel | null)?.release().catch(() => {});
+    sleep();
   }
 }
 

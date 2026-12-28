@@ -126,7 +126,11 @@
     try {
       const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, shared }) : null;
       if (act === 'change') await put(`/api/media/lists/${list}`, { name, shared });
-      if (act === 'delete') await api('DELETE', `/api/media/lists/${list}`);
+      if (act === 'delete') {
+        const [path, was] = [`/api/media/lists/${list}`, named!.name];
+        await api('DELETE', path);
+        toast(`Deleted ${was}.`, true, { label: 'Undo', run: () => post(`${path}/restore`).then(loadLists).catch((e) => toast(message(e), false)) }); // MEDIA-85
+      }
       const to = made ? `/media/list/${made.id}` : act === 'delete' ? '/media/list' : '';
       act = null;
       await loadLists();

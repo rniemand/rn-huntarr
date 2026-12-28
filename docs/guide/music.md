@@ -48,7 +48,7 @@ from then on. On Android you can choose it for mobile data alone. The first time
 
 ## Lyrics
 
-Lyrics scroll along with the song. They come from [LRCLIB](https://lrclib.net) (free, no key) and are kept in RnHuntarr. Click a line to jump to
+Lyrics scroll along with the song, and a phone's screen stays on meanwhile (over https). They come from [LRCLIB](https://lrclib.net) (free, no key) and are kept in RnHuntarr. Click a line to jump to
 it. Wrong ones? Search for others, or edit them on the album's page.
 
 Songs without lyrics are looked up when you play them, and slowly in the background: one every 30 seconds, to go easy on LRCLIB,

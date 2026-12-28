@@ -16,7 +16,7 @@
 - **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
 - **Lists:** make your own beside My List, from **More** on a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
-- **Pick together**, on Movies and Shows: everybody says yes or no to the same titles on their own phone, and the first one you all like wins. Others press **Join in** on My Media's Home, or use your link. **Watch together** then plays it on everybody's own device, in step.
+- **Pick together**, on Movies and Shows: everybody says yes or no to the same titles on their own phone, and the first one you all like wins. Pick a genre or a length first if you like. **Invite** sends someone a message; others press **Join in** on My Media's Home, or use your link. **Watch together** then plays it on everybody's own device, in step.
 - **My List** for later, and **History** for what you watched and when. Each time you watched something is there. Removing the only time also marks it as not watched.
 - **Watch again** on a show's page starts it over from the first episode; the dates stay in your history. A movie just plays again.
 - **Share**, under **More** on a title's page, sends its link; whoever opens it needs an account here.
@@ -128,7 +128,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Fill the screen** with a wide film, by cutting off its edges.
 - **Pictures on the seek bar** show where you're going. Turn them on in [Settings](settings.md) → General: they give the server a little work.
   **Make them for every video beforehand** has them ready at once. It reads each file whole, once, in the background: a big library takes days, and about 3 MB a film.
-- **Watch together:** press the button at the top and send the link, or let the others press **Watch along** on My Media's Home. Everyone needs an account here.
+- **Watch together:** press the button at the top, then **Invite** someone, send the link, or let the others press **Watch along** on My Media's Home. Everyone needs an account here.
   Pausing, seeking and the next episode then go for everyone, and players wait for one that has to load. Subtitles, sound and quality stay your own.
 - **Play on a TV**, from the buttons at the top, or **More** on a phone: see [below](#playing-on-a-tv).
   If a video can't be sent, Chrome's own menu (**Cast**) can send the whole tab. Subtitles are drawn into the picture, which means converting; Chinese, Japanese, Korean and Thai ones don't show there.

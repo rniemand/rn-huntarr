@@ -25,7 +25,7 @@ public static partial class UserAccess
         "PUT /api/media/{id}/history", "POST /api/media/{id}/again/{seriesId}", // WATCH-56
         "PUT /api/media/lists/{listId}/order", "GET /api/media/lists/{listId}/next", // MEDIA-68
         "GET /api/media/{id}/artists/{artistId}/more", "GET /api/media/mixes", "GET /api/media/mixes/{key}", // MEDIA-69, 70
-        "GET /api/media/lists", "POST /api/media/lists", "PUT /api/media/lists/{listId}", "DELETE /api/media/lists/{listId}", "PUT /api/media/{id}/lists/{listId}/{itemId}", "DELETE /api/media/{id}/lists/{listId}/{itemId}", // MEDIA-47
+        "GET /api/media/lists", "POST /api/media/lists", "PUT /api/media/lists/{listId}", "DELETE /api/media/lists/{listId}", "POST /api/media/lists/{listId}/restore", "PUT /api/media/{id}/lists/{listId}/{itemId}", "DELETE /api/media/{id}/lists/{listId}/{itemId}", // MEDIA-47
         "DELETE /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/continue/{itemId}", "PUT /api/media/{id}/watched",
         // what an admin set a day for, which anyone can keep; the shows a user follows; reports, which an admin solves
         "GET /api/media/{id}/leaving/{itemId}", "POST /api/media/{id}/leaving/{itemId}/keep", "GET /api/media/{id}/follow/{seriesId}", "PUT /api/media/{id}/follow/{seriesId}", "DELETE /api/media/{id}/follow/{seriesId}", "GET /api/media/following", $"GET {I}/calendar",
@@ -45,6 +45,7 @@ public static partial class UserAccess
         "GET /api/watch/{session}/subtitles", "GET /api/watch/{session}/subtitles/{key}", "PUT /api/watch/{session}/subtitles/{key}/late", "DELETE /api/watch/{session}", "GET /api/watch/{session}/picture",
         "GET /api/phone-videos", "DELETE /api/phone-videos/{videoId}", $"POST {I}/videofiles/{{fileId}}/phone", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}/subtitles", // MEDIA-74
         "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "POST /api/media/picks/{code}/watch", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
+        "GET /api/media/invite/{what}/{code}", "POST /api/media/invite/{what}/{code}", // MEDIA-83
         "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music

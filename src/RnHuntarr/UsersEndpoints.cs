@@ -119,6 +119,7 @@ public static class UsersEndpoints
         {
             if (!ScreenTime.Steps.Contains(body.Minutes)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["minutes"] = ["Choose 15, 30 or 60."] });
             if (!ScreenTime.Has(user)) return Results.Conflict(new { error = "This account has no screen time." });
+            if (body.Asked && !await ScreenTime.Waits(db, id, clock, default)) return Results.Conflict(new { error = "Somebody answered already." });
             var until = await ScreenTime.Give(db, id, body.Minutes, clock, default);
             await db.SaveChangesAsync();
             push.Send(Notify.PushKinds.Requests, id, $"You have {body.Minutes} more minutes", user.BedStart is null ? "For today." : $"For today. At bedtime they are over at {until:HH\\:mm}.", "/media");

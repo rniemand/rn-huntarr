@@ -2,13 +2,15 @@
   import { untrack } from 'svelte';
   import { api, ApiError, get, message, post } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { lasts, type MediaTitle } from '../../lib/media';
+  import { lasts, lengths, type MediaTitle } from '../../lib/media';
   import { poller } from '../../lib/poll';
   import { navigate } from '../../lib/router.svelte';
   import { swipe } from '../../lib/swipe';
   import { names } from '../../lib/together';
+  import { titles as library } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
+  import InvitePeople from '../../components/media/InvitePeople.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
 
@@ -20,6 +22,11 @@
   let code = $state(new URLSearchParams(location.search).get('code') ?? '');
   let kind = $state<'movie' | 'show'>(new URLSearchParams(location.search).get('kind') === 'show' ? 'show' : 'movie');
   let unseen = $state(true);
+  // MEDIA-84
+  let under = $state('');
+  let genre = $state('');
+  const genres = $derived([...new Set((library.data?.titles ?? []).filter((t) => t.kind === kind && t.here).flatMap((t) => t.genres))].sort());
+  if (!library.data) library.read.load().catch(() => {}); // only the genres to choose from
   let busy = $state(false);
   let member = '';
   let titles = $state.raw<Card[]>([]);
@@ -57,7 +64,7 @@
   async function start() {
     busy = true;
     try {
-      await join((await post<State>('/api/media/picks', { kind, unseen })).code);
+      await join((await post<State>('/api/media/picks', { kind, unseen, under: under ? Number(under) : null, genre: genre || null })).code);
     } catch (e) {
       failed(e);
     } finally {
@@ -131,13 +138,19 @@
     {/each}
     <p class="muted">Everybody says yes or no to the same titles on their own phone or computer. The first one you all like wins.</p>
     <form onsubmit={(e) => { e.preventDefault(); void start(); }}>
-      <label>Choose a <select bind:value={kind}><option value="movie">movie</option><option value="show">show</option></select></label>
+      <label>Choose a <select bind:value={kind} onchange={() => (under = genre = '')}><option value="movie">movie</option><option value="show">show</option></select></label>
+      <select aria-label={kind === 'movie' ? 'Length' : "Length of an episode"} bind:value={under}>
+        <option value="">Any length</option>
+        {#each kind === 'movie' ? ['90', '100', '120'] : ['30', '60'] as l (l)}<option value={l}>{lengths[l][0]}</option>{/each}
+      </select>
+      <select aria-label="Genre" disabled={!genres.length} bind:value={genre}><option value="">All genres</option>{#each genres as g (g)}<option>{g}</option>{/each}</select>
       <label class="check"><input type="checkbox" bind:checked={unseen} /> Only what none of us has started</label>
       <button class="primary" disabled={busy}>Start</button>
     </form>
   {:else}
     <p class="room"><span role="status">{#if others}{names(now.members.map((m) => m.name))}{:else}Waiting for somebody to join: they open My Media and press <strong>Join in</strong>, or use your link.{/if}</span>
       <ShareTitle path={`/media/pick?code=${code}`} title="this choice" />
+      {#if !now.match}<InvitePeople what="pick" {code} />{/if}
       <button type="button" onclick={() => leave()}>Leave</button></p>
     {#if now.match}
       <div class="won" role="status">
@@ -171,7 +184,8 @@
 
 <style>
   .room { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
-  form { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+  form { display: flex; flex-flow: row wrap; align-items: end; gap: 1rem; }
+  form .check { min-height: 44px; }
   .one { max-width: 22rem; margin: 0 auto 0.75rem; padding: 1rem; text-align: center; touch-action: pan-y; user-select: none; }
   .one img, .one .blank { width: 100%; height: clamp(9rem, 100dvh - 33rem, 30rem); object-fit: contain; border-radius: var(--radius-sm); }
   .blank { display: grid; place-content: center; padding: 1rem; background: var(--panel-2); }
