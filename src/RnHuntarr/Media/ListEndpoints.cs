@@ -6,14 +6,15 @@ using RnHuntarr.Watch;
 
 namespace RnHuntarr.Media;
 
-public sealed record ListBody(string? Name, bool Shared = false);
+/// <summary>SharedWith (MEDIA-91): the accounts that see it; none: everyone; null: as it is.</summary>
+public sealed record ListBody(string? Name, bool Shared = false, List<int>? SharedWith = null);
 public sealed record ListItemOut(Guid InstanceId, int ItemId);
 /// <summary>Items: the whole list in its new order; none: the last added first again.</summary>
 public sealed record ListOrder(List<ListItemOut>? Items);
 /// <summary>MEDIA-68: what a list plays next: ItemId is a movie, or the episode a show goes on with.</summary>
 public sealed record NextOnList(ArrApp App, Guid InstanceId, int ItemId, string Title, string? Detail);
 /// <summary>Owner: whose shared list it is; null for your own. Items: in the order they were put in (MEDIA-68), else the last added first. Ordered: they were.</summary>
-public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items, bool Ordered = false);
+public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items, bool Ordered = false, List<int>? SharedWith = null);
 
 /// <summary>MEDIA-47: lists with a name, next to My List. Only its owner changes a list itself; what is on a shared one, everyone does.</summary>
 public static class ListEndpoints
@@ -26,20 +27,22 @@ public static class ListEndpoints
         app.MapGet("/api/media/lists", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            var lists = await db.NamedLists.AsNoTracking().Where(l => l.UserId == user || l.Shared).ToListAsync(ct);
+            var lists = await db.NamedLists.AsNoTracking().Where(Seen(user)).ToListAsync(ct);
             var (ids, owners) = (lists.Select(l => l.Id).ToList(), lists.Select(l => l.UserId).Distinct().ToList());
             var items = (await db.NamedListItems.AsNoTracking().Where(i => ids.Contains(i.ListId)).OrderBy(i => i.Place).ThenByDescending(i => i.Id).ToListAsync(ct)).ToLookup(i => i.ListId);
             var names = await db.Users.Where(u => owners.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
             return lists.OrderBy(l => l.UserId != user).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(l => new NamedListOut(l.Id, l.Name, l.Shared, l.UserId == user ? null : names.GetValueOrDefault(l.UserId, "?"), [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))], items[l.Id].Any(i => i.Place > 0))).ToList();
+                .Select(l => new NamedListOut(l.Id, l.Name, l.Shared, l.UserId == user ? null : names.GetValueOrDefault(l.UserId, "?"), [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))], items[l.Id].Any(i => i.Place > 0), l.UserId == user ? Data.SharedWith.Read(l.SharedWith) : null)).ToList();
         });
 
         app.MapPost("/api/media/lists", async (ListBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
             if (Name(body) is not { } name) return BadName();
+            var (with, wrong) = Data.SharedWith.Set(db, user, "", body.SharedWith);
+            if (wrong is not null) return BadShare(wrong);
             if (await db.NamedLists.CountAsync(l => l.UserId == user, ct) >= MaxLists) return Full($"You have {MaxLists} lists, which is the most.");
-            var list = new NamedList { UserId = user, Name = name, Shared = body.Shared, CreatedAt = clock.GetUtcNow().UtcDateTime };
+            var list = new NamedList { UserId = user, Name = name, Shared = body.Shared, SharedWith = with, CreatedAt = clock.GetUtcNow().UtcDateTime };
             db.NamedLists.Add(list);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { list.Id });
@@ -48,7 +51,10 @@ public static class ListEndpoints
         {
             var user = LikeEndpoints.UserId(ctx);
             if (Name(body) is not { } name) return BadName();
-            return await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteUpdateAsync(u => u.SetProperty(l => l.Name, name).SetProperty(l => l.Shared, body.Shared), ct) > 0 ? Results.NoContent() : Gone();
+            if (await db.NamedLists.AsNoTracking().Where(l => l.Id == listId && l.UserId == user).Select(l => l.SharedWith).SingleOrDefaultAsync(ct) is not { } now) return Gone();
+            var (with, wrong) = Data.SharedWith.Set(db, user, now, body.SharedWith);
+            if (wrong is not null) return BadShare(wrong);
+            return await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteUpdateAsync(u => u.SetProperty(l => l.Name, name).SetProperty(l => l.Shared, body.Shared).SetProperty(l => l.SharedWith, with), ct) > 0 ? Results.NoContent() : Gone();
         });
         app.MapDelete("/api/media/lists/{listId:long}", async (long listId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
@@ -175,13 +181,21 @@ public static class ListEndpoints
     private static IQueryable<NamedList> Open(HuntarrDb db, HttpContext ctx, long id)
     {
         var user = LikeEndpoints.UserId(ctx);
-        return db.NamedLists.Where(l => l.Id == id && (l.UserId == user || l.Shared));
+        return db.NamedLists.Where(l => l.Id == id).Where(Seen(user));
+    }
+
+    /// <summary>This account's, and those shared with it.</summary>
+    internal static System.Linq.Expressions.Expression<Func<NamedList, bool>> Seen(int user)
+    {
+        var mark = Data.SharedWith.Mark(user);
+        return l => l.UserId == user || l.Shared && (l.SharedWith == "" || l.SharedWith.Contains(mark));
     }
 
     private sealed record RemovedList(NamedList List, List<NamedListItem> Items);
 
     private static string? Name(ListBody body) => body.Name?.Trim() is { Length: > 0 and <= MaxName } name ? name : null;
     private static IResult BadName() => Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [$"From 1 to {MaxName} characters."] });
+    private static IResult BadShare(string error) => Results.ValidationProblem(new Dictionary<string, string[]> { ["shared_with"] = [error] });
     private static IResult Full(string error) => Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
     private static IResult Gone() => Results.Json(new { error = "This list is gone, or isn't yours." }, statusCode: StatusCodes.Status404NotFound);
 }

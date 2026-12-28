@@ -5,13 +5,15 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Arr;
 
 /// <summary><c>UpdatedAt</c> (QUEUE-16): the version this replaces, as it was read; when it has changed since, the save is refused.</summary>
-public sealed record SavedQueueIn(string? Name, List<SavedQueueTrackIn>? Tracks, DateTime? UpdatedAt = null, AutoRules? Rules = null, bool? Shared = null); // Rules: QUEUE-24; Shared: QUEUE-25, null: as it is
+public sealed record SavedQueueIn(string? Name, List<SavedQueueTrackIn>? Tracks, DateTime? UpdatedAt = null, AutoRules? Rules = null, bool? Shared = null, List<int>? SharedWith = null); // Rules: QUEUE-24; Shared: QUEUE-25, null: as it is; SharedWith: as a ListBody's
 public sealed record SavedQueueTrackIn(Guid InstanceId, int TrackId, int ArtistId, int AlbumId, string? Title, string? Artist, string? Album);
-public sealed record SavedQueueSummary(long Id, string Name, int TrackCount, DateTime CreatedAt, DateTime UpdatedAt, bool Auto = false, bool Shared = false, string? Owner = null)
+public sealed record SavedQueueSummary(long Id, string Name, int TrackCount, DateTime CreatedAt, DateTime UpdatedAt, bool Auto = false, bool Shared = false, string? Owner = null, List<string>? Covers = null, List<int>? SharedWith = null) // Covers: QUEUE-28; SharedWith: for its owner
 {
     public static SavedQueueSummary From(SavedQueue q) => new(q.Id, q.Name, q.TrackCount, q.CreatedAt, q.UpdatedAt, q.RulesJson is not null, q.Shared);
 }
-public sealed record SavedQueueDetail(long Id, string Name, List<ResolvedTrack> Tracks, List<string> Errors, DateTime UpdatedAt, AutoRules? Rules = null, bool Shared = false, string? Owner = null);
+public sealed record SavedQueueDetail(long Id, string Name, List<ResolvedTrack> Tracks, List<string> Errors, DateTime UpdatedAt, AutoRules? Rules = null, bool Shared = false, string? Owner = null, List<int>? SharedWith = null, CoverIn? Cover = null);
+/// <summary>QUEUE-28: an album of the playlist; null for both: made from its songs.</summary>
+public sealed record CoverIn(Guid? InstanceId, int? AlbumId);
 
 /// <summary>QUEUE-01: named play queues, saved in RnHuntarr (so an account has its own in every browser, USERS-16; another's is a 404, unless it is shared, QUEUE-25): list, create, open (with each song's
 /// current track file, as for Liked songs), replace (rename, edit or overwrite the songs) and delete.</summary>
@@ -29,7 +31,17 @@ public static class SavedQueueEndpoints
             var user = LikeEndpoints.UserId(ctx);
             var names = await db.Users.Where(u => u.Id != user && db.SavedQueues.Any(q => q.UserId == u.Id && q.Shared)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
             foreach (var q in (await Open(ctx, db).AsNoTracking().ToListAsync(ct)).OrderBy(q => q.UserId != user).ThenBy(q => q.Name, StringComparer.OrdinalIgnoreCase))
-                list.Add(SavedQueueSummary.From(q) with { Owner = names.GetValueOrDefault(q.UserId), TrackCount = q.RulesJson is { } rules ? await AutoPlaylist.Count(db, q.UserId, AutoPlaylist.Read(rules), clock.GetUtcNow().UtcDateTime, ct) : q.TrackCount });
+            {
+                var rules = q.RulesJson is { } json ? AutoPlaylist.Read(json) : null;
+                list.Add(SavedQueueSummary.From(q) with
+                {
+                    Owner = names.GetValueOrDefault(q.UserId),
+                    TrackCount = rules is null ? q.TrackCount : await AutoPlaylist.Count(db, q.UserId, rules, clock.GetUtcNow().UtcDateTime, ct),
+                    SharedWith = q.UserId == user ? Data.SharedWith.Read(q.SharedWith) : null,
+                    Covers = CoverOf(q) is { } own ? [CoverPath(own.Instance, own.Album)]
+                        : [.. (rules is null ? Read(q).Select(t => (t.InstanceId, t.AlbumId)) : await AutoPlaylist.Albums(db, q.UserId, rules, clock.GetUtcNow().UtcDateTime, ct)).Distinct().Take(4).Select(a => CoverPath(a.InstanceId, a.AlbumId))],
+                });
+            }
             return list;
         });
 
@@ -40,7 +52,8 @@ public static class SavedQueueEndpoints
             var owner = queue.UserId == user ? null : await db.Users.Where(u => u.Id == queue.UserId).Select(u => u.Username).SingleOrDefaultAsync(ct);
             var rules = queue.RulesJson is { } json ? AutoPlaylist.Read(json) : null;
             var (tracks, errors) = await TrackLookup.Resolve(rules is null ? Read(queue) : await AutoPlaylist.Songs(db, queue.UserId, rules, clock.GetUtcNow().UtcDateTime, ct), db, arr, ct);
-            return Results.Ok(new SavedQueueDetail(queue.Id, queue.Name, tracks.OfType<ResolvedTrack>().ToList(), errors, queue.UpdatedAt, rules, queue.Shared, owner));
+            return Results.Ok(new SavedQueueDetail(queue.Id, queue.Name, tracks.OfType<ResolvedTrack>().ToList(), errors, queue.UpdatedAt, rules, queue.Shared, owner,
+                owner is null ? Data.SharedWith.Read(queue.SharedWith) : null, CoverOf(queue) is { } cover ? new(cover.Instance, cover.Album) : null));
         });
 
         app.MapPost("/api/saved-queues", (SavedQueueIn body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
@@ -59,7 +72,7 @@ public static class SavedQueueEndpoints
             if (queue.UserId != LikeEndpoints.UserId(ctx)) // QUEUE-25: only the songs are everyone's
             {
                 if (queue.RulesJson is not null) return Results.Conflict(new { error = "Only whoever made this playlist can change what it fills itself with." });
-                body = body with { Name = queue.Name, Shared = null };
+                body = body with { Name = queue.Name, Shared = null, SharedWith = null };
             }
             if (body.UpdatedAt is { } seen && seen.ToUniversalTime() != queue.UpdatedAt)
                 return Results.Conflict(new { error = "This playlist was changed elsewhere, so your last change wasn't saved. It now shows the latest version." });
@@ -147,6 +160,21 @@ public static class SavedQueueEndpoints
             return Results.Created($"/api/saved-queues/{queue.Id}", new { queue.Id, queue.Name, queue.TrackCount, Missing = missing });
         });
 
+        // QUEUE-28
+        app.MapPut("/api/saved-queues/{id:long}/cover", async (long id, CoverIn body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            if (await Mine(ctx, db).SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue) return Results.NotFound();
+            if (body.InstanceId is { } instance && body.AlbumId is { } album)
+            {
+                // one that fills itself has other songs each time: any album here will do
+                if (!(queue.RulesJson is null ? Read(queue).Exists(t => t.InstanceId == instance && t.AlbumId == album) : await db.Songs.AnyAsync(s => s.InstanceId == instance && s.AlbumId == album, ct))) return Results.ValidationProblem(new Dictionary<string, string[]> { ["album_id"] = ["Pick an album of this playlist."] });
+                queue.Cover = $"{instance}/{album}";
+            }
+            else queue.Cover = "";
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
         app.MapDelete("/api/saved-queues/{id:long}", (long id, HttpContext ctx, HuntarrDb db) =>
             Mine(ctx, db).Where(q => q.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
     }
@@ -161,8 +189,14 @@ public static class SavedQueueEndpoints
     private static IQueryable<SavedQueue> Open(HttpContext ctx, HuntarrDb db)
     {
         var user = LikeEndpoints.UserId(ctx);
-        return db.SavedQueues.Where(q => q.UserId == user || q.Shared);
+        var mark = Data.SharedWith.Mark(user);
+        return db.SavedQueues.Where(q => q.UserId == user || q.Shared && (q.SharedWith == "" || q.SharedWith.Contains(mark)));
     }
+
+    /// <summary>Lidarr's own address of an album's picture; one without any answers 404.</summary>
+    internal static string CoverPath(Guid instance, int album) => $"/api/instances/{instance}/cover/Albums/{album}/cover.jpg";
+    private static (Guid Instance, int Album)? CoverOf(SavedQueue queue) =>
+        queue.Cover.Split('/') is [var instance, var album] ? (Guid.Parse(instance), int.Parse(album)) : null;
 
     internal static List<TrackRef> Read(SavedQueue queue) => JsonSerializer.Deserialize<List<TrackRef>>(queue.TracksJson, Json) ?? [];
 
@@ -189,6 +223,8 @@ public static class SavedQueueEndpoints
             if (tracks.Any(t => t.TrackId <= 0 || !lidarrs.Contains(t.InstanceId)))
                 errors["tracks"] = ["Every song must be a track of a Lidarr instance."];
         }
+        var (with, unknown) = Data.SharedWith.Set(db, queue.UserId, queue.SharedWith, body.SharedWith);
+        if (unknown is not null) errors["shared_with"] = [unknown];
         if (errors.Count > 0) return Results.ValidationProblem(errors);
 
         queue.Name = name;
@@ -196,6 +232,7 @@ public static class SavedQueueEndpoints
             Clip(t.Artist), Clip(t.Album))).ToList(), Json);
         queue.TrackCount = tracks.Count;
         queue.Shared = body.Shared ?? queue.Shared;
+        queue.SharedWith = with;
         if (body.Rules is { } rules) queue.RulesJson = AutoPlaylist.Write(rules);
         // QUEUE-16: a version stamp: whole milliseconds (as every database keeps them), and always later than the last one
         var now = clock.GetUtcNow().UtcDateTime;

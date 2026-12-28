@@ -7,6 +7,8 @@ public sealed class NamedList
     public int UserId { get; set; } // whose it is
     public string Name { get; set; } = "";
     public bool Shared { get; set; }
+    /// <summary>MEDIA-91: the accounts it is shared with (<see cref="SharedWith"/>); empty: all.</summary>
+    public string SharedWith { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 }
 

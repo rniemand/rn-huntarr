@@ -59,6 +59,10 @@ public static class AutoPlaylist
         return songs;
     }
 
+    /// <summary>QUEUE-28: four albums it has songs of, always the same ones.</summary>
+    public static async Task<List<(Guid InstanceId, int AlbumId)>> Albums(HuntarrDb db, int user, AutoRules r, DateTime now, CancellationToken ct) =>
+        [.. (await Matching(db, user, r, now).Select(s => new { s.InstanceId, s.AlbumId }).Distinct().OrderBy(a => a.InstanceId).ThenByDescending(a => a.AlbumId).Take(4).ToListAsync(ct)).Select(a => (a.InstanceId, a.AlbumId))];
+
     public static async Task<int> Count(HuntarrDb db, int user, AutoRules r, DateTime now, CancellationToken ct) => Math.Min(r.Limit, await Matching(db, user, r, now).CountAsync(ct));
 
     public static async Task<List<TrackRef>> Songs(HuntarrDb db, int user, AutoRules r, DateTime now, CancellationToken ct)

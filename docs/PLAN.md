@@ -719,6 +719,12 @@ Decisions and findings made during implementation (newest first). If one changes
 - **USERS-41:** a phone shows two buttons at most, so 60 minutes are left to the page. The service worker answers for both kinds of message in one function (REQ-27).
 - **USERS-42:** the nights around now are worked out as moments (`ScreenTime.Night`), as a bedtime can cross midnight and another weekday's rule. Time left looks only one day ahead for a bedtime: "3 days left" helps nobody.
 - **USERS-43:** the library is read as the admin and only the history as the child, so titles from before an age limit show too.
+- **USERS-44:** the server keeps names (`teal`, `fox`), and `lib/looks.ts` what they look like. No pictures of one's own: that takes uploads, resizing and a place to keep them.
+- **MEDIA-90:** neither service documents its export, so Trakt's files are read by their shape (anything with a time it was watched) and Letterboxd's by the names of the columns. The file is sent twice, to look and to save, so the server keeps nothing in between. It merges as Plex's plays do (`Rewatch.Merge`).
+- **MEDIA-91:** the ids are in one column as `,2,5,`, asked with `LIKE`: a list has a few, and no other table has to follow when it is deleted. Chosen people of whom none is left must never turn into everyone, so that is refused.
+- **PLAY-47:** a room of its own beside WATCH-45's: there everybody waits for whoever loads, which would stop the music for each phone. The queue has a version of its own, so all players telling at once that the song ended move it on once.
+- **WATCH-65:** only of what plays, as opening it checked the age limit and found its name.
+- **UI-84:** the root's font size, as sizes are in `rem`. `theme.js` sets it before the first paint.
 - **AUTH-12:** the TV polls with a key, not with the code: whoever reads the code off the screen can only let the TV in, not sign in themselves. What is approved holds the security stamp, so a password change in between ends it.
 - **REQ-30:** one column (`waits_since`) says from when to count and, once null, that they were told. An app that can't be asked is tried again an hour later rather than taken for "nothing looks for it".
 - **WATCH-64:** a second `<track>`: the browser keeps lines of two showing tracks apart. `<c.second>` around each line gives it a colour through `::cue()`.

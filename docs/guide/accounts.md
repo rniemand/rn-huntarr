@@ -37,7 +37,7 @@ under **Configuration → Users**, in one of two ways:
 | **User** | Play and download everything in [My Media](video.md), fetch a missing subtitle while watching, and ask for movies and shows. No settings, no apps, no deleting. |
 | **Admin** | Everything, like you. |
 
-- Everyone has their own likes, playlists, ratings, watch progress and My List. Playlists and lists can be shared.
+- Everyone has their own likes, playlists, ratings, watch progress and My List. Playlists and lists can be shared, with everyone or with chosen people.
 - **Requests:** someone asks for a movie, show, artist or album under **My Media → Requests**. You see a number beside My Media, and approve (choosing the quality) or decline, with a reason if you like. When several ask for the same, one answer does for all. A [notification](dashboard.md#notifications) can tell you.
   **Answer several** does more at once, and the message on your device has **Approve** and **Decline** (not on iPhones and iPads). Both use the quality and folder you chose last.
   A show can be asked for by season, also one that is here already. The page shows how far each download is.
@@ -54,6 +54,8 @@ under **Configuration → Users**, in one of two ways:
 - **Weekends:** tick **Different at the weekend** for other minutes on Saturday and Sunday, and a later bedtime on Friday and Saturday night.
 - **What a child watched:** **History** beside an account with an age limit or screen time. The account's own history page says that you can see it.
   When it's over, **Ask for more** sends you a message. Give 15 or 30 minutes right from the message (iPhones and iPads show no buttons), or 15, 30 or 60 under **Users**, for that day only. They can also ask in the last 5 minutes, before the video stops.
+- **Your colour and picture:** pick them on the Account page. They show beside your name, so others see at a glance who it is.
+- **Larger text:** **Text size** on the Account page, for the device you are on.
 - **Switch account:** on a shared tablet or TV, change to another account from the bottom of the side panel, without signing out. Add each one there once, with its password. An admin's account always asks for the password, and so does leaving a child's account (one with an age limit or screen time). Anyone who uses the device can open the others. Signing out signs out all of them.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
 - Removing someone also deletes their likes, playlists and progress.

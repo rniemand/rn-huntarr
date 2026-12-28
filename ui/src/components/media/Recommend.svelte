@@ -5,6 +5,7 @@
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../IconButton.svelte';
   import Modal from '../Modal.svelte';
+  import Who from '../Who.svelte';
 
   // MEDIA-67, 88: tells others with an account about a movie, show, artist or album. MEDIA-87: together: tells who watched it too. Those whose age limit keeps it from them aren't listed.
   let { id, itemId, title, album = false, music = false, together = false, plain = false, onopen }: { id: string; itemId: string; title: string; album?: boolean; music?: boolean; together?: boolean; plain?: boolean; onopen?: () => void } = $props();
@@ -52,7 +53,7 @@
     <form onsubmit={send}>
       <fieldset>
         <legend>{together ? 'With you' : 'To'}</legend>
-        {#each others as o (o.id)}<label class="check"><input type="checkbox" bind:group={users} value={o.id} /> {o.username}</label>{/each}
+        {#each others as o (o.id)}<label class="check"><input type="checkbox" bind:group={users} value={o.id} /> <Who name={o.username} /></label>{/each}
       </fieldset>
       {#if together}<p class="muted small">They get a message, with which they mark it as watched on their own account.</p>
       {:else}<label>Note <input bind:value={note} maxlength="300" placeholder={`Why they should ${music ? 'listen to' : 'watch'} it (optional)`} /></label>{/if}

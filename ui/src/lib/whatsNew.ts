@@ -2,6 +2,14 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.322', date: '2026-12-28', title: 'Listen together', text: 'Hear the same music as others, in step, each on your own device. Everyone can add songs. It is in the player’s ⋮ menu.', link: ['/media/listen', 'Listen together'] },
+  { version: '0.2.322', date: '2026-12-28', title: 'Bring your history along', text: 'Import on the History page takes your export from Trakt or Letterboxd and marks what you watched as watched.', link: ['/media/history', 'Watch history'] },
+  { version: '0.2.322', date: '2026-12-28', title: 'Save a moment', text: 'Press R in the player, or More on a phone, to keep that place with a note. Find it again on the title’s page or under History.', link: ['/media/moments', 'Your moments'] },
+  { version: '0.2.322', date: '2026-12-28', title: 'Share with whom you like', text: 'Lists and playlists can be shared with just the people you choose.', link: ['/media/list', 'Lists'] },
+  { version: '0.2.322', date: '2026-12-28', title: 'Pick your colour and picture', text: 'They show beside your name everywhere, so others see at a glance who it is.', link: ['/user', 'Account'] },
+  { version: '0.2.322', date: '2026-12-28', title: 'Larger text', text: 'Choose Large or Larger on the Account page, for the device you are on.', link: ['/user', 'Account'] },
+  { version: '0.2.322', date: '2026-12-28', title: 'Playlists have covers', text: 'Made from their albums, or pick one yourself with Cover.', link: ['/queues', 'My Songs'] },
+  { version: '0.2.322', date: '2026-12-28', title: 'Search again', text: 'My Media’s search box offers what you searched for last.' },
   { version: '0.2.321', date: '2026-12-28', title: 'Watched it together?', text: 'Say who watched with you, at the end of a video or in your history. They get a message and mark it as watched for themselves.', link: ['/media/history', 'Watch history'] },
   { version: '0.2.321', date: '2026-12-28', title: 'Tell them what you thought', text: 'When someone recommends something, answer with I like it or Watched it. And you can recommend artists and albums now.', link: ['/media/messages', 'Messages'] },
   { version: '0.2.321', date: '2026-12-28', title: 'Your calendar on your phone', text: 'The calendar button on My Media’s calendar makes a link of your own for your calendar app, with just what you follow, asked for or have on My List.', link: ['/media/calendar', 'Calendar'] },

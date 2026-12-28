@@ -19,6 +19,8 @@
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import { shareBody, shareOf, shareReady } from '../../lib/sharing';
+  import ShareWith from '../../components/ShareWith.svelte';
   import Modal from '../../components/Modal.svelte';
   import MediaBulk from '../../components/media/MediaBulk.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -117,15 +119,15 @@
 
   let act = $state<'new' | 'change' | 'delete' | null>(null);
   let name = $state('');
-  let shared = $state(false);
+  let share = $state(shareOf());
   let busy = $state(false);
-  const start = (what: 'new' | 'change' | 'delete') => ([act, name, shared] = [what, what === 'new' ? '' : named!.name, what !== 'new' && named!.shared]);
+  const start = (what: 'new' | 'change' | 'delete') => ([act, name, share] = [what, what === 'new' ? '' : named!.name, what === 'new' ? shareOf() : shareOf(named!.shared, named!.shared_with)]);
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
     try {
-      const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, shared }) : null;
-      if (act === 'change') await put(`/api/media/lists/${list}`, { name, shared });
+      const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, ...shareBody(share) }) : null;
+      if (act === 'change') await put(`/api/media/lists/${list}`, { name, ...shareBody(share) });
       if (act === 'delete') {
         const [path, was] = [`/api/media/lists/${list}`, named!.name];
         await api('DELETE', path);
@@ -235,12 +237,12 @@
 <Modal bind:open={() => act !== null, (v) => { if (!v) act = null; }} title={{ new: 'New list', change: 'Change list', delete: 'Delete list' }[act ?? 'new']}>
   <form onsubmit={submit}>
     {#if act === 'delete'}
-      <p>Delete the list <strong>{name}</strong>{shared ? ', for everyone' : ''}? The movies and shows on it stay in the library.</p>
+      <p>Delete the list <strong>{name}</strong>{share.to === 'me' ? '' : ', also for those it is shared with'}? The movies and shows on it stay in the library.</p>
     {:else}
       <label>Name <input bind:value={name} maxlength="60" required placeholder="Film night" /></label>
-      <label class="check"><input type="checkbox" bind:checked={shared} /> Shared: everyone with an account sees it and can add to it</label>
+      <ShareWith bind:share can="add to it and take from it" />
     {/if}
-    <div class="actions"><button type="button" onclick={() => (act = null)}>Cancel</button> <button class={act === 'delete' ? 'danger' : 'primary'} disabled={busy || !name.trim()}>{act === 'delete' ? 'Delete' : act === 'new' ? 'Make' : 'Save'}</button></div>
+    <div class="actions"><button type="button" onclick={() => (act = null)}>Cancel</button> <button class={act === 'delete' ? 'danger' : 'primary'} disabled={busy || !name.trim() || !shareReady(share)}>{act === 'delete' ? 'Delete' : act === 'new' ? 'Make' : 'Save'}</button></div>
   </form>
 </Modal>
 

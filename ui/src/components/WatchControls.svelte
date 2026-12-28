@@ -17,8 +17,8 @@
   import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, seconds, second, onsecond, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, onlower, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave, tv, onTv, ontv, oncast, onsaid }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
-    converted: boolean; failed: boolean; next: string | null; follows: string; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onreport: () => void; reporting: boolean; onfind: ((language: string, own?: File) => Promise<string>) | null;
+  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, onkeep, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, seconds, second, onsecond, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, onlower, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave, tv, onTv, ontv, oncast, onsaid }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
+    converted: boolean; failed: boolean; next: string | null; follows: string; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onreport: () => void; onkeep: (at: number) => void; reporting: boolean; onfind: ((language: string, own?: File) => Promise<string>) | null;
     subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void; seconds: string[]; second: string; onsecond: (language: string) => void; single: Spoken[]; oneverywhere: (what: Spoken) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; onlower: (to: number) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
@@ -225,7 +225,7 @@
   const hasKeys = !matchMedia('(pointer: coarse)').matches; // a phone has no use for the button
   const keys: [string, string][] = [
     ['Space or K', 'Play / pause'], ['← / →', 'Back / forward 10 seconds'], ['0 to 9', 'Jump to that tenth of the video'], ['↑ / ↓', 'Louder / quieter'], ['M', 'Mute / unmute'],
-    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['B', 'What did they say? Back 10 seconds, with subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['H', 'Chapters'], ['W', 'Watch together'], ['T', 'Sleep timer'], ['L', canShare ? 'Share this moment' : 'Copy a link to this moment'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
+    ['P / N', 'Previous / next episode'], ['< / >', 'Slower / faster'], ['C', 'Subtitles'], ['B', 'What did they say? Back 10 seconds, with subtitles'], ['A', 'Audio track'], ['E', 'Episodes'], ['H', 'Chapters'], ['W', 'Watch together'], ['T', 'Sleep timer'], ['L', canShare ? 'Share this moment' : 'Copy a link to this moment'], ['R', 'Save this moment, with a note'], ['F', 'Full screen'], ['Z', 'Fill the screen, or show the whole picture'], ...(canNight ? [['V', 'Night mode: evens out quiet and loud'] as [string, string]] : []),
     ...(canPip ? [['I', 'Picture in picture'] as [string, string]] : []), ['S', 'Stop, and keep your place'], ['?', 'These shortcuts'],
   ];
 
@@ -240,7 +240,7 @@
     if (k === ' ' && e.target.closest('button, a')) return; // Space presses the focused button
     if (k.startsWith('Arrow') && e.target.closest('.volume input')) return; // and arrows move the volume
     if (/^[0-9]$/.test(k)) return e.repeat ? undefined : seek((total * Number(k)) / 10);
-    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, l: moment, ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), b: () => ready && onsaid?.(), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), h: () => open('chapters', chapters.length > 0), t: () => open('sleep', true), w: () => open('together', ready || !!party), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
+    const run = ({ '?': () => (showKeys = true), ' ': toggle, k: toggle, l: moment, r: () => ready && onkeep(at), ArrowLeft: () => scrub.skip(-10), ArrowRight: () => scrub.skip(10), ArrowUp: () => louder(0.1), ArrowDown: () => louder(-0.1), f: fill, m: () => (muted = !muted), v: () => canNight && setNight(), n: () => next && onnext(), p: () => previous && onprevious(), s: onclose, i: pip, '<': () => faster(-1), '>': () => faster(1), b: () => ready && onsaid?.(), c: () => open('subtitles', subtitles.length > 0 || !!onfind), a: () => open('audio', audioTracks.length > 1), e: () => open('episodes', !!episodes), h: () => open('chapters', chapters.length > 0), t: () => open('sleep', true), w: () => open('together', ready || !!party), z: () => onfilled(!filled) } as Record<string, () => void>)[k];
     if (!run || (e.repeat && !k.startsWith('Arrow'))) return;
     e.preventDefault();
     run();
@@ -318,6 +318,7 @@
                 <button type="button" aria-pressed={filled} onclick={() => { onfilled(!filled); menu = ''; }}>Fill the screen<span class="muted">Cuts off the edges</span></button>
                 <button type="button" aria-pressed={sleep !== null} onclick={() => (menu = 'sleep')}>Sleep timer{#if sleep !== null}<span class="muted">{sleepName.replace('Sleep timer: p', 'P')}</span>{/if}</button>
                 <button type="button" disabled={!ready} onclick={() => { menu = ''; moment(); }}>{canShare ? 'Share this moment' : 'Copy a link to this moment'}<span class="muted">{clock(at)}</span></button>
+                <button type="button" disabled={!ready} onclick={() => { menu = ''; onkeep(at); }}>Save this moment<span class="muted">With a note, to find it again</span></button>
                 <button type="button" onclick={() => { menu = ''; onreport(); }}>Report a problem</button>
               </div>
             {/if}
@@ -375,6 +376,7 @@
           {/if}
         </div>
         {#if !phone.current}<IconButton icon={icons.share} label={canShare ? 'Share this moment (L)' : 'Copy a link to this moment (L)'} disabled={!ready} onclick={moment} />{/if}
+        {#if !phone.current}<IconButton icon={icons.playlistAdd} label="Save this moment (R)" disabled={!ready} onclick={() => onkeep(at)} />{/if}
         {#if !phone.current}<IconButton icon={icons.report} label="Report a problem" onclick={onreport} />{/if}
       </div>
     {/if}

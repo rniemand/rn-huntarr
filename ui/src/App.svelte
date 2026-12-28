@@ -54,6 +54,8 @@
     MediaMessages: () => import('./pages/media/MediaMessages.svelte'), // NOTIFY-23
     MediaDownloads: () => import('./pages/media/MediaDownloads.svelte'), // MEDIA-74
     MediaPick: () => import('./pages/media/MediaPick.svelte'), // MEDIA-77
+    MediaMoments: () => import('./pages/media/MediaMoments.svelte'), // WATCH-65
+    MediaListen: () => import('./pages/media/MediaListen.svelte'), // PLAY-47
     MediaThumbs: () => import('./pages/media/MediaThumbs.svelte'),
     MediaFollowing: () => import('./pages/media/MediaFollowing.svelte'),
     MediaCalendar: () => import('./pages/media/MediaCalendar.svelte'),
@@ -275,6 +277,10 @@
       {@render page(lazy.MediaDownloads)}
     {:else if route.path === '/media/pick'}
       {@render page(lazy.MediaPick)}
+    {:else if route.path === '/media/moments'}
+      {@render page(lazy.MediaMoments)}
+    {:else if route.path === '/media/listen'}
+      {@render page(lazy.MediaListen)}
     {:else if route.path === '/media/thumbs'}
       {@render page(lazy.MediaThumbs)}
     {:else if route.path === '/media/following'}

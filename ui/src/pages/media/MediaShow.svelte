@@ -27,6 +27,7 @@
   import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
+  import Moments from '../../components/media/Moments.svelte';
   import FromOthers from '../../components/media/FromOthers.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
@@ -326,6 +327,7 @@
             {:else if show.tvdb_id}<button type="button" class="link" disabled={wanting} onclick={want}>{absent.missing.length === 1 ? 'Ask for it' : 'Ask for them'}</button>{/if}{/if}</p>
       {/if}
     {/if}
+    <Moments of={{ instance: id, series: seriesId }} />
     <MoreLike {id} itemId={seriesId} bind:trailer />
   {/if}
 </MediaHeader>

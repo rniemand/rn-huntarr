@@ -7,6 +7,10 @@ namespace RnHuntarr;
 
 public sealed record UserDto(string Username, bool TwoFactorEnabled);
 
+/// <summary>USERS-44.</summary>
+public sealed record Look(string? Colour, string? Icon);
+public sealed record AccountLook(int Id, string Username, string Colour, string Icon);
+
 public sealed record UsernameChange(string? Username, string? Password);
 
 public sealed record PasswordChange(string? CurrentPassword, string? NewPassword);
@@ -20,8 +24,11 @@ public sealed record TwoFactorDisable(string? Password, string? Code);
 public sealed record TwoFactorSetupDto(string Secret, string OtpauthUri, string QrCode);
 
 /// <summary>AUTH-04: the User page's account endpoints. They need a real session, not a bypass (AUTH-05).</summary>
-public static class UserEndpoints
+public static partial class UserEndpoints
 {
+    [System.Text.RegularExpressions.GeneratedRegex(@"\A[a-z]{0,20}\z")]
+    private static partial System.Text.RegularExpressions.Regex LookName();
+
     internal static async ValueTask<object?> NeedsSession(EndpointFilterInvocationContext ctx, EndpointFilterDelegate next) =>
         Auth.Account(ctx.HttpContext) is null
             ? Results.Json(new { error = "Sign in with your account first." }, statusCode: StatusCodes.Status403Forbidden)
@@ -29,6 +36,10 @@ public static class UserEndpoints
 
     public static void MapUserEndpoints(this WebApplication app)
     {
+        // USERS-44, MEDIA-91: everyone here, by name, with how they look. Names are known to every account already (MEDIA-67).
+        app.MapGet("/api/accounts", async (HuntarrDb db, CancellationToken ct) =>
+            (await db.Users.AsNoTracking().Select(u => new AccountLook(u.Id, u.Username, u.Colour, u.Icon)).ToListAsync(ct)).OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase));
+
         var user = app.MapGroup("/api/user").AddEndpointFilter(NeedsSession);
 
         user.MapGet("", async (HttpContext ctx, HuntarrDb db) =>
@@ -50,6 +61,15 @@ public static class UserEndpoints
             await Auth.SignIn(ctx, u, clock); // the session carries the name
             return Results.Ok(new UserDto(u.Username, u.TotpSecret is not null));
         }).RequireRateLimiting(Auth.LoginLimit);
+
+        user.MapPut("/look", async (Look body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var (colour, icon, me) = (body.Colour ?? "", body.Icon ?? "", LikeEndpoints.UserId(ctx));
+            // the UI knows the names; one it doesn't have shows as none
+            if (!LookName().IsMatch(colour) || !LookName().IsMatch(icon)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["look"] = ["Pick a colour and a picture from the list."] });
+            await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.Colour, colour).SetProperty(u => u.Icon, icon), ct);
+            return Results.NoContent();
+        });
 
         user.MapPut("/password", async (PasswordChange body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
         {

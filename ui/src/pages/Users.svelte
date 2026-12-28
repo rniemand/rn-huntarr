@@ -2,6 +2,7 @@
   import { loadSources, sources } from '../lib/titles.svelte';
   import LoadError from '../components/LoadError.svelte';
   import Modal from '../components/Modal.svelte';
+  import Who from '../components/Who.svelte';
   import AgeField from '../components/AgeField.svelte';
   import Invitations from '../components/Invitations.svelte';
   import { toast, copyText } from '../lib/toast.svelte';
@@ -180,7 +181,7 @@
           {#each accounts as a (a.id)}
             {@const own = a.username === session.username}
             <tr>
-              <td class="primary">{a.username}{#if own}{' '}<span class="badge muted">You</span>{/if}</td>
+              <td class="primary"><Who name={a.username} />{#if own}{' '}<span class="badge muted">You</span>{/if}</td>
               <td><span class="badge" class:good={a.role === 'admin'} class:muted={a.role === 'user'}>{roles[a.role]}</span></td>
               <td data-label="Age limit">{a.role === 'admin' || a.max_age === null ? 'None' : a.max_age === 0 ? 'All ages' : a.max_age}</td>
               <td data-label="Screen time">{#if a.role === 'user'}{screenTime(a)}{#if a.weekend}{' '}<span class="muted">Weekend: {screenTime(a.weekend)}.</span>{/if}{#if a.watched_today}{' '}<span class="muted">Today {length(a.watched_today)}</span>{/if}{#if a.extra_today}{' '}<span class="muted">and {length(a.extra_today)} more given</span>{/if}

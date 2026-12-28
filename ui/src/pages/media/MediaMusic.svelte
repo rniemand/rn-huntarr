@@ -18,6 +18,10 @@
   import type { MixCard } from '../../lib/mixes';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import { listening, listenRooms } from '../../lib/listen.svelte';
+  import type { ListenState } from '../../lib/listen';
+  import { poller } from '../../lib/poll';
+  import { names } from '../../lib/together';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -32,6 +36,9 @@
     artists.read.load().catch(failed);
     albums.read.load().catch(() => {}); // MEDIA-36: extra; the artists say what's wrong
   });
+
+  let rooms = $state.raw<ListenState[]>([]); // PLAY-47
+  $effect(() => (listening.code ? undefined : poller(() => listenRooms().then((r) => void (rooms = r)), 15_000).start()));
 
   let mixes = $state.raw<MixCard[]>([]); // MEDIA-70: an extra too
   $effect(() => void get<MixCard[]>('/api/media/mixes').then((m) => (mixes = m)).catch(() => {}));
@@ -59,6 +66,7 @@
 {#snippet mix(m: MixCard)}<MixTile mix={m} />{/snippet}
 
 <MediaHeader>
+  {#if !listening.code}{#each rooms as r (r.code)}<p class="room"><span><strong>{names(r.members)}</strong> {r.members.length > 1 ? 'are' : 'is'} listening to {r.title}</span> <button type="button" class="primary" onclick={() => listening.join(r.code)}>Join in</button></p>{/each}{/if}
   <div class="page-head">
     <div class="title"><h1>Music</h1>{#if data}<span class="muted" role="status"><Count n={all.length} /></span>{/if}</div>
     <div class="tools">
@@ -108,6 +116,7 @@
 </MediaHeader>
 
 <style>
+  .room { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
   .title { display: flex; align-items: baseline; gap: 0.5rem; }
   @media (max-width: 480px) { .gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 </style>

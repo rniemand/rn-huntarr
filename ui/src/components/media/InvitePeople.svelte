@@ -3,7 +3,7 @@
   import { toast } from '../../lib/toast.svelte';
 
   // MEDIA-83: asks others with an account to come: they get a message that opens the room. Those who are in it, or may not see what plays, aren't listed.
-  let { what, code }: { what: 'pick' | 'watch'; code: string } = $props();
+  let { what, code }: { what: 'pick' | 'watch' | 'listen'; code: string } = $props();
   const path = $derived(`/api/media/invite/${what}/${code}`);
   let others = $state.raw<{ id: number; username: string }[]>([]);
   let asked = $state<number[]>([]);

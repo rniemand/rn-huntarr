@@ -5,6 +5,7 @@
   import { session, startAfresh } from '../lib/session.svelte';
   import { toast } from '../lib/toast.svelte';
   import Modal from './Modal.svelte';
+  import Who from './Who.svelte';
   import SignInForm from './SignInForm.svelte';
 
   // AUTH-11: the accounts that are signed in in this browser too, and one more.
@@ -45,7 +46,7 @@
     <p class="muted">You are {session.username}.</p>
     <ul>
       {#each others as o (o.id)}
-        <li><button type="button" disabled={busy} onclick={() => to(o)}><strong>{o.username}</strong>{#if o.password}<span class="muted small">Asks for the password</span>{/if}</button></li>
+        <li><button type="button" disabled={busy} onclick={() => to(o)}><strong><Who name={o.username} /></strong>{#if o.password}<span class="muted small">Asks for the password</span>{/if}</button></li>
       {/each}
       <li><button type="button" disabled={busy} onclick={() => (signIn = '')}>Add another account…</button></li>
     </ul>

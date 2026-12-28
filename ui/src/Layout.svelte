@@ -22,6 +22,7 @@
   import IconButton from './components/IconButton.svelte';
   import Bell from './components/Bell.svelte';
   import SwitchAccount from './components/SwitchAccount.svelte';
+  import Who from './components/Who.svelte';
   import { inbox, loadUnread, readAbout } from './lib/inbox.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
@@ -322,7 +323,7 @@
       </div>
       {#if session.mode === 'login' && session.username}
         <div class="user">
-          <a class="username" href="/user" class:active={route.path === '/user'} title="Your account">{session.username}</a><!-- UI-21: the account page -->
+          <a class="username" href="/user" class:active={route.path === '/user'} title="Your account"><Who name={session.username} /></a><!-- UI-21: the account page -->
           <IconButton plain icon={switchUser} label="Switch account" onclick={() => switcher.show()} /><!-- AUTH-11 -->
           <IconButton plain icon={signOut} label="Sign out" onclick={() => logout()} />
         </div>

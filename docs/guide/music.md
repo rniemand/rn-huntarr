@@ -26,7 +26,8 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 - **Liked** and **disliked** songs, **top rated** (one to five stars) and **recently played**.
 - **Playlists:** create, rename, reorder by dragging, and add songs by searching. Tick several songs to act on them together.
 - **Playlists that fill themselves:** give rules, such as rock you rated 4 and up and haven't played for a month, and the songs are picked each time you open it.
-- **Share** a playlist, and everyone with an account can play it and change its songs. Only you can rename or delete it.
+- **Share** a playlist with everyone, or with the people you choose. They can play it and change its songs. Only you can rename or delete it.
+- **Cover** gives a playlist the picture of one of its albums. Otherwise it shows the first four.
 - Save the current queue as a playlist.
 - **Export** a playlist as an M3U file for another music player, or bring one along: **New playlist → Import a file**. It finds the songs you have and lists the ones you don't.
 
@@ -58,6 +59,7 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 ## Player extras
 
 - Sleep timer: the music fades out at the end (on iPhones and iPads it just stops), and in the last minute you can add 15 more.
+- **Listen together**, from the player's ⋮ menu: others with an account hear your queue on their own devices, in step, and can add songs. Invite them, send the link, or they join from **My Media → Music**. Not on a TV or speaker.
 - Playback speed, repeat, and dragging the queue into order.
 - **Even volume** (in the ⋮ menu) turns loud songs down, so all sound about as loud. A song you play for the first time may need a moment to be measured. Not on iPhones and iPads.
 - **Crossfade** (in the ⋮ menu) lets songs overlap by 3, 6 or 10 seconds, except songs of one album in a row. Not on iPhones and iPads.

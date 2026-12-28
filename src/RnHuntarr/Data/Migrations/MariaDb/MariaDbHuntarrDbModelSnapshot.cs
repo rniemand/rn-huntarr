@@ -1649,6 +1649,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("shared");
 
+                    b.Property<string>("SharedWith")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("shared_with");
+
                     b.Property<int>("UserId")
                         .HasColumnType("int")
                         .HasColumnName("user_id");
@@ -2320,12 +2325,68 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.SavedMoment", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("note");
+
+                    b.Property<double>("Position")
+                        .HasColumnType("double")
+                        .HasColumnName("position");
+
+                    b.Property<int>("SeriesId")
+                        .HasColumnType("int")
+                        .HasColumnName("series_id");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("saved_moments", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.SavedQueue", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint")
                         .HasColumnName("id");
+
+                    b.Property<string>("Cover")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("cover");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
@@ -2343,6 +2404,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<bool>("Shared")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("shared");
+
+                    b.Property<string>("SharedWith")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("shared_with");
 
                     b.Property<int>("TrackCount")
                         .HasColumnType("int")
@@ -2925,6 +2991,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("varchar(64)")
                         .HasColumnName("calendar_key");
 
+                    b.Property<string>("Colour")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("colour");
+
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
@@ -2932,6 +3004,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<int?>("DailyMinutes")
                         .HasColumnType("int")
                         .HasColumnName("daily_minutes");
+
+                    b.Property<string>("Icon")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("varchar(20)")
+                        .HasColumnName("icon");
 
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("datetime(6)")

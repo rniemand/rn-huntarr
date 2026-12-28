@@ -11,7 +11,7 @@ public static partial class UserAccess
 
     public static readonly IReadOnlySet<string> OpenToUsers = new HashSet<string>
     {
-        "GET /api/user", "PUT /api/user/username", ChangePassword, "POST /api/user/2fa/setup", "POST /api/user/2fa/verify", "POST /api/user/2fa/disable",
+        "GET /api/user", "GET /api/accounts", "PUT /api/user/look", "PUT /api/user/username", ChangePassword, "POST /api/user/2fa/setup", "POST /api/user/2fa/verify", "POST /api/user/2fa/disable",
         "GET /api/user/sessions", "DELETE /api/user/sessions", "DELETE /api/user/sessions/{sessionId}", "GET /api/user/passkeys", "POST /api/user/passkeys", "POST /api/user/passkeys/challenge", "DELETE /api/user/passkeys/{passkeyId}", "GET /api/user/tv/{code}", "POST /api/user/tv/{code}", // AUTH-08, 09
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
@@ -48,6 +48,9 @@ public static partial class UserAccess
         "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "POST /api/media/picks/{code}/watch", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
         "GET /api/media/invite/{what}/{code}", "POST /api/media/invite/{what}/{code}", // MEDIA-83
         "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",
+        "GET /api/media/moments", "POST /api/media/moments", "DELETE /api/media/moments/{momentId}", "POST /api/media/moments/{momentId}/restore", // WATCH-65
+        "POST /api/media/history/import", // MEDIA-90
+        "GET /api/listen-together", "POST /api/listen-together", "POST /api/listen-together/{code}", "GET /api/listen-together/{code}/events", // PLAY-47
         $"POST {I}/videofiles/{{fileId}}/subtitles", $"POST {I}/videofiles/{{fileId}}/subtitles/file", $"GET {I}/videofiles/{{fileId}}/download", $"GET {I}/series/{{seriesId}}/seasons/{{season}}/download",
         // music
         "GET /api/media/artists", "GET /api/media/albums", "GET /api/media/{id}/artists/{artistId}", "GET /api/media/{id}/albums/{albumId}",
@@ -61,7 +64,7 @@ public static partial class UserAccess
         "GET /api/skipped-artists", $"PUT {I}/skipped-artists/{{artistId}}", $"DELETE {I}/skipped-artists/{{artistId}}",
         "GET /api/skipped-albums", $"PUT {I}/skipped-albums/{{albumId}}", $"DELETE {I}/skipped-albums/{{albumId}}",
         "GET /api/saved-queues", "GET /api/saved-queues/{id}", "POST /api/saved-queues", "PUT /api/saved-queues/{id}",
-        "POST /api/saved-queues/{id}/tracks", "DELETE /api/saved-queues/{id}", "GET /api/saved-queues/{id}/m3u", "POST /api/saved-queues/m3u",
+        "POST /api/saved-queues/{id}/tracks", "DELETE /api/saved-queues/{id}", "GET /api/saved-queues/{id}/m3u", "PUT /api/saved-queues/{id}/cover", "POST /api/saved-queues/m3u",
     };
 
     /// <summary>USERS-18: the one endpoint for an account that must change its password.</summary>

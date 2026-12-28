@@ -13,6 +13,10 @@ public sealed class SavedQueue
     public string? RulesJson { get; set; }
     /// <summary>QUEUE-25: everyone with an account sees it, plays it and changes its songs.</summary>
     public bool Shared { get; set; }
+    /// <summary>MEDIA-91: the accounts it is shared with (<see cref="SharedWith"/>); empty: all.</summary>
+    public string SharedWith { get; set; } = "";
+    /// <summary>QUEUE-28: the album whose picture it has, as "{instance}/{album}"; empty: made from its songs.</summary>
+    public string Cover { get; set; } = "";
     public DateTime CreatedAt { get; set; }
     public DateTime UpdatedAt { get; set; }
 }

@@ -13,6 +13,7 @@
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import Modal from '../../components/Modal.svelte';
   import Pager from '../../components/Pager.svelte';
+  import ImportHistory from '../../components/media/ImportHistory.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
 
@@ -108,7 +109,7 @@
 
 <MediaHeader>
   {#if of !== null}<div class="page-head"><h1>{data?.username ? `What ${data.username} watched` : 'Watch history'}</h1><a href="/users">Users</a></div>
-  {:else}<div class="page-head"><h1>Watch history</h1><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>{/if}
+  {:else}<div class="page-head"><h1>Watch history</h1><div class="tools"><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" /><IconButton labelled sameTab icon={icons.playlistAdd} href="/media/moments" label="Your moments: places in videos you saved" text="Your moments" /><ImportHistory onimported={() => void load(1)} />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div></div>{/if}
   {#if data?.seen}<p class="muted">The admins can see this list too, as your account has an age limit or a screen time.</p>{/if}
   {#if data && (data.total || search)}<input type="search" class="find" aria-label="Search the history" placeholder="Search by title" maxlength="200" bind:value={search} oninput={typed} />{/if}
   <MediaUnreachable list={data?.unreachable} />
@@ -158,8 +159,8 @@
   .find { width: 100%; max-width: 25rem; }
   h2 { margin: 1.25rem 0 0.4rem; font-size: 1rem; }
   ul { list-style: none; margin: 0; padding: 0; max-width: 50rem; }
-  li { display: flex; align-items: center; gap: 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); }
-  a { flex: 1; min-width: 0; display: flex; align-items: center; gap: 0.75rem; color: inherit; text-decoration: none; }
+  li { display: flex; flex-wrap: wrap; /* UI-84: large text on a phone */ justify-content: flex-end; align-items: center; gap: 0.75rem; padding: 0.4rem 0; border-bottom: 1px solid var(--border); }
+  li a { flex: 1 1 8rem; min-width: 0; display: flex; align-items: center; gap: 0.75rem; color: inherit; text-decoration: none; }
   li :global(.icon-btn) { flex: none; }
   img, .blank { flex: none; width: 2.75rem; aspect-ratio: 2 / 3; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2); }
   .what { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 0.1rem; overflow-wrap: anywhere; }

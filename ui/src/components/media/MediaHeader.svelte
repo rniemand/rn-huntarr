@@ -20,6 +20,7 @@
   import FoundPeople from './FoundPeople.svelte';
   import MediaTiles from './MediaTiles.svelte';
   import { formatCount } from '../../lib/count';
+  import { recentSearches, saveSearches, withSearch } from '../../lib/recent';
 
   // MEDIA-02/10/25: My Media's links and search box. While something is searched, the results stand in for the page.
   let { children }: { children: Snippet } = $props();
@@ -35,7 +36,7 @@
   $effect(() => { if (untrack(() => !phoneVideos.list)) loadPhoneVideos().catch(() => {}); });
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
-  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : route.path === '/media/viewing' || route.path === '/media/thumbs' ? '/media/history' : route.path === '/media/listening' ? '/media/music' : route.path === '/media/following' && videos ? '/media/shows' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
+  const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : ['/media/viewing', '/media/thumbs', '/media/moments'].includes(route.path) ? '/media/history' : route.path === '/media/listening' ? '/media/music' : route.path === '/media/following' && videos ? '/media/shows' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);
 
   // MEDIA-48
   const fresh = $derived(mediaNews(session.role === 'admin'));
@@ -56,6 +57,9 @@
     else url.searchParams.delete('q');
     if (url.href !== location.href) history.replaceState(history.state, '', url);
   });
+  // MEDIA-92: kept once it is done with: Enter, or going to what was found
+  let recent = $state.raw(recentSearches());
+  let looking = $state(false);
   const searching = $derived(!!text.trim());
   const music = $derived(has('lidarr'));
   let reading = $state(0);
@@ -96,8 +100,18 @@
       <a {href} aria-current={here === href ? (href === route.path ? 'page' : 'true') : undefined} onclick={() => (text = '')}>{label}{#if counts[href]?.[0]}<span class="badge count" aria-label={counts[href][1]}>{formatCount(counts[href][0])}</span>{/if}</a>
     {/each}
   </nav>
-  <input type="search" placeholder={`Search ${kinds}`} aria-label={`Search ${kinds}`} bind:value={text}
-    onkeydown={(e) => { if (e.key === 'Escape') text = ''; }} />
+  <search onfocusin={() => (looking = true)} onfocusout={(e) => { if (!(e.relatedTarget instanceof Node && e.currentTarget.contains(e.relatedTarget))) looking = false; }}>
+    <input type="search" placeholder={`Search ${kinds}`} aria-label={`Search ${kinds}`} bind:value={text} onclick={() => (looking = true)}
+      onchange={() => (recent = saveSearches(withSearch(recent, text)))} onkeydown={(e) => { if (e.key === 'Escape') [text, looking] = ['', false]; }} />
+    {#if looking && !text && recent.length}
+      <!-- the press must not take the focus from the box: that would close this first -->
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <div class="recent" role="group" aria-label="Recent searches" onpointerdown={(e) => e.preventDefault()} onmousedown={(e) => e.preventDefault()}>
+        {#each recent as r (r)}<button type="button" onclick={() => { text = r; recent = saveSearches(withSearch(recent, r)); }}>{r}</button>{/each}
+        <button type="button" class="link" onclick={() => (recent = saveSearches([]))}>Clear recent searches</button>
+      </div>
+    {/if}
+  </search>
 </div>
 
 {#snippet singing()}
@@ -140,9 +154,14 @@
   nav a[aria-current] { background: color-mix(in srgb, var(--accent) 18%, var(--panel)); color: var(--text); }
   .count { margin-left: 0.4rem; color: var(--accent); }
   .ask { margin-top: 1.25rem; }
-  input { flex: 0 1 15rem; min-width: 0; }
+  search { position: relative; flex: 0 1 15rem; min-width: 0; }
+  search input { width: 100%; }
+  .recent { position: absolute; z-index: 3; top: calc(100% + 0.25rem); left: 0; right: 0; display: grid; padding: 0.3rem; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); box-shadow: 0 10px 28px rgb(0 0 0 / 0.35); }
+  .recent button { justify-content: flex-start; min-width: 0; padding: 0.45rem 0.6rem; border: none; background: none; color: inherit; text-align: left; overflow-wrap: anywhere; }
+  .recent button:is(:hover, :focus-visible) { background: var(--panel-2); }
+  .recent .link { color: var(--accent); }
   @media (max-width: 768px) {
     nav a { min-height: 44px; }
-    input { flex: 1 1 14rem; }
+    search { flex: 1 1 14rem; }
   }
 </style>

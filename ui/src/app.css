@@ -22,11 +22,15 @@
   --ring: 0 0 0 3px color-mix(in srgb, var(--accent) 30%, transparent);
   --ease: 0.14s ease;
   font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  font-size: 15px;
+  font-size: 93.75%; /* 15px where the browser's own text size is untouched (UI-84) */
   line-height: 1.5;
   background: var(--bg);
   color: var(--text);
 }
+
+/* UI-84 */
+:root[data-text='large'] { font-size: 108%; }
+:root[data-text='larger'] { font-size: 125%; }
 
 /* UI-13: the light theme, picked with the sidebar toggle; only the colours change. */
 :root[data-theme='light'] {

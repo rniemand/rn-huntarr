@@ -16,6 +16,7 @@
   import Recommend from '../components/media/Recommend.svelte';
   import AfterFilm from '../components/media/AfterFilm.svelte';
   import AskTime from '../components/media/AskTime.svelte';
+  import SaveMoment from '../components/media/SaveMoment.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import Toasts from '../components/Toasts.svelte';
   import WatchControls from '../components/WatchControls.svelte';
@@ -35,12 +36,23 @@
   let waited = false;
   function openReport() {
     report = { item, title: [shown.title, shown.detail].filter(Boolean).join(' ') || 'this video', about: !error && video && video.currentTime >= 1 ? `At ${clock(video.currentTime)}: ` : '', first: error ? 'broken' : 'subtitles' };
-    waited = !!video && !video.paused && !party;
-    if (waited) video!.pause();
+    hold();
     reporting = true;
   }
+  function hold() {
+    waited = !!video && !video.paused && !party;
+    if (waited) video!.pause();
+  }
+  // WATCH-65
+  let noting = $state(false);
+  let keep = $state({ item: '', title: '', at: 0 });
+  function openKeep(at: number) {
+    keep = { item, title: [shown.title, shown.detail].filter(Boolean).join(' '), at };
+    hold();
+    noting = true;
+  }
   $effect(() => {
-    if (reporting || !waited) return;
+    if (reporting || noting || !waited) return;
     waited = false;
     video?.play().catch(() => {});
   });
@@ -659,7 +671,7 @@
   </div>
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} poster={shown.poster} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
-      next={following} follows={shown.next ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
+      next={following} follows={shown.next ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} onkeep={openKeep} reporting={reporting || noting} onfind={shown.file_id ? find : null}
       subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} seconds={alongside(shown.subtitles, subtitle ?? null)} {second} onsecond={setSecond} single={own} oneverywhere={everywhere}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} height={height && shown.heights.includes(height) ? height : null} kept={shown.mode !== 'converted'} onheight={resize} onlower={(to) => resize(to, false)}
@@ -669,6 +681,7 @@
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
       onsaid={reads || moment ? whatSaid : null} {late} onlate={shift} {tv} {onTv} ontv={setTv} oncast={toTv} />
   {/if}
+  <SaveMoment bind:open={noting} {id} itemId={keep.item} title={keep.title} at={keep.at} />
   <ReportProblem bare bind:open={reporting} {id} itemId={report.item} title={report.title} about={report.about} first={report.first} />
   {#if left !== null && !error}
     <div class="problem next">

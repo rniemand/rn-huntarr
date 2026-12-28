@@ -59,6 +59,7 @@ export const player = $state({
   continuous: saved?.continuous ?? null, // PLAY-11: the Lidarr instance continuous mode picks random songs from, LIKED, or null
   picked: saved?.picked ?? null, // PLAY-31: narrows continuous play from the instance it names
   repeat: saved?.repeat ?? ('off' as Repeat),
+  room: false, // PLAY-47: others hear this queue too (not saved)
   ended: false, // PLAY-20: the last song played to the end (not saved): the player offers to keep the music going
 });
 
@@ -83,7 +84,7 @@ export function save(position = player.position) {
 /** QUEUE-26: music was listened to on another device (or in another tab) since: the queue and the place in it are taken over, unless it plays here.
  *  True: the song may be the same, but at another place. */
 export async function takeOver(): Promise<boolean> {
-  if (!player.paused) return false;
+  if (!player.paused || player.room) return false;
   await pullSome([storageKey, positionKey]);
   if (!player.paused || stored() === mine) return false;
   const [now, was] = [read(), current()];
@@ -187,6 +188,7 @@ export function remove(index: number) {
 
 /** PLAY-17: the next repeat mode: off → all → one → off. */
 export function cycleRepeat() {
+  if (player.room) return 'off'; // PLAY-47: every player would put the song back
   player.repeat = player.repeat === 'off' ? 'all' : player.repeat === 'all' ? 'one' : 'off';
   save();
   return player.repeat;

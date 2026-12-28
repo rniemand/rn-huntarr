@@ -10,6 +10,7 @@
   import { titles as library } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
   import IconButton from '../../components/IconButton.svelte';
+  import Who from '../../components/Who.svelte';
   import InvitePeople from '../../components/media/InvitePeople.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
@@ -148,7 +149,7 @@
       <button class="primary" disabled={busy}>Start</button>
     </form>
   {:else}
-    <p class="room"><span role="status">{#if others}{names(now.members.map((m) => m.name))}{:else}Waiting for somebody to join: they open My Media and press <strong>Join in</strong>, or use your link.{/if}</span>
+    <p class="room"><span role="status">{#if others}<span class="here">{#each now.members as m, i (i)}<Who name={m.name} />{/each}</span>{:else}Waiting for somebody to join: they open My Media and press <strong>Join in</strong>, or use your link.{/if}</span>
       <ShareTitle path={`/media/pick?code=${code}`} title="this choice" />
       {#if !now.match}<InvitePeople what="pick" {code} />{/if}
       <button type="button" onclick={() => leave()}>Leave</button></p>
@@ -184,6 +185,7 @@
 
 <style>
   .room { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; }
+  .here { display: flex; flex-wrap: wrap; gap: 0.4rem 1rem; }
   form { display: flex; flex-flow: row wrap; align-items: end; gap: 1rem; }
   form .check { min-height: 44px; }
   .one { max-width: 22rem; margin: 0 auto 0.75rem; padding: 1rem; text-align: center; touch-action: pan-y; user-select: none; }

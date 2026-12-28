@@ -40,6 +40,8 @@
   import { streamOf } from '../lib/offline.svelte';
   import { music, qualities, qualityName, setMusicQuality, type MusicQuality } from '../lib/quality.svelte';
   import { blends, crossfades, levels, savedCrossfade, saveCrossfade, sleepLevel } from '../lib/crossfade';
+  import { listening, listenWith } from '../lib/listen.svelte';
+  import ListenTogether from './ListenTogether.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
 
@@ -80,6 +82,7 @@
   });
   async function toSpeaker(device: string, over: boolean) {
     if (speaker) setSpeaker(false);
+    listening.leave();
     await castMusic(device, time, over);
     choosing = '';
   }
@@ -98,6 +101,7 @@
   let speakerReady = $state(false); // the browser only offers its list for a song that is loading
   const asked = new Set<string>();
   function setSpeaker(on: boolean) {
+    listening.leave(); // PLAY-47: it can't keep step there
     player.position = time; // the other element goes on from here
     asked.clear();
     [speaker, there, speakerReady, speakerUrls, speakerProblem, fading] = [on, false, false, {}, '', null];
@@ -198,7 +202,7 @@
     if (player.paused) return void (a.paused || a.pause());
     // PLAY-28: an element that failed (here, or while it preloaded) plays nothing until it loads again: try once more, from the same place
     if (a.error) untrack(() => { player.position ||= time; a.load(); });
-    if (a.paused) a.play().catch((e) => { if (e?.name === 'NotAllowedError') player.paused = true; }); // the browser wants a click first
+    if (a.paused) a.play().catch((e) => { if (e?.name !== 'NotAllowedError') return; if (player.room) listening.leave('Your browser held the music back. Press play once, then join again.', false); player.paused = true; }); // the browser wants a click first
   });
   // A preloaded element already has its metadata when it becomes current.
   $effect(() => {
@@ -209,9 +213,18 @@
     if (!track) showQueue = false; // the queue emptied
   });
 
+  // PLAY-47
+  listenWith({ audio: () => (audio instanceof HTMLAudioElement ? audio : null), length: () => duration });
+  $effect(() => {
+    void [listening.code, player.index, player.paused, player.queue.map((q) => q.key)];
+    untrack(() => listening.noticed());
+  });
+  let listenMenu = $state(false);
+
   // Back where it was after a reload; later loads start at 0 (go() resets position).
   function loaded() {
-    if (audio && player.position > 0) audio.currentTime = player.position;
+    if (player.room) listening.step(true);
+    else if (audio && player.position > 0) audio.currentTime = player.position;
     player.position = 0;
     time = audio?.currentTime ?? 0;
     if (audio && track) loadPlaying(track, audio.duration);
@@ -232,6 +245,7 @@
       time = audio.currentTime;
     }
     fadeOver();
+    if (player.room) listening.step();
     if (audio && Date.now() - savedAt > 5000) {
       savedAt = Date.now();
       savePosition(audio.currentTime);
@@ -268,6 +282,7 @@
     const reason = status === 200 ? "Your browser can't play this file." : error;
     const reached = status !== 0; // else no other song would play either
     if (track?.key !== song.key) return; // moved on meanwhile
+    if (player.room && listening.members.length > 1) return void toast(`${song.title} doesn't play here: ${reason}`, false); // PLAY-47: it does for the others
     const following = player.index + 1 < player.queue.length ? player.index + 1 : player.repeat === 'all' && player.queue.length > 1 ? 0 : -1;
     if (!player.paused && reached && following >= 0 && ++failures < MAX_FAILURES) {
       toast(`Skipped ${song.title}: ${reason}`, false);
@@ -326,7 +341,7 @@
   let fadeLeft = $state(0); // seconds of it
   function fadeOver() {
     const following = player.queue[player.index + 1];
-    if (!evenable || speaker || farAudio || !crossfade || !track || !audio || player.repeat === 'one' || sleep === 'end' || fading || !blends(track, following, duration, crossfade)) return;
+    if (!evenable || speaker || farAudio || !crossfade || player.room || !track || !audio || player.repeat === 'one' || sleep === 'end' || fading || !blends(track, following, duration, crossfade)) return;
     const left = (duration - audio.currentTime) / rate;
     if (left > crossfade || left < 0.5 || (elements[following.key]?.readyState ?? 0) < 3) return; // the next one isn't here yet: it starts after this one, as without
     [fading, fadeLeft] = [{ song: track, to: following.key, seconds: left }, left];
@@ -395,7 +410,7 @@
 
   // PLAY-17: repeat (off / the queue / this song) and shuffle the songs still to come.
   const repeatNames = { off: 'Repeat is off', all: 'Repeating the queue', one: 'Repeating this song' } as const;
-  const repeat = () => toast(repeatNames[cycleRepeat()]);
+  const repeat = () => { const to = cycleRepeat(); toast(player.room ? 'Repeat is off while you listen together.' : repeatNames[to], !player.room); };
   function shuffleRest() {
     const n = shuffleUpcoming();
     toast(n > 1 ? `Shuffled the next ${formatCount(n)} songs.` : 'Nothing to shuffle: no songs after this one.', n > 1);
@@ -429,6 +444,7 @@
     toast(`Music quality: ${qualityName().toLowerCase()}, from the next song on.`);
   }
   function slept() {
+    listening.leave('You stopped listening together.'); // the others go on
     sleep = cutOff = sleepSaid = null;
     player.paused = true;
     toast('Sleep timer: the music is paused.');
@@ -459,13 +475,13 @@
   $effect(() => {
     if (!audio) return; // a new element per song: it gets the speed too (defaultPlaybackRate survives the load)
     audio.defaultPlaybackRate = rate;
-    audio.playbackRate = rate;
+    if (!player.room) audio.playbackRate = rate; // PLAY-47: there it is what keeps them in step
   });
   $effect(() => localStorage.setItem(rateKey, String(rate)));
   function setRate(to: number) {
     choosing = '';
     rate = to;
-    toast(`Playback speed ${rate}×.`);
+    toast(`Playback speed ${rate}×${player.room ? ', once you listen by yourself again' : ''}.`);
   }
   // PLAY-24: the song's title and album open the album page, its artist the artist page.
   // SKIP-01/02: leave the song's artist or album out of Shuffle and continuous play.
@@ -505,6 +521,7 @@
   function ended() {
     heard.key = ''; // on repeat, the next time round is another play
     if (sleep === 'end') {
+      listening.leave('You stopped listening together.');
       finished();
       return slept();
     }
@@ -671,6 +688,9 @@
       onclick={() => setContinuous(player.continuous ? null : track!.instanceId)} />
   </span>
 {/snippet}
+{#snippet roomButton()}
+  <span class="on"><IconButton plain icon={icons.users} label={`Listening together: ${listening.members.join(', ')}`} onclick={() => (listenMenu = true)} /></span>
+{/snippet}
 {#snippet sleepButton()}
   <span class:on={sleep !== null}>
     <IconButton plain icon={icons.sleep} label={`${sleepName()}. Change`} onclick={() => choose('sleep')} />
@@ -707,7 +727,7 @@
 
 <!-- PLAY-32, 36: everything but the everyday controls, by name -->
 {#snippet moreMenuButton()}
-  <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1 || speaker || far} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
+  <button type="button" class="icon-btn plain" class:tint={player.continuous || sleep !== null || rate !== 1 || speaker || far || player.room} popovertarget="player-more" bind:this={moreButton} aria-label="More player controls" use:tip={'More'}>
     <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.more}")`}></span>
   </button>
 {/snippet}
@@ -718,6 +738,7 @@
       <hr />
     {/if}
     {@render moreItem(icons.radio, 'Start a radio…', () => { closeMore(); showRadio = true; })}
+    {@render moreItem(icons.users, 'Listen together…', () => { closeMore(); listenMenu = true; }, player.room ? `${listening.members.length} here` : 'Off', player.room)}
     {@render moreItem(icons.pickSongs, 'Pick songs to play…', () => { closeMore(); picker?.show(); })}
     {@render moreItem(icons.continuous, 'Continuous play', () => setContinuous(player.continuous ? null : track!.instanceId), player.continuous ? 'On' : 'Off', !!player.continuous)}
     {#if track!.artistId}{@render moreItem(icons.skipArtist, 'Skip this artist in shuffle', skipArtist, artistSkipped ? 'On' : 'Off', artistSkipped)}{/if}
@@ -769,6 +790,7 @@
       <!-- PLAY-32: these three are set in the ⋮ menu, and shown here only while on -->
       <span class="active">
         {#if far}<span class="on"><IconButton plain icon={icons.cast} label={`Playing on ${far.device}`} onclick={() => choose('speaker')} /></span>{/if}
+        {#if player.room}{@render roomButton()}{/if}
         {#if player.continuous}{@render continuousButton()}{/if}
         {#if sleep !== null}{@render sleepButton()}{/if}
         {#if rate !== 1}{@render rateButton()}{/if}
@@ -822,6 +844,7 @@
       {@render transport(true)}
       <div class="tools">
         {#if far}<span class="on"><IconButton plain icon={icons.cast} label={`Playing on ${far.device}`} onclick={() => choose('speaker')} /></span>{/if}
+        {#if player.room}{@render roomButton()}{/if}
         {@render lyricsButton()}
         {@render queueButton()}
         {@render shuffleButton()}
@@ -847,6 +870,7 @@
       onplay={() => { if (live) player.paused = false; }}
       onplaying={() => { if (live) failures = 0; if (live && track && track.key !== lastPlayed) { lastPlayed = track.key; played(track); } }}
       onpause={(e) => { if (live && !e.currentTarget.error) { /* Chrome also pauses one that failed: failed() decides that */ player.paused = true; savePosition(e.currentTarget.currentTime); } }}
+      onseeking={() => live && player.room && listening.sought()} onseeked={() => live && listening.arrived()}
       onended={() => live && ended()} onerror={() => live && failed()}></audio>
   {/each}
 {/if}
@@ -886,6 +910,8 @@
     {/if}
   </div>
 </Modal>
+
+<Modal bind:open={listenMenu} title="Listen together"><ListenTogether onjoined={() => (listenMenu = false)} /></Modal>
 
 <Modal bind:open={showRadio} title="Start a radio">
   {#if track}

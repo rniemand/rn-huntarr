@@ -70,6 +70,7 @@ public class HuntarrDb : DbContext
     public DbSet<NamedListItem> NamedListItems => Set<NamedListItem>();
     public DbSet<UserSession> UserSessions => Set<UserSession>();
     public DbSet<PhoneVideo> PhoneVideos => Set<PhoneVideo>();
+    public DbSet<SavedMoment> SavedMoments => Set<SavedMoment>();
     public DbSet<ListNews> ListNews => Set<ListNews>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
     public DbSet<Passkey> Passkeys => Set<Passkey>();
@@ -136,6 +137,7 @@ public class HuntarrDb : DbContext
         b.Entity<DiskSample>().ToTable("disk_samples").HasIndex(s => new { s.InstanceId, s.Day });
         b.Entity<NamedList>().ToTable("named_lists").HasIndex(l => l.UserId);
         b.Entity<NamedListItem>().ToTable("named_list_items").HasIndex(l => new { l.ListId, l.InstanceId, l.ItemId }).IsUnique();
+        b.Entity<SavedMoment>().ToTable("saved_moments").HasIndex(m => m.UserId);
         b.Entity<ListNews>().ToTable("list_news").HasIndex(n => n.UserId);
         b.Entity<UserSession>().ToTable("user_sessions").HasIndex(s => s.UserId);
         b.Entity<UserSession>().Property(s => s.Id).ValueGeneratedNever();
@@ -178,6 +180,9 @@ public class HuntarrDb : DbContext
         b.Entity<NotificationTarget>().ToTable("notification_targets");
         b.Entity<User>().ToTable("user").HasIndex(u => u.Username).IsUnique();
         b.Entity<User>().Property(u => u.CalendarKey).HasMaxLength(64);
+        b.Entity<User>().Property(u => u.Colour).HasMaxLength(20);
+        b.Entity<User>().Property(u => u.Icon).HasMaxLength(20);
+        b.Entity<SavedQueue>().Property(q => q.Cover).HasMaxLength(64);
 
         foreach (var entity in b.Model.GetEntityTypes())
         {

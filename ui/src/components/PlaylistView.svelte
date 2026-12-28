@@ -21,6 +21,10 @@
   import RatingStars from './RatingStars.svelte';
   import PlayCount from './PlayCount.svelte';
   import { SongSort, songColumns } from '../lib/songSort.svelte';
+  import { shareBody, shareOf, shareReady, sharingText, type Share } from '../lib/sharing';
+  import { albumCover } from '../lib/listen';
+  import PlaylistCover from './PlaylistCover.svelte';
+  import ShareWith from './ShareWith.svelte';
   import Modal from './Modal.svelte';
   import SongPager from './SongPager.svelte';
   import { Paged, listView } from '../lib/paged.svelte';
@@ -41,7 +45,8 @@
   let error = $state('');
   let busy = $state(false);
   let rules = $state<AutoRules | null>(null); // QUEUE-24: it fills itself, so its songs can't be changed here
-  let shared = $state(false); // QUEUE-25
+  let share = $state.raw<Share>(shareOf()); // QUEUE-25, MEDIA-91
+  let sharing = $state<Share | null>(null); // being picked
   let owner = $state<string | null>(null); // another's: only its songs can be changed
   let saving: Promise<unknown> = Promise.resolve();
   let n = 0;
@@ -51,13 +56,13 @@
   let latest = 0; // a load that a newer load or a save has overtaken is dropped
   function load() {
     const mine = ++latest;
-    return get<{ name: string; tracks: SavedTrack[]; errors: string[]; updated_at: string; rules: AutoRules | null; shared: boolean; owner: string | null }>(`/api/saved-queues/${id}`)
+    return get<{ name: string; tracks: SavedTrack[]; errors: string[]; updated_at: string; rules: AutoRules | null; shared: boolean; shared_with: number[] | null; owner: string | null; cover: Cover | null }>(`/api/saved-queues/${id}`)
       .then((q) => {
         if (mine !== latest) return;
         if (name === savedName) name = q.name; // else a new name is being typed
         [savedName, errors, error, version] = [q.name, q.errors, '', q.updated_at];
         rules = q.rules;
-        [shared, owner] = [q.shared, q.owner];
+        [share, owner, own] = [shareOf(q.shared, q.shared_with), q.owner, q.cover];
         rows = q.tracks.map((song) => ({ key: n++, song }));
       })
       .catch((e) => {
@@ -74,18 +79,18 @@
   });
 
   /** Saves the playlist as `next` (shown at once; reloaded if the save fails). */
-  async function save(next: Row[], newName = savedName, share = shared) {
+  async function save(next: Row[], newName = savedName, sharedWith = share) {
     if (busy) return false;
     const before = rows;
     latest++;
     rows = next;
     busy = true;
     try {
-      const request = put<Playlist>(`/api/saved-queues/${id}`, { name: newName, tracks: rules ? [] : next.map((r) => savedOf(r.song)), updated_at: version, ...(rules && { rules }), ...(!owner && { shared: share }) });
+      const request = put<Playlist>(`/api/saved-queues/${id}`, { name: newName, tracks: rules ? [] : next.map((r) => savedOf(r.song)), updated_at: version, ...(rules && { rules }), ...(!owner && shareBody(sharedWith)) });
       saving = request.catch(() => {});
       const saved = await request;
       version = saved.updated_at;
-      [savedName, name, shared] = [newName.trim(), newName.trim(), share];
+      [savedName, name, share] = [newName.trim(), newName.trim(), sharedWith];
       onchange();
       return true;
     } catch (e) {
@@ -98,7 +103,30 @@
     }
   }
   const rename = (e: SubmitEvent) => { e.preventDefault(); if (rows) save(rows, name).then((ok) => ok && toast('Renamed.')); };
-  const toggleShared = () => rows && save(rows, savedName, !shared).then((ok) => ok && toast(shared ? `Everyone with an account sees “${savedName}” now${rules ? '' : ', and can change its songs'}.` : `Only you see “${savedName}” now.`));
+  async function saveShare(e: SubmitEvent) {
+    e.preventDefault();
+    if (!rows || !sharing) return;
+    if (!(await save(rows, savedName, $state.snapshot(sharing)))) return;
+    sharing = null;
+    toast(share.to === 'me' ? `Only you see “${savedName}” now.` : `${share.to === 'all' ? 'Everyone with an account sees' : 'Those you chose see'} “${savedName}” now${rules ? '' : ', and can change its songs'}.`);
+  }
+  // QUEUE-28
+  interface Cover { instance_id: string; album_id: number }
+  let own = $state.raw<Cover | null>(null); // the album picked for it; null: made from its songs
+  let covering = $state(false);
+  const albums = $derived([...new Map((rows ?? []).filter((r) => r.song.album_id > 0).map(({ song: s }) => [`${s.instance_id}/${s.album_id}`, s])).values()]);
+  async function setCover(to: Cover | null) {
+    busy = true;
+    try {
+      await put(`/api/saved-queues/${id}/cover`, { instance_id: to?.instance_id ?? null, album_id: to?.album_id ?? null });
+      [own, covering] = [to && { instance_id: to.instance_id, album_id: to.album_id }, false];
+      onchange();
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      busy = false;
+    }
+  }
   let editing = $state<AutoRules | null>(null);
   async function saveRules(e: SubmitEvent) {
     e.preventDefault();
@@ -166,7 +194,7 @@
   let deleting = $state(false);
   async function deletePlaylist() {
     busy = true;
-    const gone = { name: savedName, tracks: rules ? [] : (rows ?? []).map((r) => savedOf(r.song)), ...(rules && { rules: $state.snapshot(rules) }), shared };
+    const gone = { name: savedName, tracks: rules ? [] : (rows ?? []).map((r) => savedOf(r.song)), ...(rules && { rules: $state.snapshot(rules) }), ...shareBody(share) };
     try {
       await api('DELETE', `/api/saved-queues/${id}`);
       deleting = false;
@@ -268,6 +296,7 @@
   <div class="skeleton" role="status" aria-label="Loading"></div>
 {:else}
   <form class="head" onsubmit={rename}>
+    <PlaylistCover covers={playlists.list?.find((p) => p.id === id)?.covers} icon={rules ? icons.autoPlaylist : icons.queue} large />
     {#if owner}<h2 class="name">{savedName}</h2><span class="muted small">{owner} shares this{rules ? '' : '; you can change its songs'}</span>
     {:else}<input class="name" bind:value={name} maxlength="100" aria-label="Playlist name" />{/if}
     {#if !owner && name.trim() !== savedName}
@@ -278,7 +307,8 @@
     <button type="button" disabled={busy} onclick={duplicate}>Duplicate</button>
     <button type="button" disabled={busy || !playable.length} title="Save it as an M3U file, for another music player" onclick={exportFile}>Export</button>
     {#if !owner}
-      <button type="button" aria-pressed={shared} disabled={busy} title="Everyone with an account sees it, and can change its songs" onclick={toggleShared}>{shared ? 'Shared' : 'Share'}</button>
+      {#if albums.length}<button type="button" disabled={busy} onclick={() => (covering = true)}>Cover</button>{/if}
+      <button type="button" aria-pressed={share.to !== 'me'} disabled={busy} onclick={() => (sharing = { ...share, users: [...share.users] })}>{sharingText({ shared: share.to !== 'me', shared_with: share.to === 'some' ? share.users : [] }) || 'Share'}</button>
       <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>
     {/if}
   </form>
@@ -385,8 +415,30 @@
   {/if}
 </Modal>
 
+<Modal bind:open={() => sharing !== null, (v) => { if (!v) sharing = null; }} title={`Share “${savedName}”`}>
+  {#if sharing}
+    <form onsubmit={saveShare}>
+      <ShareWith bind:share={sharing} can={rules ? 'play it' : 'change its songs'} />
+      <div class="actions">
+        <button type="button" onclick={() => (sharing = null)}>Cancel</button>
+        <button type="submit" class="primary" disabled={busy || !shareReady(sharing)}>Save</button>
+      </div>
+    </form>
+  {/if}
+</Modal>
+
+<Modal bind:open={covering} title="Cover">
+  <p class="muted small">Made from its albums, or the picture of one of them.</p>
+  <div class="covers">
+    <button type="button" class="link" aria-pressed={!own} disabled={busy} onclick={() => setCover(null)}><PlaylistCover covers={albums.slice(0, 4).map((a) => albumCover(a.instance_id, a.album_id))} icon={icons.queue} large /><span class="small">Its albums</span></button>
+    {#each albums as a (`${a.instance_id}/${a.album_id}`)}
+      <button type="button" class="link" aria-pressed={own?.instance_id === a.instance_id && own.album_id === a.album_id} disabled={busy} onclick={() => setCover(a)}><PlaylistCover covers={[albumCover(a.instance_id, a.album_id)]} icon={icons.queue} large /><span class="small">{a.album}</span></button>
+    {/each}
+  </div>
+</Modal>
+
 <Modal bind:open={deleting} title="Delete playlist">
-  <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)}){shared ? ', for everyone' : ''}?</p>
+  <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)}){share.to === 'me' ? '' : ', also for those it is shared with'}?</p>
   <div class="actions">
     <button type="button" onclick={() => (deleting = false)}>Cancel</button>
     <button type="button" class="danger" disabled={busy} onclick={deletePlaylist}>Delete</button>
@@ -397,6 +449,9 @@
   .head { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-bottom: 0.75rem; }
   .head .name { flex: 0 1 22rem; min-width: 10rem; font-size: 1.15rem; font-weight: 600; }
   .head .spacer { flex: 1; }
+  .covers { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 0.75rem; max-height: 60vh; overflow-y: auto; }
+  .covers button { display: grid; justify-items: center; align-content: start; gap: 0.35rem; padding: 0.4rem; border-radius: var(--radius-sm); color: inherit; text-align: center; overflow-wrap: anywhere; }
+  .covers button[aria-pressed='true'] { box-shadow: inset 0 0 0 2px var(--accent); }
   .tools { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; margin: 0.5rem 0; }
   .tools input[type='search'] { flex: 0 1 20rem; min-width: 10rem; }
   .add { display: inline-flex; align-items: center; gap: 0.4rem; }

@@ -16,9 +16,12 @@
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
 - **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
-- **Lists:** make your own beside My List, from **More** on a title's page. A shared list is everyone's to see and add to. A movie that isn't here yet can be on a list too.
+- **Lists:** make your own beside My List, from **More** on a title's page. Share it with everyone, or with the people you choose; they can add to it too. A movie that isn't here yet can be on a list too.
 - **Pick together**, on Movies and Shows: everybody says yes or no to the same titles on their own phone, and the first one you all like wins. Pick a genre or a length first if you like. **Invite** sends someone a message; others press **Join in** on My Media's Home, or use your link. **Watch together** then plays it on everybody's own device, in step.
 - **My List** for later, and **History** for what you watched and when. Each time you watched something is there. Removing the only time also marks it as not watched.
+- **Bring your history along:** **Import** on the History page takes the export of Trakt or Letterboxd (the zip as it came). It first shows what it found, then marks it as watched on the days you watched it.
+- **Your moments:** press R while something plays (**More → Save this moment** on a phone) to keep that place with a note. They are on the title's page, and under History.
+- **Search** offers what you searched for last. **Clear recent searches** forgets it.
 - **Watch again** on a show's page starts it over from the first episode; the dates stay in your history. A movie just plays again.
 - **Share**, under **More** on a title's page, sends its link; whoever opens it needs an account here.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.

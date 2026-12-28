@@ -22,6 +22,7 @@
   import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
+  import Moments from '../../components/media/Moments.svelte';
   import FromOthers from '../../components/media/FromOthers.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
@@ -126,6 +127,7 @@
       </div>
     </MediaHero>
     {#if known}<FromOthers url={`/media/movie/${id}/${movieId}`} watched={() => !!progress?.watched} onmarked={() => void reread()} />{/if}
+    <Moments of={{ instance: id, movie: movieId }} />
     <MoreLike {id} itemId={movieId} bind:trailer bind:makers />
   {/if}
 </MediaHeader>

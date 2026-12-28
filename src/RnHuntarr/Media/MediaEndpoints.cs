@@ -72,7 +72,7 @@ public static class MediaEndpoints
         var progress = await Progress(db, ctx, ct);
         var mine = await Listed(db, ctx, ct);
         var user = LikeEndpoints.UserId(ctx);
-        var onLists = (await db.NamedListItems.AsNoTracking().Where(x => db.NamedLists.Any(l => l.Id == x.ListId && (l.UserId == user || l.Shared))).Select(x => new { x.InstanceId, x.ItemId }).Distinct().ToListAsync(ct))
+        var onLists = (await db.NamedListItems.AsNoTracking().Where(x => db.NamedLists.Where(ListEndpoints.Seen(user)).Any(l => l.Id == x.ListId)).Select(x => new { x.InstanceId, x.ItemId }).Distinct().ToListAsync(ct))
             .ToLookup(x => x.InstanceId, x => x.ItemId);
         var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
         {

@@ -8,7 +8,7 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Notify;
 
 public sealed record InboxCount(int Unread);
-public sealed record InboxOut(long Id, string Kind, string Title, string Body, string Url, DateTimeOffset CreatedAt, bool Read, bool Reply = false);
+public sealed record InboxOut(long Id, string Kind, string Title, string Body, string Url, DateTimeOffset CreatedAt, bool Read, bool Reply = false, int? From = null); // From: USERS-44, the account that sent it
 /// <summary>MEDIA-89: What: "liked", or "done": watched or listened to it.</summary>
 public sealed record ReplyBody(string? What);
 /// <summary>MEDIA-67, 88: something here to tell others about, with its page. Rating: null for music, which has none.</summary>
@@ -116,7 +116,7 @@ public static class Inbox
             }, ct));
     }
 
-    private static InboxOut Out(InboxMessage m) => new(m.Id, m.Kind, m.Title, m.Body, m.Url, MediaPlan.Utc(m.CreatedAt), m.Read, m.Subject.Length > 0 && !m.Answered);
+    private static InboxOut Out(InboxMessage m) => new(m.Id, m.Kind, m.Title, m.Body, m.Url, MediaPlan.Utc(m.CreatedAt), m.Read, m.Subject.Length > 0 && !m.Answered, m.FromUser);
 
     /// <summary>One message to those picked of <paramref name="others"/>, unless they have it unread. <paramref name="subject"/>: MEDIA-89.</summary>
     private static async Task<IResult> Tell(HuntarrDb db, WebPush push, TimeProvider clock, HttpContext ctx, RecommendBody body, List<AccountName> others, string url, string did, string text, string subject, string again, CancellationToken ct)
@@ -159,6 +159,8 @@ public static class Inbox
         async Task<List<AccountName>> Away(IEnumerable<string> there, Func<int?, bool> sees) => [.. (await Others(db, ctx, sees, ct)).ExceptBy(there, o => o.Username)];
         if (what == "pick") // a title somebody may not see goes for all, so anyone can come
             return s.GetRequiredService<Picks>().Find(code)?.Now() is { } pick ? await then(await Away(pick.Members.Select(m => m.Name), _ => true), $"wants to pick a {pick.Kind} with you", $"/media/pick?code={pick.Code}") : gone;
+        if (what == "listen") // PLAY-47: music has no age limit
+            return s.GetRequiredService<ListenRooms>().Find(code)?.Now() is { } music ? await then(await Away(music.Members, _ => true), "invites you to listen to music together", $"/media/listen?code={music.Code}") : gone;
         if (what != "watch" || s.GetRequiredService<Together>().Find(code)?.Now() is not { } room) return gone;
         return await LibraryEndpoints.With(null, room.InstanceId, db, s.GetRequiredService<ArrClientFactory>(), ct, async (client, i) =>
         {

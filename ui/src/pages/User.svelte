@@ -13,6 +13,10 @@
   import Modal from '../components/Modal.svelte';
   import NewsList from '../components/NewsList.svelte';
   import { newsFor } from '../lib/whatsNew';
+  import { accounts, loadAccounts } from '../lib/accounts.svelte';
+  import { colours, pictures } from '../lib/looks';
+  import { savedTextSize, setTextSize, textSizes } from '../lib/textSize';
+  import Who from '../components/Who.svelte';
   import RemoteToggle from '../components/RemoteToggle.svelte';
   import InstallApp from '../components/InstallApp.svelte';
   import PushToggle from '../components/media/PushToggle.svelte';
@@ -35,8 +39,8 @@
 
   const tabs = [['account', 'Account'], ['twofa', 'Two-factor'], ['passkeys', 'Passkeys'], ['devices', 'Devices'], ['news', 'What’s new']] as const;
   let tab = $state<(typeof tabs)[number][0]>('account');
-  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'passkey' | 'passkey-off' | 'device' | 'devices'>('');
-  const titles = { name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
+  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'passkey' | 'passkey-off' | 'device' | 'devices' | 'look'>('');
+  const titles = { look: 'Your colour and picture', name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
 
   function openModal(which: typeof modal) {
     notes = {};
@@ -44,6 +48,22 @@
     namePassword = currentPassword = newPassword = confirmPassword = offPassword = offCode = passkeyName = passkeyPassword = '';
     modal = which;
   }
+  // USERS-44
+  const mine = $derived(accounts.list?.find((a) => a.username === user?.username));
+  let chosen = $state({ colour: '', icon: '' });
+  function pickLook() {
+    chosen = { colour: mine?.colour ?? '', icon: mine?.icon ?? '' };
+    openModal('look');
+  }
+  function saveLook(event: SubmitEvent) {
+    event.preventDefault();
+    act('look', async () => {
+      await put('/api/user/look', chosen);
+      await loadAccounts();
+      return 'Saved. Others see it beside your name.';
+    });
+  }
+  let textSize = $state<string>(savedTextSize()); // UI-84
   // A successful change closes its modal and says so.
   function done(text: string) {
     modal = '';
@@ -169,8 +189,18 @@
           <button onclick={() => openModal('name')}>Change</button>
         </div>
         <div class="row">
+          <div><span class="label">Colour and picture</span><Who name={user.username} /></div>
+          <button aria-label="Change your colour and picture" onclick={pickLook}>Change</button>
+        </div>
+        <div class="row">
           <div><span class="label">Password</span><span class="muted">••••••••</span></div>
           <button onclick={() => openModal('password')}>Change</button>
+        </div>
+      </section>
+      <section class="card rows">
+        <div class="row">
+          <div><strong>Text size</strong><span class="muted small">Makes everything larger, in this browser only.</span></div>
+          <select aria-label="Text size" bind:value={textSize} onchange={() => setTextSize(textSize)}>{#each textSizes as [v, name] (v)}<option value={v}>{name}</option>{/each}</select>
         </div>
       </section>
       <section class="card rows"><RemoteToggle /></section>
@@ -235,7 +265,22 @@
 {/if}
 
 <Modal bind:open={() => modal !== '', (v) => { if (!v) modal = ''; }} title={modal ? titles[modal] : ''}>
-  {#if modal === 'name'}
+  {#if modal === 'look'}
+    <form onsubmit={saveLook}>
+      <p class="preview"><Who name={user!.username} as={chosen} /></p>
+      <fieldset class="looks"><legend>Colour</legend>
+        {#each ['', ...Object.keys(colours)] as c (c)}<label title={c || 'By your name'}><input type="radio" name="colour" value={c} bind:group={chosen.colour} aria-label={c || 'By your name'} /><Who bare name={user!.username} as={{ colour: c, icon: '' }} /></label>{/each}
+      </fieldset>
+      <fieldset class="looks"><legend>Picture</legend>
+        {#each ['', ...Object.keys(pictures)] as p (p)}<label title={p || 'Your first letter'}><input type="radio" name="picture" value={p} bind:group={chosen.icon} aria-label={p || 'Your first letter'} /><Who bare name={user!.username} as={{ colour: chosen.colour, icon: p }} /></label>{/each}
+      </fieldset>
+      {#if notes.look}<p class="error small" role="alert">{notes.look.text}</p>{/if}
+      <div class="actions">
+        <button type="button" onclick={() => (modal = '')}>Cancel</button>
+        <button class="primary" disabled={busy}>Save</button>
+      </div>
+    </form>
+  {:else if modal === 'name'}
     <form onsubmit={changeName}>
       <label>New username <input bind:value={newName} autocomplete="username" minlength="3" maxlength="64" required /></label>
       {#if fieldError('name', 'username')}<p class="error small">{fieldError('name', 'username')}</p>{/if}
@@ -307,5 +352,11 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; }
   .row + .row { border-top: 1px solid var(--border); }
   .row > div { display: flex; flex-direction: column; gap: 0.2rem; }
+  .preview { font-size: 1.4rem; margin: 0; }
+  .looks { display: flex; flex-wrap: wrap; gap: 0.25rem; border: 0; margin: 0; padding: 0; }
+  .looks label { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-sm); font-size: 1.25rem; cursor: pointer; }
+  .looks input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+  .looks label:has(:checked) { box-shadow: inset 0 0 0 2px var(--accent); }
+  .looks label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
   .label { color: var(--muted); font-size: 0.85rem; font-weight: 500; }
 </style>

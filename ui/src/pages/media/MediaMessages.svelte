@@ -5,13 +5,16 @@
   import { navigate } from '../../lib/router.svelte';
   import { toast } from '../../lib/toast.svelte';
   import * as icons from '../../lib/icons';
+  import { nameOf, needAccounts } from '../../lib/accounts.svelte';
   import IconButton from '../../components/IconButton.svelte';
+  import Who from '../../components/Who.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import AnswerMessage from '../../components/media/AnswerMessage.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import PushToggle from '../../components/media/PushToggle.svelte';
 
   // NOTIFY-23: what this account was told, the newest first. Looking at the list doesn't make them read: opening one does.
+  needAccounts();
   let list = $state<InboxMessage[] | null>(null);
   let error = $state('');
   let busy = $state(false);
@@ -70,7 +73,7 @@
         {#each list as m (m.id)}
           <li class:unread={!m.read}>
             <div><a href={m.url} onclick={(e) => open(e, m)}>
-              <strong>{#if !m.read}<span class="dot" role="img" aria-label="Not read"></span>{/if}{m.title}</strong>
+              <strong>{#if !m.read}<span class="dot" role="img" aria-label="Not read"></span>{/if}{#if nameOf(m.from)}<Who bare name={nameOf(m.from)!} />{' '}{/if}{m.title}</strong>
               {#if m.body}<span>{m.body}</span>{/if}
               <span class="muted small">{when(m.created_at)}</span>
             </a>
