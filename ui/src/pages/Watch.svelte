@@ -18,7 +18,7 @@
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import Toasts from '../components/Toasts.svelte';
   import WatchControls from '../components/WatchControls.svelte';
-  import { autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, forMoment, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { timeLeft, alongside, secondOf, savedSecond, saveSecond, autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, forMoment, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -366,6 +366,34 @@
   const reading = $derived(said?.key ?? (burned ? null : subtitle));
   const text = $derived(stream && reading && stream.subtitles.some((t) => t.key === reading) ? `/api/watch/${stream.session}/subtitles/${reading}` : null);
   $effect(() => { subtitleState = text ? LOADING : ''; });
+  // WATCH-64: another language along with it; the browser puts it where there is room
+  let second = $state(savedSecond());
+  const other = $derived(said || burned || !text ? null : secondOf(stream!.subtitles, subtitle ?? null, second));
+  const otherText = $derived(other ? `/api/watch/${stream!.session}/subtitles/${other.key}` : null);
+  function setSecond(language: string) {
+    saveSecond((second = language));
+  }
+  function settleSecond(track: TextTrack) {
+    for (const cue of [...(track.cues ?? [])]) {
+      cue.startTime += other?.late ?? 0;
+      cue.endTime += other?.late ?? 0;
+      if (cue instanceof VTTCue) cue.text = `<c.second>${cue.text}</c>`;
+    }
+    raiseSecond();
+  }
+  const oursSecond = new WeakSet<TextTrackCue>();
+  /** Above the first, which can have two lines, when that was put higher. */
+  function raiseSecond() {
+    for (const cue of video?.querySelectorAll('track')[1]?.track.cues ?? []) {
+      if (!(cue instanceof VTTCue) || (cue.line !== 'auto' && !oursSecond.has(cue))) continue;
+      oursSecond.add(cue);
+      cue.line = raisedLine(cue.text, Number(look.height) && Number(look.height) + 2);
+    }
+  }
+  async function unreadSecond(url: string) {
+    const { error: why } = await whyNot(url);
+    if (url === otherText) toast(why, false);
+  }
   function showing(el: Element) {
     const { track } = el as HTMLTrackElement;
     track.mode = 'showing';
@@ -600,6 +628,9 @@
           {@attach showing} />
       {/if}
     {/key}
+    {#key otherText}
+      {#if otherText}<track kind="subtitles" src={otherText} label="Second subtitles" onload={(e) => settleSecond((e.currentTarget as HTMLTrackElement).track)} onerror={() => void unreadSecond(otherText)} {@attach showing} />{/if}
+    {/key}
   </video>
   {#if onTv && !error}<p class="on-tv" role="status">Playing on the TV</p>{/if}
   <div class="offers">
@@ -607,7 +638,7 @@
       <div class="resumed" role="status">{#if party.blocked}You are in. <button type="button" onclick={() => void video?.play().catch(() => {})}>Play along</button>{:else}<span class="pad">Waiting for {waitingFor}…</span>{/if}</div>
     {/if}
     {#if screen !== null && screen <= 300 && !error}
-      <div class="resumed" role="status"><span class="pad">{screen < 60 ? 'Less than a minute' : `${Math.round(screen / 60)} ${Math.round(screen / 60) === 1 ? 'minute' : 'minutes'}`} left for now</span> <AskTime asked={false} early /></div><!-- USERS-38, 41 -->
+      <div class="resumed" role="status"><span class="pad">{timeLeft(screen)}</span> <AskTime asked={false} early /></div><!-- USERS-38, 41 -->
     {/if}
     {#if soon && !error}
       <div class="resumed" role="status">The sleep timer stops this in a minute <button type="button" onclick={() => { sleepAt += 15 * 60_000; soon = false; }}>15 more minutes</button></div>
@@ -628,12 +659,12 @@
   {#if video}
     <WatchControls {video} length={shown.duration} title={shown.title} detail={shown.detail} poster={shown.poster} converted={!!stream && stream.mode !== 'direct'} failed={!!error}
       next={following} follows={shown.next ? 'episode' : 'title on the list'} onnext={goNext} {auto} onauto={setAuto} previous={shown.previous && named(shown.previous)} onprevious={() => go(shown.previous)} onclose={close} onreport={openReport} {reporting} onfind={shown.file_id ? find : null}
-      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} single={own} oneverywhere={everywhere}
+      subtitles={shown.subtitles} subtitle={subtitle ?? null} {subtitleState} onsubtitle={choose} seconds={alongside(shown.subtitles, subtitle ?? null)} {second} onsecond={setSecond} single={own} oneverywhere={everywhere}
       audioTracks={shown.audio_tracks} audioTrack={shown.audio_track} onaudio={listen}
       heights={shown.heights} height={height && shown.heights.includes(height) ? height : null} kept={shown.mode !== 'converted'} onheight={resize} onlower={(to) => resize(to, false)}
       {filled} onfilled={(on) => (filled = on)} pictures={stream && shown.pictures ? `/api/watch/${stream.session}/picture` : null}
       {party} onstart={together} onleave={apart}
-      {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); }} chapters={shown.chapters}
+      {sleep} {sleepAt} onsleep={setSleep} {cues} oncues={(size) => saveCueSize((cues = size))} {look} onlook={(to) => { saveCueLook((look = to)); raise(); raiseSecond(); }} chapters={shown.chapters}
       episodes={shown.series_id ? { id, series: shown.series_id, item, onpick: (item_id) => go({ item_id, code: '', title: null }) } : null}
       onsaid={reads || moment ? whatSaid : null} {late} onlate={shift} {tv} {onTv} ontv={setTv} oncast={toTv} />
   {/if}
@@ -683,6 +714,8 @@
   .watch[data-cue-color='yellow'] video::cue { color: #ffe14d; }
   .watch[data-cue-color='blue'] video::cue { color: #9fdcff; }
   .watch[data-cue-color='grey'] video::cue { color: #c4c9cf; }
+  video::cue(.second) { color: #ffd98a; }
+  .watch[data-cue-color='yellow'] video::cue(.second) { color: #fff; }
   .watch[data-cue-back='solid'] video::cue { background: #000; }
   .watch[data-cue-back='none'] video::cue { background: transparent; text-shadow: 0 0 2px #000, 0 0 2px #000, 1px 1px 3px #000, -1px -1px 3px #000, 1px -1px 3px #000, -1px 1px 3px #000; }
   /* above the controls while they show (Firefox has no such part: there they cover it) */

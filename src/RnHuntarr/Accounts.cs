@@ -44,7 +44,10 @@ public static class Accounts
     }
 
     /// <summary>Switching must not be a way around what an account can't do: to an admin's it asks for the password, and from one with an age limit or a screen time to any other.</summary>
-    public static bool NeedsPassword(User from, User to) => to.Role == UserRole.Admin || from.Role == UserRole.User && (from.MaxAge is not null || ScreenTime.Has(from));
+    public static bool NeedsPassword(User from, User to) => to.Role == UserRole.Admin || Limited(from);
+
+    /// <summary>An age limit or a screen time: somebody looks after this account, and may see what it watched (USERS-43).</summary>
+    public static bool Limited(User user) => user.Role == UserRole.User && (user.MaxAge is not null || ScreenTime.Has(user));
 
     /// <summary>Signing in next to the account used now (<c>?keep=true</c>): that one's session stays, to switch back to. False: not asked for, or nobody is signed in.</summary>
     internal static async Task<bool> Keep(HttpContext ctx, HuntarrDb db, User next)

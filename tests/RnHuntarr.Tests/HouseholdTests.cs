@@ -22,7 +22,7 @@ public sealed class HouseholdTests : IAsyncLifetime
     private HttpClient _admin = null!, _anna = null!, _kid = null!;
     private Guid _radarr, _sonarr;
 
-    public HouseholdTests() => _app = new(clock: _clock);
+    public HouseholdTests() => _app = new(s => s.AddSingleton<Microsoft.AspNetCore.Hosting.IStartupFilter, TestSocket>(), _clock);
 
     public async Task InitializeAsync()
     {
@@ -154,6 +154,123 @@ public sealed class HouseholdTests : IAsyncLifetime
         Assert.Equal((left, left == 0), (time.SecondsLeft, time.Why is not null));
         user.Role = UserRole.Admin;
         Assert.Null(ScreenTime.Of(user, watched, new DateTime(2026, 12, 16, 18, 0, 0)).SecondsLeft);
+    }
+
+    [Theory] // USERS-42: 60 minutes and 20:00-07:00; at the weekend 120, and 22:30-09:00. 16 December 2026 is a Wednesday
+    [InlineData("2026-12-16T18:00", 3600, null)]
+    [InlineData("2026-12-17T21:00", 0, "07:00")]
+    [InlineData("2026-12-18T21:00", 3600, null)] // Friday evening: still Friday's minutes
+    [InlineData("2026-12-18T22:00", 1800, null)]
+    [InlineData("2026-12-19T08:00", 0, "09:00")]
+    [InlineData("2026-12-19T12:00", 7200, null)]
+    [InlineData("2026-12-20T08:00", 0, "09:00")] // Saturday's night
+    [InlineData("2026-12-20T19:00", 3600, null)] // Sunday's is a school night
+    [InlineData("2026-12-20T20:00", 0, "07:00")]
+    [InlineData("2026-12-21T08:00", 3600, null)]
+    public void The_weekend_has_its_own_minutes_and_nights(string now, int left, string? again)
+    {
+        var user = new User { DailyMinutes = 60, BedStart = new(20, 0), BedEnd = new(7, 0), OwnWeekend = true, WeekendMinutes = 120, WeekendBedStart = new(22, 30), WeekendBedEnd = new(9, 0) };
+        var time = ScreenTime.Of(user, 0, DateTime.Parse(now, System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal((left, again), (time.SecondsLeft, time.Why?.Split("from ")[1].TrimEnd('.')));
+    }
+
+    [Theory] // USERS-42: only the weekend is limited, with a bedtime after midnight
+    [InlineData("2026-12-16T23:00", null)]
+    [InlineData("2026-12-18T23:30", 3600)]
+    [InlineData("2026-12-19T00:30", 0)]
+    [InlineData("2026-12-20T00:45", 0)]
+    [InlineData("2026-12-21T00:45", null)]
+    public void A_bedtime_after_midnight_belongs_to_the_evening_before(string now, int? left) =>
+        Assert.Equal(left, ScreenTime.Of(new User { OwnWeekend = true, WeekendBedStart = new(0, 30), WeekendBedEnd = new(8, 0) }, 0, DateTime.Parse(now, System.Globalization.CultureInfo.InvariantCulture)).SecondsLeft);
+
+    [Fact] // USERS-42, 43
+    public async Task An_account_that_is_looked_after_has_a_weekend_and_a_history_the_admins_see()
+    {
+        var (anna, kid) = (await IdOf("anna"), await IdOf("kid"));
+        async Task<JsonNode> Row() => (await _admin.GetFromJsonAsync<JsonArray>("/api/users"))!.Single(u => (int)u!["id"]! == anna)!;
+        async Task<(HttpStatusCode Status, JsonNode? Body)> Set(object body) => await Send(_admin, "PUT", $"/api/users/{anna}/screen-time", body);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(_admin, "GET", $"/api/users/{anna}/history")).Status); // nobody looks after her
+        Assert.False((bool)(await Send(_anna, "GET", "/api/media/history")).Body!["seen"]!);
+        var wrong = await Set(new { daily_minutes = 60, weekend = new { bed_start = "22:00:00" } });
+        Assert.Equal((HttpStatusCode.BadRequest, true), (wrong.Status, wrong.Body!["errors"]!["weekend.bed_end"] is not null));
+        Assert.Equal(HttpStatusCode.NoContent, (await Set(new { daily_minutes = 60, weekend = new { daily_minutes = 60 } })).Status);
+        Assert.Null((await Row())["weekend"]); // the same is no weekend of its own
+        await Set(new { weekend = new { daily_minutes = 0 } });
+        Assert.Equal(0, (int)(await Row())["weekend"]!["daily_minutes"]!);
+        Assert.True((bool)(await Send(_anna, "GET", "/api/auth/mode")).Body!["screen_time"]!);
+        Assert.Null((string?)(await Send(_anna, "GET", "/api/media/screen-time")).Body!["why"]); // it is Wednesday
+        _clock.Advance(TimeSpan.FromDays(3));
+        Assert.Equal("This account can't watch videos today.", (string)(await Send(_anna, "GET", "/api/media/screen-time")).Body!["why"]!);
+
+        await _kid.PutAsJsonAsync($"/api/media/{_radarr}/watched", new { movie_id = 2, watched = true });
+        await _anna.PutAsJsonAsync($"/api/media/{_radarr}/watched", new { movie_id = 3, watched = true });
+        var seen = (await Send(_admin, "GET", $"/api/users/{kid}/history")).Body!;
+        Assert.Equal(("kid", "Up", false), ((string)seen["username"]!, (string)Assert.Single(seen["items"]!.AsArray())!["title"]!, (bool)seen["seen"]!));
+        Assert.True((bool)(await Send(_kid, "GET", "/api/media/history")).Body!["seen"]!); // and he knows
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.NotFound), ((await Send(_anna, "GET", $"/api/users/{kid}/history")).Status, (await Send(_admin, "GET", "/api/users/99/history")).Status));
+    }
+
+    [Fact] // AUTH-12
+    public async Task A_tv_is_let_in_with_a_code_by_somebody_who_is_signed_in()
+    {
+        async Task<(string Code, string Key)> Start(HttpClient tv)
+        {
+            var made = (await Send(tv, "POST", "/api/auth/tv", new { origin = "https://home.example" })).Body!;
+            Assert.StartsWith("data:image/png;base64,", (string)made["qr_code"]!);
+            return ((string)made["code"]!, (string)made["key"]!);
+        }
+        async Task<HttpStatusCode> Enter(HttpClient tv, string key) => (await Send(tv, "POST", "/api/auth/tv/enter", new { key })).Status;
+        async Task<string?> Who(HttpClient tv) => (string?)(await Send(tv, "GET", "/api/auth/mode")).Body!["username"];
+        // each at an address of its own: the sign-in limit goes by it
+        HttpClient From(string ip, HttpClient who) { who.DefaultRequestHeaders.Add(TestSocket.Header, ip); return who; }
+        foreach (var (ip, who) in new[] { ("10.0.0.1", _anna), ("10.0.0.2", _kid), ("10.0.0.3", _admin) }) From(ip, who);
+        var tv = From("10.0.0.4", _app.Api(signIn: false));
+        var (code, key) = await Start(tv);
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NotFound, HttpStatusCode.Unauthorized), (await Enter(tv, key), await Enter(tv, code), (await Send(tv, "GET", $"/api/user/tv/{code}")).Status));
+        var typed = code.Replace("-", "").ToLowerInvariant();
+        Assert.False((bool)(await Send(_kid, "GET", $"/api/user/tv/{typed}")).Body!["password"]!);
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NotFound), ((await Send(_kid, "POST", $"/api/user/tv/{typed}", new { })).Status, (await Send(_anna, "POST", $"/api/user/tv/{code}", new { })).Status)); // the first one counts
+        Assert.Equal((HttpStatusCode.OK, "kid", HttpStatusCode.NotFound), (await Enter(tv, key), await Who(tv), await Enter(_app.Api(signIn: false), key))); // once
+
+        var other = From("10.0.0.5", _app.Api(signIn: false));
+        (code, key) = await Start(other);
+        Assert.True((bool)(await Send(_admin, "GET", $"/api/user/tv/{code}")).Body!["password"]!);
+        Assert.Equal((HttpStatusCode.BadRequest, HttpStatusCode.NoContent), ((await Send(_admin, "POST", $"/api/user/tv/{code}", new { password = "wrong" })).Status, await Enter(other, key)));
+        _clock.Advance(TimeSpan.FromMinutes(11));
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound, null), ((await Send(_admin, "POST", $"/api/user/tv/{code}", new { password = TestApp.Password })).Status, await Enter(other, key), await Who(other)));
+    }
+
+    [Fact] // REQ-30
+    public async Task Who_waits_a_week_for_a_request_hears_once_how_it_is()
+    {
+        await _app.Stopped<MediaNotices>();
+        var (kid, films) = (await IdOf("kid"), "[]");
+        _app.Arr.Respond = (path, _) => Task.FromResult(path.Split('?')[0] switch { "movie" => Json(films), "queue" => Json("{\"records\": [], \"totalRecords\": 0}"), _ => Json("[]") });
+        string Film(int id, string more) => $$"""{"id": {{id}}, "title": "Film {{id}}", "tmdbId": {{id}}, "certification": "PG", "status": "released", "digitalRelease": "2020-01-01T00:00:00Z" {{more}} }""";
+        films = $"[{Film(1, ", \"monitored\": true")}, {Film(2, "")}, {Film(3, ", \"hasFile\": true")}, {Film(4, ", \"monitored\": true").Replace("2020-01-01", "2027-01-20").Replace("released", "announced")}]";
+        using (var scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            foreach (var id in new[] { 1, 2, 3, 4 }) db.MediaRequests.Add(new() { UserId = kid, InstanceId = _radarr, App = ArrApp.Radarr, Key = id, Title = $"Film {id}", CreatedAt = _clock.GetUtcNow().UtcDateTime, Approved = true, WaitsSince = _clock.GetUtcNow().UtcDateTime });
+            await db.SaveChangesAsync();
+        }
+        async Task<List<string>> Told(int most = 0)
+        {
+            await _app.Services.GetRequiredService<MediaNotices>().Check(CancellationToken.None);
+            using var scope = _app.Services.CreateScope();
+            var inbox = scope.ServiceProvider.GetRequiredService<HuntarrDb>().InboxMessages.AsNoTracking().Where(m => m.UserId == kid);
+            for (var n = 0; n < 400 && await inbox.CountAsync() < most; n++) await Task.Delay(10); // messages are written behind it
+            await Task.Delay(200); // and no more than those
+            return [.. (await inbox.ToListAsync()).Select(m => $"{m.Title}: {m.Body}").Order()];
+        }
+        Assert.Empty(await Told());
+        _clock.Advance(TimeSpan.FromDays(7.1));
+        var told = await Told(2);
+        Assert.True(told.Count == 2, string.Join(" | ", told));
+        Assert.StartsWith("Film 1 isn't here yet: It is still being looked for", told[0]);
+        Assert.StartsWith("Film 2 isn't here yet: Nothing looks for it any more", told[1]);
+        _clock.Advance(TimeSpan.FromDays(8));
+        Assert.Equal(2, (await Told()).Count); // once; and 4 isn't out yet
     }
 
     [Fact]

@@ -10,7 +10,7 @@
   import { because, home } from '../../lib/titles.svelte';
   import { linkTo, names, type RoomState } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
-  import { resumeAt, saved, type ScreenTime } from '../../lib/watch';
+  import { loadProgress, restorePlace, resumeAt, saved, type ScreenTime } from '../../lib/watch';
   import AskTime from '../../components/media/AskTime.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -86,6 +86,26 @@
       removing = '';
     }
   }
+  // MEDIA-86
+  async function watched(c: MediaCard) {
+    removing = key(c);
+    const at = data!.continue.indexOf(c);
+    const of = c.kind === 'movie' ? { movie_id: c.id } : { series_id: c.series_id, episode_id: c.id };
+    try {
+      const was = (await loadProgress(c.instance_id, c.series_id ? String(c.series_id) : undefined))[c.id];
+      await put(`/api/media/${c.instance_id}/watched`, { ...of, watched: true });
+      toast(`Marked ${[c.title, c.code].filter(Boolean).join(' ')} as watched.`, true, { label: 'Undo', run: () =>
+        restorePlace(c.instance_id, of, was).then(() => home.read.load()).catch((e) => toast(message(e), false)) });
+      await home.read.load(); // a show goes on with its next episode
+      await tick();
+      const links = document.querySelectorAll<HTMLElement>('.remove > .icon-btn:nth-last-child(2)');
+      links[Math.min(at, links.length - 1)]?.focus();
+    } catch (e) {
+      toast(message(e), false);
+    } finally {
+      removing = '';
+    }
+  }
   const key = (c: MediaCard) => `${c.instance_id}/${c.kind}/${c.id}`;
   const facts = (c: MediaCard) => [c.code && [c.code, c.episode_title].filter(Boolean).join(' · '), c.kind === 'show' && c.new > 1 && `${formatCount(c.new)} new episodes`,
     c.kind === 'movie' && c.year, data?.continue.includes(c) && upNext(c), c.instance_name].filter(Boolean).map(String);
@@ -145,7 +165,7 @@
       </div>
     </MediaHero>
     {#each rows.list.filter((r) => r.shown) as { id } (id)}<!-- MEDIA-61 -->
-    {#if id === 'continue'}<MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
+    {#if id === 'continue'}<MediaRow title="Continue watching" list={data.continue} {key} wide>{#snippet card(c)}<WideCard card={c} onremove={() => remove(c)} onwatched={() => watched(c)} busy={removing === key(c)} />{/snippet}</MediaRow>
     {:else if id === 'music'}<MediaRow title={albums.data?.recent.length ? 'Recently played music' : 'New music'} href="/media/music" list={listened.slice(0, 20)} key={(a) => `${a.instance_id}/${a.id}`} card={album} />
     {:else if id === 'list'}<MediaRow title="My List" href="/media/list" list={data.list} {key} card={poster} />
     {:else if id === 'aired'}<MediaRow title="Recently aired shows" href="/media/shows" list={data.aired} {key} card={aired} />

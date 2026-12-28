@@ -29,9 +29,9 @@ public sealed record CastLater(Guid Key, Guid InstanceId, int ItemId, string App
 public sealed record CastViewer(int Id, int? MaxAge = null, string Shared = "");
 
 /// <summary>What plays on a TV or speaker. State: opening, playing, paused, waiting or ended; Over: once it ended, finished, stopped or failed.
-/// By: whose it is, when it is someone else's; Asking: it waits for an answer to "Still watching?"; SleepAt, SleepEnd: when it stops by itself.</summary>
+/// By: whose it is, when it is someone else's; Asking: it waits for an answer to "Still watching?"; SleepAt, SleepEnd: when it stops by itself; Screen: what is left of your own screen time (CAST-16).</summary>
 public sealed record CastOut(Guid Id, string DeviceId, string Device, string State, string? Over, string? Error, double Position, double Duration, double? Volume, bool Muted, CastVideo? Video, CastSong? Song, int SongsLeft, List<CastLater> Later,
-    string? By = null, bool Asking = false, DateTimeOffset? SleepAt = null, bool SleepEnd = false);
+    string? By = null, bool Asking = false, DateTimeOffset? SleepAt = null, bool SleepEnd = false, ScreenTimeOut? Screen = null);
 
 /// <summary>CAST-03..13: tells TVs and speakers what to play, and follows it, so it goes on without the page it was started from.</summary>
 public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker, TitleAges ages, IServiceScopeFactory scopes, TimeProvider clock, ILogger<Caster> log) : IAsyncDisposable
@@ -84,6 +84,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         public double Heard, HeardTo; // PLAY-29
         public bool Counted;
         public double Saved = -1;
+        public ScreenTimeOut? Screen; // CAST-16: as it was at Saved
     }
 
     public List<CastOut> Of(CastViewer who)
@@ -101,7 +102,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         lock (c.Gate)
             return new(c.Id, c.Device.Id, c.Device.Name, c.Over is null ? c.State : "ended", c.Over, c.Error, PositionOf(c), c.Duration, c.Volume, c.Muted, c.Video, c.Songs.FirstOrDefault(), c.Songs.Count,
                 [.. c.Later.Where(l => Sees(who, l)).Select(l => l.User == who.Id ? l with { By = null } : l)],
-                c.User == who.Id ? null : c.Name, c.Asking, c.SleepAt, c.SleepEnd);
+                c.User == who.Id ? null : c.Name, c.Asking, c.SleepAt, c.SleepEnd, c.User == who.Id && c.Screen?.SecondsLeft is not null ? c.Screen : null);
     }
 
     private double PositionOf(Cast c)
@@ -310,7 +311,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
                     else c.Passed.Clear();
                     (position, play) = same ? (PositionOf(c), c.State != "paused") : (later?.Position ?? made.Position, !ask);
                     (c.Video, c.Wants, c.Saved, c.Asking, c.AskedAt) = (made, wants, -1, ask, clock.GetUtcNow());
-                    if (later is not null) (c.User, c.Name, c.Later) = (later.User, later.By!, [.. c.Later.Where(l => l.Key != later.Key)]);
+                    if (later is not null) (c.User, c.Name, c.Later, c.Screen) = (later.User, later.By!, [.. c.Later.Where(l => l.Key != later.Key)], null);
                 }
                 else (position, play) = (0, false);
             }
@@ -685,7 +686,9 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             using var scope = scopes.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
             await WatchEndpoints.SavePlace(db, sessions, clock, user, v.InstanceId, v.ItemId, at, duration, null, default);
-            return (await ScreenTime.Now(await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == user), db, clock, default)).Why;
+            var screen = await ScreenTime.Now(await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == user), db, clock, default);
+            lock (c.Gate) if (c.User == user) c.Screen = screen;
+            return screen.Why;
         }
         catch (Exception e) when (e is DbUpdateException or InvalidOperationException)
         {

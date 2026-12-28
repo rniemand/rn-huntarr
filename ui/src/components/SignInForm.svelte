@@ -1,5 +1,6 @@
 <script lang="ts">
   import { post, message, ApiError } from '../lib/api';
+  import CodeSignIn from './CodeSignIn.svelte';
   import PasswordField from './PasswordField.svelte';
   import { signInWithPasskey, whyNot } from '../lib/passkeys';
 
@@ -11,6 +12,7 @@
   let code = $state('');
   let needCode = $state(false); // AUTH-03: the password was right and 2FA is on
   let error = $state('');
+  let byPhone = $state(false); // AUTH-12
 
   // AUTH-09: only where it can work; without one the browser says so
   const passkeys = !whyNot();
@@ -48,6 +50,9 @@
   }
 </script>
 
+{#if byPhone}
+  <CodeSignIn {keep} {onin} oncancel={() => (byPhone = false)} />
+{:else}
 <form onsubmit={submit}>
   {#if needCode}
     <p class="muted small">Enter the 6-digit code from your authenticator app.</p>
@@ -61,9 +66,11 @@
   {#if error}<p class="error" role="alert">{error}</p>{/if}
   <button class="primary" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
   {#if passkeys && !needCode}<button type="button" disabled={busy} onclick={passkey}>Sign in with a passkey</button>{/if}
+  {#if !needCode}<button type="button" disabled={busy} onclick={() => (byPhone = true)}>Sign in with a phone</button>{/if}
   <!-- AUTH-10 -->
   <details class="small muted"><summary>{needCode ? 'Lost your phone?' : 'Forgot your password?'}</summary>
     <p>An admin can {needCode ? 'turn off two-factor sign-in' : 'give you a new one'} on the Users page.</p>
     <p>Is it the first account? Start RnHuntarr once with <code>RESET_AUTH=true</code>, then take that out again. It asks for a new first account and keeps everything else.</p>
   </details>
 </form>
+{/if}

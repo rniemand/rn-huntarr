@@ -27,6 +27,8 @@ public sealed class MediaRequest
     public bool Rest { get; set; }
     /// <summary>REQ-11: whoever asked was told that it is ready.</summary>
     public bool Told { get; set; }
+    /// <summary>REQ-30: since when it is looked for, as far as telling whoever asked that it isn't here goes; null: there is nothing to tell.</summary>
+    public DateTime? WaitsSince { get; set; }
     /// <summary>REQ-14: whoever asked removed it from their list; kept, as it counts for the month.</summary>
     public bool Removed { get; set; }
 }

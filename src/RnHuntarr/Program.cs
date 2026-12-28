@@ -116,6 +116,7 @@ builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Watch.Li
 builder.Services.AddSingleton<RnHuntarr.Media.LeavingTitles>(); // CLEAN-09
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.LeavingTitles>());
 builder.Services.AddSingleton<Passkeys>(); // AUTH-09
+builder.Services.AddSingleton<TvSignIn>(); // AUTH-12
 builder.Services.AddSingleton<TitleAges>(); // USERS-37
 builder.Services.AddSingleton<RnHuntarr.Notify.WebPush>(); // REQ-11
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
@@ -159,6 +160,7 @@ app.MapAuthEndpoints();
 app.MapUserEndpoints();
 Passkeys.Map(app);
 app.MapUsersEndpoints();
+TvSignIn.Map(app); // AUTH-12
 app.MapScreenTimeEndpoints();
 app.MapSystemEndpoints();
 app.MapSettingsEndpoints();

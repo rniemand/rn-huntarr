@@ -9,7 +9,7 @@ namespace RnHuntarr.Media;
 public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceName, int Id, int SeriesId, string Title, int Year, DateTimeOffset At, string? Poster,
     string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null);
 /// <summary>MEDIA-31: a page of what was watched, the newest first; Total: how many there are.</summary>
-public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUnreachable> Unreachable);
+public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUnreachable> Unreachable, bool Seen = false, string? Username = null); // USERS-43: Seen: by the admins too; Username: whose, when an admin looks
 /// <summary>MEDIA-32: Picture is TMDB's, as is Id (MEDIA-44; 0: not known, or there is no TMDB key to look it up with).</summary>
 public sealed record MediaPerson(string Name, string? Role, string? Picture, int Id = 0);
 /// <summary>MEDIA-44: a person of a cast, with what they are in that is here, the newest first.</summary>

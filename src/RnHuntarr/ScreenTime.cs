@@ -15,7 +15,7 @@ public static class ScreenTime
 {
     public const int MostMinutes = 24 * 60;
 
-    public static bool Has(User? user) => user is { Role: UserRole.User } && (user.DailyMinutes is not null || user.BedStart is not null);
+    public static bool Has(User? user) => user is { Role: UserRole.User } && (user.DailyMinutes is not null || user.BedStart is not null || user.OwnWeekend);
 
     /// <summary>USERS-40: what an admin can give at a time, and how long asking again waits.</summary>
     public static readonly int[] Steps = [15, 30, 60];
@@ -27,17 +27,28 @@ public static class ScreenTime
     public static ScreenTimeOut Of(User? user, double watched, DateTime local, int extra = 0, double open = 0)
     {
         if (!Has(user)) return new(null, null);
-        var bedtime = NotificationTarget.QuietLeft(user!.BedStart, user.BedEnd, local) is not null;
-        if (bedtime && open <= 0) return new(0, $"It is bedtime. Videos play again from {user.BedEnd!.Value.ToString("HH:mm", CultureInfo.InvariantCulture)}.");
-        var most = user.DailyMinutes + extra;
+        var today = DateOnly.FromDateTime(local);
+        var nights = Enumerable.Range(-2, 5).Select(n => Night(user!, today.AddDays(n))).OfType<(DateTime From, DateTime Until)>().ToList();
+        var ends = nights.Where(n => n.From <= local && local < n.Until).Select(n => (DateTime?)n.Until).Max();
+        if (ends is { } again && open <= 0) return new(0, $"It is bedtime. Videos play again from {again.ToString("HH:mm", CultureInfo.InvariantCulture)}.");
+        var most = Minutes(user!, today) + extra;
         double? left = most * 60 - watched;
-        if (left <= 0) return new(0, most == 0 ? "This account can't watch videos." : $"You watched for {Length(most!.Value)} today, which is as much as this account can. Tomorrow there is more.");
-        if (user.BedStart is { } bed && user.BedEnd is not null)
-        {
-            var until = bedtime ? open : Math.Max(open, (bed.ToTimeSpan() - TimeOnly.FromDateTime(local).ToTimeSpan() + TimeSpan.FromDays(1)).TotalSeconds % TimeSpan.FromDays(1).TotalSeconds);
-            if (left is null || until < left) left = until;
-        }
+        if (left <= 0) return new(0, most > 0 ? $"You watched for {Length(most.Value)} today, which is as much as this account can.{(Minutes(user!, today.AddDays(1)) == 0 ? "" : " Tomorrow there is more.")}"
+            : user!.OwnWeekend ? "This account can't watch videos today." : "This account can't watch videos.");
+        var bed = ends is not null ? open : nights.Where(n => n.From > local && n.From <= local.AddDays(1)).Select(n => (double?)Math.Max(open, (n.From - local).TotalSeconds)).Min();
+        if (left is null || bed < left) left = bed;
         return new((int?)left, null);
+    }
+
+    private static int? Minutes(User user, DateOnly day) => user.OwnWeekend && day.DayOfWeek is (DayOfWeek.Saturday or DayOfWeek.Sunday) ? user.WeekendMinutes : user.DailyMinutes;
+
+    /// <summary>The bedtime of the evening of <paramref name="day"/>; one that starts before noon is after midnight. USERS-42: Friday's and Saturday's are the weekend's.</summary>
+    private static (DateTime From, DateTime Until)? Night(User user, DateOnly day)
+    {
+        var (start, end) = user.OwnWeekend && day.DayOfWeek is (DayOfWeek.Friday or DayOfWeek.Saturday) ? (user.WeekendBedStart, user.WeekendBedEnd) : (user.BedStart, user.BedEnd);
+        if (start is not { } from || end is not { } until || from == until) return null;
+        var begins = (from.Hour < 12 ? day.AddDays(1) : day).ToDateTime(from);
+        return (begins, begins.Date.Add(until.ToTimeSpan()).AddDays(until < from ? 1 : 0));
     }
 
     private static string Length(int minutes) => string.Join(" ", new[] { minutes >= 60 ? $"{minutes / 60} {(minutes / 60 == 1 ? "hour" : "hours")}" : "", minutes % 60 > 0 ? $"{minutes % 60} {(minutes % 60 == 1 ? "minute" : "minutes")}" : "" }.Where(t => t.Length > 0));

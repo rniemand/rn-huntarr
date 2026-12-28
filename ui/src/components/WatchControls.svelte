@@ -8,7 +8,7 @@
   import { canShare, shareLink } from '../lib/share';
   import { message } from '../lib/api';
   import { session } from '../lib/session.svelte';
-  import { languageKey, languages, savedLanguage } from '../lib/subtitles.svelte';
+  import { languageKey, languageName, languages, savedLanguage } from '../lib/subtitles.svelte';
   import { chapterAt, chapterName, cueLooks, cueSizes, lowerHeight, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Spoken, type Subtitle } from '../lib/watch';
   import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
@@ -17,9 +17,9 @@
   import type { Party } from '../lib/party.svelte';
 
   // WATCH-03/04: the video player's own controls, over the picture. They hide while it plays and nobody touches anything.
-  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, onlower, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave, tv, onTv, ontv, oncast, onsaid }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
+  let { video, length, title, detail, poster, converted, failed, next, follows, onnext, auto, onauto, previous, onprevious, onclose, onreport, reporting, onfind, subtitles, subtitle, subtitleState, onsubtitle, seconds, second, onsecond, single, oneverywhere, audioTracks, audioTrack, onaudio, heights, height, kept, onheight, onlower, late, onlate, sleep, sleepAt, onsleep, cues, oncues, look, onlook, chapters, episodes, filled, onfilled, pictures, party, onstart, onleave, tv, onTv, ontv, oncast, onsaid }: { video: HTMLVideoElement; length: number; title: string; detail: string | null; poster: string | null;
     converted: boolean; failed: boolean; next: string | null; follows: string; onnext: () => void; auto: boolean; onauto: (on: boolean) => void; previous: string | null; onprevious: () => void; onclose: () => void; onreport: () => void; reporting: boolean; onfind: ((language: string, own?: File) => Promise<string>) | null;
-    subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void; single: Spoken[]; oneverywhere: (what: Spoken) => void;
+    subtitles: Subtitle[]; subtitle: string | null; subtitleState: string; onsubtitle: (track: Subtitle | null) => void; seconds: string[]; second: string; onsecond: (language: string) => void; single: Spoken[]; oneverywhere: (what: Spoken) => void;
     audioTracks: AudioTrack[]; audioTrack: number | null; onaudio: (track: AudioTrack) => void; heights: number[]; height: number | null; kept: boolean; onheight: (to: number | null) => void; onlower: (to: number) => void; late: number; onlate: (seconds: number) => void; sleep: Sleep; sleepAt: number; onsleep: (to: Sleep) => void; cues: CueSize; oncues: (size: CueSize) => void; look: CueLook; onlook: (look: CueLook) => void; chapters: Chapter[];
     episodes: { id: string; series: number; item: string; onpick: (episode: number) => void } | null;
     filled: boolean; onfilled: (on: boolean) => void; pictures: string | null; party: Party | null; onstart: () => void; onleave: () => void;
@@ -437,6 +437,9 @@
                   <button type="button" aria-label="Show subtitles later" onclick={() => onlate(late + 0.25)}>+</button>
                 </div>
                 {#if late}<span class="muted small">Kept for this video, for everyone</span>{/if}
+                {#if seconds.length && !tv}<label class="timing"><span>Also show</span><!-- WATCH-64 -->
+                  <select value={seconds.includes(second) ? second : ''} onchange={(e) => onsecond(e.currentTarget.value)}><option value="">Nothing else</option>{#each seconds as l (l)}<option value={l}>{languageName(l)}</option>{/each}</select>
+                </label>{/if}
                 <label class="timing"><span>Size</span><!-- WATCH-34 -->
                   <select value={cues} onchange={(e) => oncues(e.currentTarget.value as CueSize)}>{#each cueSizes as [size, name] (size)}<option value={size}>{name}</option>{/each}</select>
                 </label>

@@ -33,6 +33,7 @@
     Watch: () => import('./pages/Watch.svelte'),
     User: () => import('./pages/User.svelte'),
     Users: () => import('./pages/Users.svelte'),
+    LetTvIn: () => import('./pages/LetTvIn.svelte'), // AUTH-12
     Scheduling: () => import('./pages/Scheduling.svelte'),
     Sabnzbd: () => import('./pages/Sabnzbd.svelte'),
     Profilarr: () => import('./pages/Profilarr.svelte'),
@@ -164,6 +165,7 @@
   const appMatch = $derived(route.path.match(/^\/apps\/([a-z]+)$/));
   const calendarMatch = $derived(route.path.match(/^\/(sonarr|radarr|lidarr)\/([0-9a-f-]{36})\/calendar$/)); // LIB-22, LIB-23, LIB-24
   const mediaMatch = $derived(route.path.match(/^\/media\/movie\/([0-9a-f-]{36})\/(\d+)$/)); // MEDIA-11
+  const historyMatch = $derived(route.path.match(/^\/users\/(\d+)\/history$/)); // USERS-43
   const personMatch = $derived(route.path.match(/^\/media\/person\/(\d+)$/)); // MEDIA-44
   const listMatch = $derived(route.path.match(/^\/media\/list\/(\d+)$/)); // MEDIA-47
   const showMatch = $derived(route.path.match(/^\/media\/show\/([0-9a-f-]{36})\/(\d+)(?:\/(\d+))?$/)); // MEDIA-12
@@ -242,6 +244,10 @@
       {/key}
     {:else if route.path === '/user' && session.mode === 'login'}
       {@render page(lazy.User)}
+    {:else if route.path === '/tv' && session.username}
+      {@render page(lazy.LetTvIn)}
+    {:else if historyMatch && session.mode === 'login' && session.role === 'admin'}
+      {#key route.path}{@render page(lazy.MediaHistory, { of: Number(historyMatch[1]) })}{/key}
     {:else if route.path === '/users' && session.mode === 'login' && session.role === 'admin'}
       {@render page(lazy.Users)}
     {:else if route.path === '/liked' || route.path === '/rated' || route.path === '/recent' || route.path === '/saved' || route.path === '/disliked' || route.path === '/skipped-artists' || route.path === '/skipped-albums' || /^\/queues(\/\d+)?$/.test(route.path)}

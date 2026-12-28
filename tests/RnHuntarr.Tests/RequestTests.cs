@@ -136,6 +136,7 @@ public sealed class RequestTests : IAsyncLifetime
         _refuses = false;
         Assert.Equal(HttpStatusCode.NoContent, await Post(_admin, $"/api/media/requests/{id}/approve", new { quality_profile_id = 6 }));
         Assert.All(await List(_admin), r => Assert.True((bool)r["approved"]!));
+        using (var scope = _app.Services.CreateScope()) Assert.All(scope.ServiceProvider.GetRequiredService<HuntarrDb>().MediaRequests, r => Assert.NotNull(r.WaitsSince)); // REQ-30
         var sent = JsonNode.Parse(_app.Arr.Requests.Last(r => r.Method == HttpMethod.Post).Body!)!;
         Assert.Equal((949, 6, "/a", true), ((int)sent["tmdbId"]!, (int)sent["qualityProfileId"]!, (string)sent["rootFolderPath"]!, (bool)sent["addOptions"]!["searchForMovie"]!));
     }

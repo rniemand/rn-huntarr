@@ -94,6 +94,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         await push.SendHeld(ct); // NOTIFY-22
         await SendReady(db, ct);
         await CloseReplaced(db, ct);
+        await TellWaiting(scope.ServiceProvider, db, ct);
         await SendWeekly(db, ct);
     }
 
@@ -125,6 +126,34 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
                     log.LogDebug("Couldn't ask whether {Title} has a file again: {Error}", item.First().Title, ArrErrors.Describe(e, instance.App));
                 }
         }
+    }
+
+    // ---- REQ-30
+
+    /// <summary>How long a request that was approved may take before whoever asked hears of it, and how often is looked.</summary>
+    public static readonly TimeSpan WaitsLong = TimeSpan.FromDays(7), WaitingEvery = TimeSpan.FromHours(1);
+    private DateTimeOffset _waiting;
+
+    private async Task TellWaiting(IServiceProvider services, HuntarrDb db, CancellationToken ct)
+    {
+        var now = clock.GetUtcNow();
+        if (now < _waiting) return;
+        _waiting = now + WaitingEvery;
+        var since = (now - WaitsLong).UtcDateTime;
+        var due = await db.MediaRequests.Where(r => r.Approved == true && !r.Told && !r.Removed && r.WaitsSince < since).ToListAsync(ct);
+        foreach (var mine in due.GroupBy(r => r.UserId))
+        {
+            if (await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == mine.Key, ct) is not { } user) continue;
+            var (all, read) = await RequestEndpoints.All(true, Auth.For(user, services), db, arr, services.GetRequiredService<ArrCache>(), clock, ct);
+            foreach (var r in mine.Where(r => read.Contains(r.InstanceId)))
+            {
+                if (all.Find(o => o.Id == r.Id) is not { } it) continue;
+                if (!it.Ready && (it.Progress is not null || it.Release is not null)) { r.WaitsSince = now.UtcDateTime; continue; } // it is on its way, or not out yet: a week from now
+                r.WaitsSince = null; // once
+                if (!it.Ready) push.Send(PushKinds.Requests, r.UserId, $"{r.Title} isn't here yet", it.Wanted ? "It is still being looked for, and comes by itself once it is found." : "Nothing looks for it any more. Ask an admin if you still want it.", "/media/requests");
+            }
+        }
+        await db.SaveChangesAsync(ct);
     }
 
     // ---- NOTIFY-12

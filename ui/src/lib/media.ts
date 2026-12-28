@@ -153,7 +153,7 @@ export interface MissingFilm { instance_id: string; key: number; title: string; 
 export interface MediaCollections { collections: MediaCollection[]; unreachable: Unreachable[] }
 
 /** MEDIA-31 */
-export interface MediaHistory { items: MediaCard[]; total: number; unreachable: Unreachable[] }
+export interface MediaHistory { items: MediaCard[]; total: number; unreachable: Unreachable[]; seen: boolean; username: string | null } // USERS-43: seen: by the admins too; username: whose, when an admin looks
 /** MEDIA-32: trailer: YouTube's id. */
 export interface MediaMore { trailer: string | null; cast: { name: string; role: string | null; picture: string | null; id: number }[]; collection: string | null; together: MediaTitle[]; similar: MediaTitle[];
   makers: { name: string; id: number }[] } // MEDIA-65

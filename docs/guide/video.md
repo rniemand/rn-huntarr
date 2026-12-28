@@ -10,6 +10,7 @@
 ## My Media
 
 - **Home:** carry on where you left off, what aired in the last two weeks, what's coming in the next two, what's new, your list, and titles like those you watched.
+- **Finished it elsewhere?** The tick on a card in Continue watching marks it as watched; a show moves on to its next episode.
 - **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR, length, video format, and the language of the sound or subtitles.
 - **Select** several movies or shows to mark them as watched, or put them on My List, in one go.
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
@@ -27,6 +28,7 @@
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.
   The search also takes a link from IMDb or TMDB. With RnHuntarr added to an Android Home Screen, share the title from those apps straight to it (needs an HTTPS address).
+  If something you asked for isn't here after a week, one message says whether it is still being looked for.
 - **On a title's page:** the languages it has, who made it, the cast, a link to the trailer, and similar titles you have. For shows, the cast and trailer need a free
   [TMDB](https://www.themoviedb.org) API key (Settings → Discover). Click someone in the cast to see everything here with them.
 - **A show's page** says when the next episode airs, and which ones aren't out yet. **Follow** sends a message to your device when a new episode is ready; that needs an https address.
@@ -67,7 +69,7 @@ Press **On a TV** on a movie's or show's page, the TV button on a card in Contin
 RnHuntarr tells the TV what to play, so it works from every browser and goes on when you close it. The TV you used last comes first.
 
 A bar on every page is the remote: pause, seek, skip the intro, next episode, **Play here** to go on on your own screen, and Stop. Its subtitles button also has the sound and a
-**sleep timer**, which stops the TV and keeps your place. Another subtitle or sound makes the TV load the video again, from the same place.
+**sleep timer**, which stops the TV and keeps your place. With a screen time, the bar says when 5 minutes are left and has **Ask for more**. Another subtitle or sound makes the TV load the video again, from the same place.
 
 The next episode, or the next title on the list you started, plays by itself, also with RnHuntarr closed. After three that nobody touched anything during, the TV asks
 **Still watching?** and waits. Press play, on the TV's remote or in RnHuntarr, to go on. Turn off the next episode by itself in the player before you start, or choose "At the end of this one" in the sleep timer, if you want only one.
@@ -120,6 +122,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **No subtitles?** Choose **Find online** in the subtitles menu. It works like [missing subtitles](library.md#missing-subtitles), so it needs the same
   account and folder access. **Add a file** saves an SRT file of your own beside the video, for everyone.
 - **Subtitles out of step?** Shift them at the bottom of the same menu. You can change their size, colour, background and height there too, for this device.
+- **Two languages at once?** With a text subtitle on, **Also show** in the same menu adds a second one. Not for subtitles that are pictures, and not on a TV.
 - **Chapters:** marks on the seek bar, and a list to jump from, when the file has them.
 - **What did they say?** The speech bubble (or B) goes back 10 seconds and shows subtitles for just that bit.
 - **Episodes** lists the whole show, so you can jump to any episode.

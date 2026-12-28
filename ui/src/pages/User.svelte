@@ -6,6 +6,7 @@
   import { refreshSession, session } from '../lib/session.svelte';
   import { ago } from '../lib/cache.svelte';
   import { date } from '../lib/library';
+  import { navigate } from '../lib/router.svelte';
   import { addPasskey, whyNot } from '../lib/passkeys';
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
   import Tabs from '../components/Tabs.svelte';
@@ -202,6 +203,10 @@
             {#if !d.current}<button aria-label={`Sign out ${d.device}`} onclick={() => { device = d; openModal('device'); }}>Sign out</button>{/if}
           </div>
         {/each}
+        <div class="row">
+          <div><strong>A TV</strong><span class="muted small">Sign in there without typing your password: it shows a code to enter here.</span></div>
+          <button onclick={() => navigate('/tv')}>Sign in on a TV</button>
+        </div>
         <div class="row">
           <div><span class="muted small">{devices ? 'Signs out all but this browser, also those that signed in before this list was kept.' : 'Loading…'}</span></div>
           <button class="danger" onclick={() => openModal('devices')}>Sign out the others</button>

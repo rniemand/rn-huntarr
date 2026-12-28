@@ -94,6 +94,10 @@ const AUDIO: Record<string, string> = {
 // WATCH-17/21: the language last chosen, or 'off'; with the user's other preferences, so on every device
 const languageKeys = { audio: 'rn-huntarr.audio', subtitles: 'rn-huntarr.subtitles' };
 export type Spoken = keyof typeof languageKeys;
+// WATCH-64: the language shown along with the chosen subtitle; empty: none
+const secondKey = 'rn-huntarr.subtitles-second';
+export const savedSecond = () => localStorage.getItem(secondKey) ?? '';
+export const saveSecond = (language: string) => localStorage.setItem(secondKey, language);
 // WATCH-53: what was chosen in a show is for that show, by instance and show; the show changed last at the end
 const showsKey = 'rn-huntarr.watch-shows';
 type Shows = Record<string, Partial<Record<Spoken, string>>>;
@@ -148,6 +152,15 @@ export function preferred(tracks: Subtitle[], language: string | null): Subtitle
   return tracks.filter((t) => t.language && t.language === language).sort((a, b) => cost(a) - cost(b))[0] ?? null;
 }
 
+/** WATCH-64: the languages that can be shown along with this subtitle: of the text ones, as pictures are part of the video. */
+export const alongside = (tracks: Subtitle[], first: string | null) => {
+  const chosen = tracks.find((t) => t.key === first);
+  if (!chosen || chosen.picture) return [];
+  return [...new Set(tracks.filter((t) => t.language && t.language !== chosen.language && !t.picture && !t.forced).map((t) => t.language!))];
+};
+export const secondOf = (tracks: Subtitle[], first: string | null, language: string) =>
+  alongside(tracks, first).includes(language) ? preferred(tracks.filter((t) => !t.picture && !t.forced), language) : null;
+
 /** WATCH-59: the subtitles to go with a moment that wasn't heard: in one of these languages, the first that has any, else whatever there is. No pictures: those need the video converted. */
 export function forMoment(tracks: Subtitle[], languages: (string | null | undefined)[]): Subtitle | null {
   const texts = tracks.filter((t) => !t.picture && !t.forced);
@@ -181,6 +194,7 @@ let saving: Promise<void> = Promise.resolve();
 
 /** USERS-38: how much video this account can still watch now; why: there is none left. */
 export interface ScreenTime { seconds_left: number | null; why: string | null; asked: boolean } // asked: for more, USERS-40
+export const timeLeft = (seconds: number) => `${seconds < 60 ? 'Less than a minute' : `${Math.round(seconds / 60)} ${Math.round(seconds / 60) === 1 ? 'minute' : 'minutes'}`} left for now`;
 /** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later. Nothing: this account has no screen time. */
 export const saveProgress = (instance: string, item: string, position: number, duration: number) => {
   const sent = api<ScreenTime | undefined>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => undefined);

@@ -2,6 +2,12 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.320', date: '2026-12-28', title: 'Sign in on a TV', text: 'Choose Sign in with a phone on the TV, scan its code with your phone, and you are in. No typing with the remote.', link: ['/tv', 'Enter a code'] },
+  { version: '0.2.320', date: '2026-12-28', title: 'Weekends are different', text: 'Screen time can have other minutes for Saturday and Sunday, and a later bedtime on Friday and Saturday night.', link: ['/users', 'Users'], admin: true },
+  { version: '0.2.320', date: '2026-12-28', title: 'What your child watched', text: 'History beside an account with an age limit or screen time shows what it watched. Its own history page says that you can see it.', link: ['/users', 'Users'], admin: true },
+  { version: '0.2.320', date: '2026-12-28', title: 'Finished it elsewhere?', text: 'The tick on a card in Continue watching marks it as watched.', link: ['/media', 'My Media'] },
+  { version: '0.2.320', date: '2026-12-28', title: 'Two languages at once', text: 'Also show, in the player’s subtitles menu, adds a second language to your subtitles.' },
+  { version: '0.2.320', date: '2026-12-28', title: 'Still waiting?', text: 'If something you asked for isn’t here after a week, a message says whether it is still being looked for.' },
   { version: '0.2.319', date: '2026-12-28', title: 'Invite someone', text: 'Pick together and Watch together now have Invite: whoever you choose gets a message that lets them join in.', link: ['/media/pick', 'Pick together'] },
   { version: '0.2.319', date: '2026-12-28', title: 'What are you in the mood for?', text: 'Pick together can stick to one genre, or to what is short enough for tonight.', link: ['/media/pick', 'Try it'] },
   { version: '0.2.319', date: '2026-12-28', title: 'Give time from the message', text: 'When a child asks for more screen time, give 15 or 30 minutes right from the message on your phone. They can now ask five minutes before the end, too.', admin: true },

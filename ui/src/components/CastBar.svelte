@@ -5,7 +5,8 @@
   import { clock } from '../lib/scrub.svelte';
   import { navigate } from '../lib/router.svelte';
   import { toast } from '../lib/toast.svelte';
-  import { skippable } from '../lib/watch';
+  import { skippable, timeLeft } from '../lib/watch';
+  import AskTime from './media/AskTime.svelte';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
 
@@ -60,6 +61,7 @@
       <span class="muted small" role="status">{says(c)}</span>
       {#if c.later.length}<button type="button" class="link small" onclick={() => (queued = c.id)}>{`Then ${c.later[0].title}${c.later.length > 1 ? ` and ${c.later.length - 1} more` : ''}`}</button>{/if}
     </div>
+    {#if c.screen?.seconds_left && c.screen.seconds_left <= 300}<div class="time small"><span role="status">{timeLeft(c.screen.seconds_left)}</span> <AskTime asked={c.screen.asked} early /></div>{/if}<!-- CAST-16 -->
     <div class="keys">
       {#if c.video}<IconButton plain icon={icons.back10} label="Back 10 seconds" disabled={!ready} onclick={() => slide(c.id, 'seek', Math.max(0, placeOf(c) - 10))} />{/if}
       <IconButton plain icon={c.state === 'paused' ? icons.play : icons.pause} label={c.state === 'paused' ? 'Play' : 'Pause'} disabled={!ready} onclick={() => control(c.id, c.state === 'paused' ? 'play' : 'pause')} />
@@ -139,6 +141,7 @@
   .sign { width: 1.25rem; height: 1.25rem; color: var(--accent); }
   .what { display: grid; min-width: 0; line-height: 1.3; }
   .what > * { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .time { grid-column: 1 / -1; order: 2; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
   .keys, .ends, .seek { display: flex; align-items: center; gap: 0.5rem; }
   .seek { font-variant-numeric: tabular-nums; }
   .seek input { flex: 1; min-width: 0; padding: 0; accent-color: var(--accent); }

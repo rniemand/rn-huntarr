@@ -9,11 +9,14 @@ namespace RnHuntarr;
 
 public sealed record AccountDto(int Id, string Username, UserRole Role, bool TwoFactorEnabled, bool MustChangePassword, DateTime CreatedAt,
     DateTimeOffset? LastSeenAt = null, List<PlayingNow>? Playing = null, int? MaxAge = null, int? AutoMovieProfile = null, int? AutoShowProfile = null, int? RequestsPerMonth = null,
-    int? DailyMinutes = null, TimeOnly? BedStart = null, TimeOnly? BedEnd = null, int WatchedToday = 0, int ExtraToday = 0, bool AskedForTime = false); // USERS-38, 40; minutes
+    int? DailyMinutes = null, TimeOnly? BedStart = null, TimeOnly? BedEnd = null, int WatchedToday = 0, int ExtraToday = 0, bool AskedForTime = false, // USERS-38, 40; minutes
+    WeekendTime? Weekend = null);
 /// <summary>USERS-35: a video being played, with its place in seconds; or, Song, the last one played, in the last 10 minutes.</summary>
 public sealed record PlayingNow(string Title, double Position, double Duration, bool Song = false);
 
-public sealed record ScreenTimeChange(int? DailyMinutes, TimeOnly? BedStart, TimeOnly? BedEnd);
+/// <summary>USERS-42: null: as every day.</summary>
+public sealed record WeekendTime(int? DailyMinutes, TimeOnly? BedStart, TimeOnly? BedEnd);
+public sealed record ScreenTimeChange(int? DailyMinutes, TimeOnly? BedStart, TimeOnly? BedEnd, WeekendTime? Weekend = null);
 
 /// <summary>Role: a user unless given (USERS-13).</summary>
 public sealed record NewAccount(string? Username, string? Password, UserRole? Role, int? MaxAge = null);
@@ -106,14 +109,26 @@ public static class UsersEndpoints
 
         users.MapPut("/{id:int}/screen-time", (int id, ScreenTimeChange body, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user => // USERS-38
         {
-            if (body.DailyMinutes is < 0 or > ScreenTime.MostMinutes) return Results.ValidationProblem(new Dictionary<string, string[]> { ["daily_minutes"] = [$"From 0 to {ScreenTime.MostMinutes} minutes, or none."] });
-            if (body.BedStart.HasValue != body.BedEnd.HasValue) return Results.ValidationProblem(new Dictionary<string, string[]> { ["bed_end"] = ["Set both the start and the end, or neither."] });
-            if (body.BedStart is { } start && start == body.BedEnd) return Results.ValidationProblem(new Dictionary<string, string[]> { ["bed_end"] = ["The end must differ from the start."] });
+            var week = new WeekendTime(body.DailyMinutes, body.BedStart, body.BedEnd);
+            foreach (var (of, time) in new[] { ("", week), ("weekend.", body.Weekend ?? week) })
+            {
+                if (time.DailyMinutes is < 0 or > ScreenTime.MostMinutes) return Results.ValidationProblem(new Dictionary<string, string[]> { [$"{of}daily_minutes"] = [$"From 0 to {ScreenTime.MostMinutes} minutes, or none."] });
+                if (time.BedStart.HasValue != time.BedEnd.HasValue) return Results.ValidationProblem(new Dictionary<string, string[]> { [$"{of}bed_end"] = ["Set both the start and the end, or neither."] });
+                if (time.BedStart is { } start && start == time.BedEnd) return Results.ValidationProblem(new Dictionary<string, string[]> { [$"{of}bed_end"] = ["The end must differ from the start."] });
+            }
+            var weekend = body.Weekend == week ? null : body.Weekend; // the same is no weekend of its own
             (user.DailyMinutes, user.BedStart, user.BedEnd) = (body.DailyMinutes, body.BedStart, body.BedEnd);
+            (user.OwnWeekend, user.WeekendMinutes, user.WeekendBedStart, user.WeekendBedEnd) = (weekend is not null, weekend?.DailyMinutes, weekend?.BedStart, weekend?.BedEnd);
             await db.SaveChangesAsync();
             Log(logs).LogInformation("{Admin} changed the screen time of {Username}", Admin(ctx), user.Username);
             return Results.NoContent();
         }));
+
+        // USERS-43: of an account that is looked after only; its own history page says so.
+        users.MapGet("/{id:int}/history", async (int id, int? page, string? q, HttpContext ctx, HuntarrDb db, Arr.ArrClientFactory arr, Arr.ArrCache cache, CancellationToken ct) =>
+            await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == id, ct) is not { } user ? Results.NotFound()
+            : !Accounts.Limited(user) ? Results.Conflict(new { error = "Only the history of an account with an age limit or a screen time can be seen." })
+            : Results.Ok(await Media.MediaEndpoints.History(id, page, q, ctx, db, arr, cache, ct) with { Username = user.Username }));
 
         users.MapPost("/{id:int}/screen-time/more", (int id, MoreTime body, HttpContext ctx, HuntarrDb db, Notify.WebPush push, TimeProvider clock, ILoggerFactory logs) => Change(id, ctx, db, async user => // USERS-40
         {
@@ -122,7 +137,7 @@ public static class UsersEndpoints
             if (body.Asked && !await ScreenTime.Waits(db, id, clock, default)) return Results.Conflict(new { error = "Somebody answered already." });
             var until = await ScreenTime.Give(db, id, body.Minutes, clock, default);
             await db.SaveChangesAsync();
-            push.Send(Notify.PushKinds.Requests, id, $"You have {body.Minutes} more minutes", user.BedStart is null ? "For today." : $"For today. At bedtime they are over at {until:HH\\:mm}.", "/media");
+            push.Send(Notify.PushKinds.Requests, id, $"You have {body.Minutes} more minutes", (user.BedStart ?? user.WeekendBedStart) is null ? "For today." : $"For today. At bedtime they are over at {until:HH\\:mm}.", "/media");
             Log(logs).LogInformation("{Admin} gave {Username} {Minutes} minutes of screen time", Admin(ctx), user.Username, body.Minutes);
             return Results.NoContent();
         }));
@@ -174,7 +189,7 @@ public static class UsersEndpoints
     private const string RoleRule = "Choose admin or user.";
     private static AccountDto Dto(User u) => new(u.Id, u.Username, u.Role, u.TotpSecret is not null, u.MustChangePassword, u.CreatedAt,
         u.LastSeenAt is { } seen ? new DateTimeOffset(DateTime.SpecifyKind(seen, DateTimeKind.Utc)) : null, MaxAge: u.MaxAge, AutoMovieProfile: u.AutoMovieProfile, AutoShowProfile: u.AutoShowProfile, RequestsPerMonth: u.RequestsPerMonth,
-        DailyMinutes: u.DailyMinutes, BedStart: u.BedStart, BedEnd: u.BedEnd);
+        DailyMinutes: u.DailyMinutes, BedStart: u.BedStart, BedEnd: u.BedEnd, Weekend: u.OwnWeekend ? new(u.WeekendMinutes, u.WeekendBedStart, u.WeekendBedEnd) : null);
     private static string NewStamp() => Guid.NewGuid().ToString("N");
     private static string Admin(HttpContext ctx) => ctx.User.FindFirstValue(ClaimTypes.Name)!;
     private static ILogger Log(ILoggerFactory logs) => logs.CreateLogger("RnHuntarr.Auth");

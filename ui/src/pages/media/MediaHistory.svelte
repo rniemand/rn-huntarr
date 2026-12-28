@@ -16,8 +16,10 @@
   import WatchMark from '../../components/WatchMark.svelte';
 
   // MEDIA-31: what this account watched, or marked as watched, the newest first; each time it was (WATCH-56).
+  let { of = null }: { of?: number | null } = $props(); // USERS-43: another account's, for an admin: only to read
   const size = 50; // the server's
-  const view = listView('media-history');
+  // svelte-ignore state_referenced_locally
+  const view = listView(`media-history${of ?? ''}`);
   let data = $state.raw<MediaHistory | null>(null);
   let error = $state('');
   let loading = $state(false);
@@ -30,7 +32,7 @@
     loading = true;
     try {
       await saved(); // a place just saved first, as on Home
-      const read = await get<MediaHistory>(`/api/media/history?page=${to}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
+      const read = await get<MediaHistory>(`${of === null ? '/api/media/history' : `/api/users/${of}/history`}?page=${to}${q ? `&q=${encodeURIComponent(q)}` : ''}`);
       if (mine !== asked) return; // typed on since
       data = read;
       [view.query, view.page] = [search, (page = to)];
@@ -104,7 +106,9 @@
 </script>
 
 <MediaHeader>
-  <div class="page-head"><h1>Watch history</h1><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>
+  {#if of !== null}<div class="page-head"><h1>{data?.username ? `What ${data.username} watched` : 'Watch history'}</h1><a href="/users">Users</a></div>
+  {:else}<div class="page-head"><h1>Watch history</h1><IconButton labelled sameTab icon={icons.thumbUp} href="/media/thumbs" label="Your thumbs: what you liked, and what is not for you" text="Your thumbs" />{#if data && (data.total || search)}<IconButton labelled sameTab icon={icons.history} href="/media/viewing" label="Your viewing: hours, titles and genres by year" text="Your viewing" /> <button type="button" onclick={() => (clearing = true)}>Clear history</button>{/if}</div>{/if}
+  {#if data?.seen}<p class="muted">The admins can see this list too, as your account has an age limit or a screen time.</p>{/if}
   {#if data && (data.total || search)}<input type="search" class="find" aria-label="Search the history" placeholder="Search by title" maxlength="200" bind:value={search} oninput={typed} />{/if}
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
@@ -112,8 +116,8 @@
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if !data.total}
-    {#if search.trim()}<p class="muted">{loading ? 'Searching…' : 'Nothing you watched has that in its title.'}</p>
-    {:else if !data.unreachable.length}<p class="muted">Nothing watched yet. What you play, or mark as watched, shows here.</p>{/if}
+    {#if search.trim()}<p class="muted">{loading ? 'Searching…' : of === null ? 'Nothing you watched has that in its title.' : 'Nothing with that in its title.'}</p>
+    {:else if !data.unreachable.length}<p class="muted">Nothing watched yet.{of === null ? ' What you play, or mark as watched, shows here.' : ''}</p>{/if}
   {:else}
     {#each days as [name, cards] (name)}
       <h2>{name}</h2>
@@ -129,13 +133,13 @@
               </span>
             </a>
             <time class="muted small" datetime={c.at}>{time(c)}</time>
-            {#if c.kind !== 'show'}<IconButton plain sameTab icon={icons.play} href={playing(c)} label={`${resumeAt(c) ? 'Resume' : 'Play'} ${[c.title, c.code].filter(Boolean).join(' ')}`} />{/if}
-            <IconButton plain icon={icons.clear} busy={removing === key(c)} disabled={removing !== ''} label={`Remove ${[c.title, c.code].filter(Boolean).join(' ')} from the history`} onclick={() => remove(c)} />
+            {#if of === null}{#if c.kind !== 'show'}<IconButton plain sameTab icon={icons.play} href={playing(c)} label={`${resumeAt(c) ? 'Resume' : 'Play'} ${[c.title, c.code].filter(Boolean).join(' ')}`} />{/if}
+            <IconButton plain icon={icons.clear} busy={removing === key(c)} disabled={removing !== ''} label={`Remove ${[c.title, c.code].filter(Boolean).join(' ')} from the history`} onclick={() => remove(c)} />{/if}
           </li>
         {/each}
       </ul>
     {/each}
-    <p class="muted small"><Count n={data.total} /> {data.total === 1 ? 'entry' : 'entries'}. Each time you watched something is an entry; what was marked together is one. Removing the only one of a title marks it as not watched.</p>
+    <p class="muted small"><Count n={data.total} /> {data.total === 1 ? 'entry' : 'entries'}. Each time something was watched is an entry; what was marked together is one.{of === null ? ' Removing the only one of a title marks it as not watched.' : ' What was removed from the history isn’t here.'}</p>
     {#if data.total > size}<Pager {page} pages={Math.ceil(data.total / size)} onpage={load} disabled={loading} />{/if}
   {/if}
 </MediaHeader>

@@ -157,7 +157,7 @@ public sealed class ProblemTests : IAsyncLifetime
             _app.Services.GetRequiredService<Notify.WebPush>(), _app.Services.GetRequiredService<TitleAges>(), TimeProvider.System, _app.Services.GetRequiredService<BackgroundJobs>(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<Notify.MediaNotices>.Instance).Check(default); // after a restart
         Assert.All(await List(_admin), p => Assert.Equal("It was replaced with another release.", (string?)p["answer"]));
-        Assert.Equal(["anna", "ben"], (await Pushed(4))[2..].Order()); // two reports went to the admin
+        Assert.Equal(["anna", "ben", "tester", "tester"], (await Pushed(4)).Order()); // two reports went to the admin; they come in any order
     }
 
     [Fact]

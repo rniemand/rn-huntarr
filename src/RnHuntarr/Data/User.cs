@@ -32,6 +32,11 @@ public sealed class User
     public int? DailyMinutes { get; set; }
     public TimeOnly? BedStart { get; set; }
     public TimeOnly? BedEnd { get; set; }
+    /// <summary>USERS-42: Saturday and Sunday have minutes of their own, and the nights before them a bedtime; false: as every day.</summary>
+    public bool OwnWeekend { get; set; }
+    public int? WeekendMinutes { get; set; }
+    public TimeOnly? WeekendBedStart { get; set; }
+    public TimeOnly? WeekendBedEnd { get; set; }
 
     /// <summary>REQ-14: the quality a request of this account is added in by itself, a profile of the first Radarr and Sonarr; null: an admin answers it.</summary>
     public int? AutoMovieProfile { get; set; }

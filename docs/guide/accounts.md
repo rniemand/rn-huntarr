@@ -17,6 +17,7 @@ your user name and password.
 
 - **Passkeys:** add one under **Account → Passkeys** to sign in with your fingerprint, face or device PIN, without password or code. It needs an https
   address, and works only at the address where you added it.
+- **On a TV:** choose **Sign in with a phone** there. Scan the code it shows, or open `/tv` at your RnHuntarr address on your phone and type it. Then let the TV in; an admin's account asks for the password first.
 - **Devices** on the same page shows where you are signed in, and signs out one of them or all the others. A phone that gets messages keeps getting them.
 
 ## Accounts for other people
@@ -48,6 +49,8 @@ under **Configuration → Users**, in one of two ways:
   and neither can those without an age rating in Sonarr or Radarr. Music isn't limited. Other accounts see the whole library.
   To allow or hide one title whatever its rating, use the age button on its page in My Media.
 - **Screen time:** under **Users**, set how many minutes of video an account may watch a day, and a bedtime. The player shows what is left and stops when it's over. Such an account can't download videos. Music isn't limited.
+- **Weekends:** tick **Different at the weekend** for other minutes on Saturday and Sunday, and a later bedtime on Friday and Saturday night.
+- **What a child watched:** **History** beside an account with an age limit or screen time. The account's own history page says that you can see it.
   When it's over, **Ask for more** sends you a message. Give 15 or 30 minutes right from the message (iPhones and iPads show no buttons), or 15, 30 or 60 under **Users**, for that day only. They can also ask in the last 5 minutes, before the video stops.
 - **Switch account:** on a shared tablet or TV, change to another account from the bottom of the side panel, without signing out. Add each one there once, with its password. An admin's account always asks for the password, and so does leaving a child's account (one with an age limit or screen time). Anyone who uses the device can open the others. Signing out signs out all of them.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.

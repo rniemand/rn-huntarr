@@ -12,7 +12,7 @@ public static partial class UserAccess
     public static readonly IReadOnlySet<string> OpenToUsers = new HashSet<string>
     {
         "GET /api/user", "PUT /api/user/username", ChangePassword, "POST /api/user/2fa/setup", "POST /api/user/2fa/verify", "POST /api/user/2fa/disable",
-        "GET /api/user/sessions", "DELETE /api/user/sessions", "DELETE /api/user/sessions/{sessionId}", "GET /api/user/passkeys", "POST /api/user/passkeys", "POST /api/user/passkeys/challenge", "DELETE /api/user/passkeys/{passkeyId}", // AUTH-08, 09
+        "GET /api/user/sessions", "DELETE /api/user/sessions", "DELETE /api/user/sessions/{sessionId}", "GET /api/user/passkeys", "POST /api/user/passkeys", "POST /api/user/passkeys/challenge", "DELETE /api/user/passkeys/{passkeyId}", "GET /api/user/tv/{code}", "POST /api/user/tv/{code}", // AUTH-08, 09
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
         // My Media

@@ -1,5 +1,5 @@
 import { expect, test, vi } from 'vitest';
-import { chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
+import { alongside, secondOf, timeLeft, chapterAt, cueLookOf, forMoment, isOwn, languageOf, lowerHeight, opening, preferred, raisedLine, rememberLanguage, restorePlaces, resumeAt, skippable, useEverywhere, type Skip, type Subtitle, savedHeight, saveHeight } from './watch';
 
 const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
 
@@ -92,4 +92,16 @@ test('the subtitles for a moment that was not heard (WATCH-59)', () => {
   expect(forMoment(list, ['nl', 'en'])?.key).toBe('d');
   expect(forMoment(list, [null, undefined])?.key).toBe('c');
   expect(forMoment(list.slice(0, 2), ['en'])).toBeNull();
+});
+
+test('WATCH-64: another language along with the chosen subtitle, of the text ones only', () => {
+  const track = (key: string, language: string | null, more: Partial<Subtitle> = {}): Subtitle => ({ key, language, label: key, forced: false, sdh: false, picture: false, ...more });
+  const list = [track('en', 'en'), track('en-sdh', 'en', { sdh: true }), track('fr-forced', 'fr', { forced: true }), track('fr-sdh', 'fr', { sdh: true }), track('fr', 'fr'), track('de', 'de', { picture: true }), track('x', null)];
+  expect(alongside(list, 'en')).toEqual(['fr']);
+  expect([alongside(list, null), alongside(list, 'de')]).toEqual([[], []]);
+  expect([secondOf(list, 'en', 'fr')?.key, secondOf(list, 'en', 'de'), secondOf(list, 'en', ''), secondOf(list, 'fr', 'en')?.key]).toEqual(['fr', null, null, 'en']);
+});
+
+test('time left is in whole minutes', () => {
+  expect([timeLeft(20), timeLeft(62), timeLeft(290)]).toEqual(['Less than a minute left for now', '1 minute left for now', '5 minutes left for now']);
 });

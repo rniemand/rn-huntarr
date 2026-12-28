@@ -2,7 +2,7 @@
 import { ApiError, api, get, message, post, put } from './api';
 import { current, finished, playAt, player, type QueueItem } from './player.svelte';
 import { toast } from './toast.svelte';
-import { autoNext, autoSkip, endStream, languageOf, rememberAudio, rememberSubtitle, savedHeight, startStream, type AudioTrack, type Skip, type Subtitle } from './watch';
+import { autoNext, autoSkip, endStream, languageOf, rememberAudio, rememberSubtitle, savedHeight, startStream, type AudioTrack, type ScreenTime, type Skip, type Subtitle } from './watch';
 
 export interface Device { id: string; name: string; model: string | null; shared: boolean;
   ask: boolean; from: string | null; until: string | null; closed: string | null } // CAST-14; closed: until when nothing can be started there now
@@ -13,7 +13,7 @@ export interface CastVideo { instance_id: string; item_id: number; app: 'sonarr'
 interface CastSong { key: string; instance_id: string; track_file_id: number; track_id: number | null; title: string; artist: string; album: string; cover: string | null }
 export interface Cast { id: string; device_id: string; device: string; state: 'opening' | 'playing' | 'paused' | 'waiting' | 'ended'; over: 'finished' | 'stopped' | 'failed' | null; error: string | null;
   position: number; duration: number; volume: number | null; muted: boolean; video: CastVideo | null; song: CastSong | null; songs_left: number; later: Later[];
-  by: string | null; asking: boolean; sleep_at: string | null; sleep_end: boolean } // by: someone else's (CAST-13); asking: "Still watching?" (CAST-10)
+  by: string | null; asking: boolean; sleep_at: string | null; sleep_end: boolean; screen: ScreenTime | null } // screen: your own time left (CAST-16); by: someone else's (CAST-13); asking: "Still watching?" (CAST-10)
 
 /** CAST-15: waits its turn; by: someone else's. */
 export interface Later { key: string; instance_id: string; item_id: number; app: string; title: string; detail: string | null; by: string | null }
@@ -54,7 +54,9 @@ export function apply(list: Cast[]) {
 }
 
 function over(c: Cast) {
-  if (c.over === 'failed' && !c.by) toast(c.error ?? `${c.device} stopped.`, false);
+  if (c.over !== 'failed' || c.by) return;
+  toast(c.error ?? `${c.device} stopped.`, false, c.screen?.why && !c.screen.asked ? { label: 'Ask for more', run: () => // CAST-16
+    post('/api/media/screen-time/ask').then(() => toast('You asked for more.')).catch((e) => toast(message(e), false)) } : undefined);
 }
 
 /** The player bar goes along with the TV: its song, and whether it is paused. */

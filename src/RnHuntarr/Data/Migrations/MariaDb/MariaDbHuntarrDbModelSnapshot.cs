@@ -1553,6 +1553,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("user_id");
 
+                    b.Property<DateTime?>("WaitsSince")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("waits_since");
+
                     b.Property<int>("Year")
                         .HasColumnType("int")
                         .HasColumnName("year");
@@ -2882,6 +2886,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("muted_pushes");
 
+                    b.Property<bool>("OwnWeekend")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("own_weekend");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("longtext")
@@ -2927,6 +2935,18 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasMaxLength(64)
                         .HasColumnType("varchar(64)")
                         .HasColumnName("username");
+
+                    b.Property<TimeSpan?>("WeekendBedEnd")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("weekend_bed_end");
+
+                    b.Property<TimeSpan?>("WeekendBedStart")
+                        .HasColumnType("time(6)")
+                        .HasColumnName("weekend_bed_start");
+
+                    b.Property<int?>("WeekendMinutes")
+                        .HasColumnType("int")
+                        .HasColumnName("weekend_minutes");
 
                     b.HasKey("Id");
 

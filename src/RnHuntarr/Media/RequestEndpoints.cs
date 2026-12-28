@@ -123,7 +123,7 @@ public static class RequestEndpoints
                 if ((instance.App == ArrApp.Radarr ? rules?.AutoMovieProfile : rules?.AutoShowProfile) is { } profile && await First(db, instance.App, ct) == instance.Id) // REQ-14: the profile is one of the first instance's
                     try
                     {
-                        if (await Approve(client, mine, new(profile, null), db, cache, ct) is Microsoft.AspNetCore.Http.HttpResults.NoContent)
+                        if (await Approve(client, mine, new(profile, null), db, cache, clock, ct) is Microsoft.AspNetCore.Http.HttpResults.NoContent)
                         {
                             notify.MediaRequested(name, what, instance, note, added: true);
                             return Results.Ok(new { approved = true });
@@ -173,50 +173,7 @@ public static class RequestEndpoints
         // An admin sees everyone's, a user their own.
         app.MapGet("/api/media/requests", async (bool? progress, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct) =>
         {
-            var (user, admin) = (LikeEndpoints.UserId(ctx), Auth.IsAdmin(ctx));
-            var rows = await db.MediaRequests.AsNoTracking().Where(r => !r.Removed && (admin || r.UserId == user))
-                .Join(db.Users, r => r.UserId, u => u.Id, (r, u) => new { Request = r, u.Username }).OrderByDescending(r => r.Request.CreatedAt).ToListAsync(ct);
-            if (rows.Count == 0) return [];
-            var (asked, now) = (rows.Select(r => r.Request.InstanceId).ToHashSet(), clock.GetUtcNow());
-            var read = await MediaEndpoints.Every<(Dictionary<int, InLibrary> Titles, List<ArrQueueEndpoints.Coming> Coming)>(db, arr, ct, async (i, _, client) =>
-            {
-                if (!asked.Contains(i.Id)) return ([], ([], []));
-                List<ArrQueueEndpoints.Coming> coming = [];
-                if (progress == true) // REQ-09: only the page asks, not the side panel
-                    try { coming = await ArrQueueEndpoints.Downloads(client, ct); }
-                    catch (Exception) when (!ct.IsCancellationRequested) { } // the requests are worth showing without
-                if (i.App == ArrApp.Radarr)
-                    return ([], ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId)
-                        .ToDictionary(m => m.TmdbId, m => new InLibrary(m.Id, m.HasFile, SearchIndex.Cover(i.Id, m.Images, "poster"), null,
-                            Release.Movie(m.InCinemas, m.DigitalRelease, m.PhysicalRelease, m.Status, now), m.Monitored)), coming));
-                return ([], ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Where(s => s.TvdbId > 0).DistinctBy(s => s.TvdbId)
-                    .ToDictionary(s => s.TvdbId, s => new InLibrary(s.Id, s.Statistics?.EpisodeFileCount > 0, SearchIndex.Cover(i.Id, s.Images, "poster"), s, Release.Show(s.FirstAired, s.Status, now), s.Monitored)), coming));
-            });
-            var music = !rows.Exists(r => r.Request.App == ArrApp.Lidarr) ? [] : (await MediaEndpoints.Every<(Dictionary<string, MusicRequests.Known> Known, List<ArrQueueEndpoints.Coming> Coming)>(db, arr, ct, async (i, _, client) =>
-            {
-                if (!asked.Contains(i.Id)) return ([], ([], []));
-                List<ArrQueueEndpoints.Coming> coming = [];
-                if (progress == true)
-                    try { coming = await ArrQueueEndpoints.Downloads(client, ct); }
-                    catch (Exception) when (!ct.IsCancellationRequested) { }
-                return ([], (await MusicRequests.Library(cache, i, client, ct), coming));
-            }, music: true)).Where(r => r.Value.Known is not null).ToDictionary(r => r.Instance.Id, r => r.Value);
-            var here = read.Where(r => r.Value.Titles is not null).ToDictionary(r => r.Instance.Id, r => r.Value);
-            return rows.Select(r =>
-            {
-                var q = r.Request;
-                if (q.App == ArrApp.Lidarr) return Music(q, r.Username, music.GetValueOrDefault(q.InstanceId), now);
-                var (titles, coming) = here.GetValueOrDefault(q.InstanceId);
-                var (known, seasons) = (titles?.GetValueOrDefault(q.Key), Numbers(q.Seasons));
-                var ready = known is not null && (seasons is null || known.Show is null ? known.Ready : q.Rest ? seasons.TrueForAll(n => Complete(known.Show, n, q.Approved == true)) : seasons.Exists(n => Files(known.Show, n)));
-                var downloads = known is null || ready ? [] : coming.Where(c => c.MediaId == known.Id && (seasons is null || seasons.Contains(c.Season))).DistinctBy(c => c.Download).ToList();
-                var size = downloads.Sum(c => c.Size);
-                return new RequestOut(q.Id, q.App == ArrApp.Radarr ? "movie" : "show", q.InstanceId, q.Key, q.Title, q.Year, known?.Poster, r.Username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.Id, ready, q.Approved == false ? q.Reason : null,
-                    q.Approved is null && (known is null || known.Show is { } show && seasons is not null && !seasons.TrueForAll(n => q.Rest ? Complete(show, n, false) : Held(show, n))), seasons,
-                    size > 0 ? (double)(size - downloads.Sum(c => c.Left)) / size : null, downloads.Max(c => c.Time) is { } left ? (int)left.TotalSeconds : null,
-                    q.Rest, ready || q.Rest ? null : known?.Show is { } dated && seasons is not null ? Release.Show(dated.FirstAired, dated.Status, now) ?? Release.Seasons(dated, seasons, now) : known?.Release, Note: q.Note,
-                    Wanted: known?.Wanted == true && (known.Show?.Seasons is not { } all || all.Exists(s => s.Monitored && (seasons is null ? s.SeasonNumber > 0 : seasons.Contains(s.SeasonNumber)))));
-            }).ToList();
+            return (await All(progress == true, ctx, db, arr, cache, clock, ct)).Requests;
         });
 
         // Taken back; an admin can clear anyone's.
@@ -244,10 +201,10 @@ public static class RequestEndpoints
         });
 
         // REQ-04: adds it as Discover does (DISC-02, FIND-02). Everyone who asked for it has their answer.
-        app.MapPost("/api/media/requests/{requestId:long}/approve", async (long requestId, DiscoverAdd body, bool? usual, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        app.MapPost("/api/media/requests/{requestId:long}/approve", async (long requestId, DiscoverAdd body, bool? usual, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct) =>
         {
             if (await db.MediaRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct) is not { } request) return Error(StatusCodes.Status404NotFound, "This request was taken back.");
-            return await LibraryEndpoints.With(request.App, request.InstanceId, db, arr, ct, async (client, _) => await Approve(client, request, usual == true ? await Usual(client, request, LikeEndpoints.UserId(ctx), db, ct) : body, db, cache, ct));
+            return await LibraryEndpoints.With(request.App, request.InstanceId, db, arr, ct, async (client, _) => await Approve(client, request, usual == true ? await Usual(client, request, LikeEndpoints.UserId(ctx), db, ct) : body, db, cache, clock, ct));
         });
 
         app.MapPost("/api/media/requests/{requestId:long}/decline", async (long requestId, DeclineBody? body, HuntarrDb db, WebPush push, CancellationToken ct) =>
@@ -257,9 +214,58 @@ public static class RequestEndpoints
             if (await db.MediaRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == requestId, ct) is not { } request) return Error(StatusCodes.Status404NotFound, "This request was taken back.");
             foreach (var user in await Same(db, request, false).Select(r => r.UserId).ToListAsync(ct)) // REQ-11
                 push.Send(PushKinds.Requests, user, $"Your request for {request.Title} was declined", string.IsNullOrEmpty(reason) ? "No reason was given." : reason, "/media/requests");
-            await Answer(db, request, false, string.IsNullOrEmpty(reason) ? null : reason);
+            await Answer(db, request, null, string.IsNullOrEmpty(reason) ? null : reason);
             return Results.NoContent();
         });
+    }
+
+    /// <summary>An admin gets everyone's, a user their own. Read: the instances that answered.</summary>
+    internal static async Task<(List<RequestOut> Requests, HashSet<Guid> Read)> All(bool progress, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct)
+    {
+        var (user, admin) = (LikeEndpoints.UserId(ctx), Auth.IsAdmin(ctx));
+        var rows = await db.MediaRequests.AsNoTracking().Where(r => !r.Removed && (admin || r.UserId == user))
+            .Join(db.Users, r => r.UserId, u => u.Id, (r, u) => new { Request = r, u.Username }).OrderByDescending(r => r.Request.CreatedAt).ToListAsync(ct);
+        if (rows.Count == 0) return ([], []);
+        var (asked, now) = (rows.Select(r => r.Request.InstanceId).ToHashSet(), clock.GetUtcNow());
+        var read = await MediaEndpoints.Every<(Dictionary<int, InLibrary> Titles, List<ArrQueueEndpoints.Coming> Coming)>(db, arr, ct, async (i, _, client) =>
+        {
+            if (!asked.Contains(i.Id)) return ([], ([], []));
+            List<ArrQueueEndpoints.Coming> coming = [];
+            if (progress) // REQ-09: only the page asks, not the side panel
+                try { coming = await ArrQueueEndpoints.Downloads(client, ct); }
+                catch (Exception) when (!ct.IsCancellationRequested) { } // the requests are worth showing without
+            if (i.App == ArrApp.Radarr)
+                return ([], ((await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Where(m => m.TmdbId > 0).DistinctBy(m => m.TmdbId)
+                    .ToDictionary(m => m.TmdbId, m => new InLibrary(m.Id, m.HasFile, SearchIndex.Cover(i.Id, m.Images, "poster"), null,
+                        Release.Movie(m.InCinemas, m.DigitalRelease, m.PhysicalRelease, m.Status, now), m.Monitored)), coming));
+            return ([], ((await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Where(s => s.TvdbId > 0).DistinctBy(s => s.TvdbId)
+                .ToDictionary(s => s.TvdbId, s => new InLibrary(s.Id, s.Statistics?.EpisodeFileCount > 0, SearchIndex.Cover(i.Id, s.Images, "poster"), s, Release.Show(s.FirstAired, s.Status, now), s.Monitored)), coming));
+        });
+        var music = !rows.Exists(r => r.Request.App == ArrApp.Lidarr) ? [] : (await MediaEndpoints.Every<(Dictionary<string, MusicRequests.Known> Known, List<ArrQueueEndpoints.Coming> Coming)>(db, arr, ct, async (i, _, client) =>
+        {
+            if (!asked.Contains(i.Id)) return ([], ([], []));
+            List<ArrQueueEndpoints.Coming> coming = [];
+            if (progress)
+                try { coming = await ArrQueueEndpoints.Downloads(client, ct); }
+                catch (Exception) when (!ct.IsCancellationRequested) { }
+            return ([], (await MusicRequests.Library(cache, i, client, ct), coming));
+        }, music: true)).Where(r => r.Value.Known is not null).ToDictionary(r => r.Instance.Id, r => r.Value);
+        var here = read.Where(r => r.Value.Titles is not null).ToDictionary(r => r.Instance.Id, r => r.Value);
+        return ([.. rows.Select(r =>
+        {
+            var q = r.Request;
+            if (q.App == ArrApp.Lidarr) return Music(q, r.Username, music.GetValueOrDefault(q.InstanceId), now);
+            var (titles, coming) = here.GetValueOrDefault(q.InstanceId);
+            var (known, seasons) = (titles?.GetValueOrDefault(q.Key), Numbers(q.Seasons));
+            var ready = known is not null && (seasons is null || known.Show is null ? known.Ready : q.Rest ? seasons.TrueForAll(n => Complete(known.Show, n, q.Approved == true)) : seasons.Exists(n => Files(known.Show, n)));
+            var downloads = known is null || ready ? [] : coming.Where(c => c.MediaId == known.Id && (seasons is null || seasons.Contains(c.Season))).DistinctBy(c => c.Download).ToList();
+            var size = downloads.Sum(c => c.Size);
+            return new RequestOut(q.Id, q.App == ArrApp.Radarr ? "movie" : "show", q.InstanceId, q.Key, q.Title, q.Year, known?.Poster, r.Username, MediaPlan.Utc(q.CreatedAt), q.Approved, known?.Id, ready, q.Approved == false ? q.Reason : null,
+                q.Approved is null && (known is null || known.Show is { } show && seasons is not null && !seasons.TrueForAll(n => q.Rest ? Complete(show, n, false) : Held(show, n))), seasons,
+                size > 0 ? (double)(size - downloads.Sum(c => c.Left)) / size : null, downloads.Max(c => c.Time) is { } left ? (int)left.TotalSeconds : null,
+                q.Rest, ready || q.Rest ? null : known?.Show is { } dated && seasons is not null ? Release.Show(dated.FirstAired, dated.Status, now) ?? Release.Seasons(dated, seasons, now) : known?.Release, Note: q.Note,
+                Wanted: known?.Wanted == true && (known.Show?.Seasons is not { } all || all.Exists(s => s.Monitored && (seasons is null ? s.SeasonNumber > 0 : seasons.Contains(s.SeasonNumber)))));
+        })], [.. here.Keys, .. music.Keys]);
     }
 
     private sealed record AddChoice(int? Profile, string? Folder, string? Episodes);
@@ -277,12 +283,12 @@ public static class RequestEndpoints
     }
 
     /// <summary>Adds what was asked for and answers everyone who asked; 204, or why it couldn't be added.</summary>
-    private static async Task<IResult> Approve(ArrClient client, MediaRequest request, DiscoverAdd body, HuntarrDb db, ArrCache cache, CancellationToken ct)
+    private static async Task<IResult> Approve(ArrClient client, MediaRequest request, DiscoverAdd body, HuntarrDb db, ArrCache cache, TimeProvider clock, CancellationToken ct)
     {
         if (request.App == ArrApp.Lidarr)
         {
             if (await MusicRequests.Add(client, request, body, cache, ct) is var music and not Microsoft.AspNetCore.Http.HttpResults.NoContent) return music;
-            await Answer(db, request, true);
+            await Answer(db, request, clock);
             return Results.NoContent();
         }
         var (found, seasons) = (await LookUp(client, request.App, request.Key, ct), Numbers(request.Seasons));
@@ -297,7 +303,7 @@ public static class RequestEndpoints
                 : await LibraryEndpoints.AddShow(client, request.InstanceId, body, cache, () => LibraryEndpoints.LookUpTvdbShow(client, request.Key, ct), ct, seasons);
             if (added is not Microsoft.AspNetCore.Http.HttpResults.NoContent) return added;
         }
-        await Answer(db, request, true);
+        await Answer(db, request, clock);
         if (seasons is not null && found.Seasons.Count > 0) // who asked for the whole show still waits for the rest of it
         {
             var all = string.Join(',', found.Seasons);
@@ -330,9 +336,13 @@ public static class RequestEndpoints
         return db.MediaRequests.Where(r => r.InstanceId == request.InstanceId && r.Key == request.Key && r.Mbid == request.Mbid && r.Approved == null && (whole || r.Seasons == request.Seasons) || r.Id == request.Id);
     }
 
-    // no request token: once it is added, the answer is kept
-    private static Task Answer(HuntarrDb db, MediaRequest request, bool approved, string? reason = null) =>
-        Same(db, request, approved).ExecuteUpdateAsync(u => u.SetProperty(r => r.Approved, approved).SetProperty(r => r.Reason, reason));
+    /// <summary>No request token: once it is added, the answer is kept.</summary>
+    /// <param name="clock">Null: declined.</param>
+    private static Task Answer(HuntarrDb db, MediaRequest request, TimeProvider? clock, string? reason = null)
+    {
+        var (approved, since) = (clock is not null, clock?.GetUtcNow().UtcDateTime); // REQ-30
+        return Same(db, request, approved).ExecuteUpdateAsync(u => u.SetProperty(r => r.Approved, approved).SetProperty(r => r.Reason, reason).SetProperty(r => r.WaitsSince, since));
+    }
 
     /// <summary>What the account's limits say to asking for one more; null: go on.</summary>
     private static async Task<IResult?> Full(HuntarrDb db, HttpContext ctx, MediaRequest? mine, TimeProvider clock, CancellationToken ct)

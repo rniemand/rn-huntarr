@@ -717,6 +717,11 @@ Decisions and findings made during implementation (newest first). If one changes
 - **MEDIA-82:** the room is made by the server, not by a player as with WATCH-45: the title was in everybody's choice, so everybody may see it (USERS-36). One room under the pick's lock, however many press it.
 - **MEDIA-83:** no kind of message of its own (NOTIFY-21): it is somebody here asking you to watch something, as a recommendation is. Undelivered in quiet hours, it stays on the list in the app.
 - **USERS-41:** a phone shows two buttons at most, so 60 minutes are left to the page. The service worker answers for both kinds of message in one function (REQ-27).
+- **USERS-42:** the nights around now are worked out as moments (`ScreenTime.Night`), as a bedtime can cross midnight and another weekday's rule. Time left looks only one day ahead for a bedtime: "3 days left" helps nobody.
+- **USERS-43:** the library is read as the admin and only the history as the child, so titles from before an age limit show too.
+- **AUTH-12:** the TV polls with a key, not with the code: whoever reads the code off the screen can only let the TV in, not sign in themselves. What is approved holds the security stamp, so a password change in between ends it.
+- **REQ-30:** one column (`waits_since`) says from when to count and, once null, that they were told. An app that can't be asked is tried again an hour later rather than taken for "nothing looks for it".
+- **WATCH-64:** a second `<track>`: the browser keeps lines of two showing tracks apart. `<c.second>` around each line gives it a colour through `::cue()`.
 - **MEDIA-81:** the next episode is put in the same `<video>`: another element would leave full screen and wait for a tap on an iPhone. A season's last episode can't be told on the device, so the next season waits for a press.
 - **UPD-03:** the server doesn't know what an account was told; `rn-huntarr.news-seen` does (UI-24). Without that key the account's date (`created_at` in `GET /api/auth/mode`) against the release's tells what is new to it; saved choices can't, as every page load saves some.
 - **WATCH-61:** the timing's key is the file's size, date and stream, not the *arr's file id: that stays when RnHuntarr encodes the file, though the streams may change places.

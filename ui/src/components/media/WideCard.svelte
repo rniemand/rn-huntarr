@@ -8,8 +8,8 @@
   import TvButton from '../TvButton.svelte';
   import WatchMark from '../WatchMark.svelte';
 
-  // MEDIA-06: something to go on with: pressing it plays it. onremove: takes it out of the row.
-  let { card, onremove, busy = false }: { card: MediaCard; onremove: () => void; busy?: boolean } = $props();
+  // MEDIA-06: something to go on with: pressing it plays it. onremove: takes it out of the row; onwatched: it was watched elsewhere (MEDIA-86).
+  let { card, onremove, onwatched, busy = false }: { card: MediaCard; onremove: () => void; onwatched: () => void; busy?: boolean } = $props();
   const at = $derived(resumeAt(card));
   const line = $derived([card.code, upNext(card), card.instance_name].filter(Boolean).join(' · '));
   let noArt = $state(false);
@@ -26,7 +26,7 @@
   <span class="name">{card.title}</span>
   <span class="muted small">{line}</span>
 </a>
-<span class="remove"><TvButton id={card.instance_id} item={card.id} series={card.kind === 'movie' ? null : card.series_id} title={[card.title, card.code].filter(Boolean).join(' ')} /><IconButton icon={icons.clear} label={`Remove ${card.title} from Continue watching`} {busy} onclick={onremove} /></span>
+<span class="remove"><TvButton id={card.instance_id} item={card.id} series={card.kind === 'movie' ? null : card.series_id} title={[card.title, card.code].filter(Boolean).join(' ')} /><IconButton icon={icons.markWatched} label={`Mark ${[card.title, card.code].filter(Boolean).join(' ')} as watched`} {busy} onclick={onwatched} /><IconButton icon={icons.clear} label={`Remove ${card.title} from Continue watching`} {busy} onclick={onremove} /></span>
 </div>
 
 <style>

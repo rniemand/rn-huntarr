@@ -372,6 +372,19 @@ public sealed class CastVideoTests : IAsyncLifetime
         Assert.Equal("finished", (string)(await Until(_anna, n => (string)n["state"]! == "ended"))["over"]!);
     }
 
+    [Fact] // CAST-16
+    public async Task The_remote_says_how_much_screen_time_is_left()
+    {
+        await With(db => db.Users.Where(u => u.Username == "anna").ExecuteUpdateAsync(s => s.SetProperty(u => u.DailyMinutes, 4)));
+        (await _admin.PutAsJsonAsync("/api/cast/shared", new { id = "tv-1", shared = true })).EnsureSuccessStatusCode();
+        await Play(_anna, _sonarr, 71);
+        await Plays(71);
+        var screen = (await Until(_anna, n => n["screen"] is not null))["screen"]!;
+        Assert.InRange((int)screen["seconds_left"]!, 1, 240);
+        Assert.False((bool)screen["asked"]!);
+        Assert.Null((await Now(_admin))!["screen"]); // it is hers
+    }
+
     [Fact] // USERS-38
     public async Task It_doesnt_go_on_past_the_accounts_screen_time()
     {

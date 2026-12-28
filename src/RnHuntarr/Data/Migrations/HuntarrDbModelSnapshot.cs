@@ -1496,6 +1496,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("user_id");
 
+                    b.Property<DateTime?>("WaitsSince")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("waits_since");
+
                     b.Property<int>("Year")
                         .HasColumnType("INTEGER")
                         .HasColumnName("year");
@@ -2758,6 +2762,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("muted_pushes");
 
+                    b.Property<bool>("OwnWeekend")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("own_weekend");
+
                     b.Property<string>("PasswordHash")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -2801,6 +2809,18 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("username");
+
+                    b.Property<TimeOnly?>("WeekendBedEnd")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("weekend_bed_end");
+
+                    b.Property<TimeOnly?>("WeekendBedStart")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("weekend_bed_start");
+
+                    b.Property<int?>("WeekendMinutes")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("weekend_minutes");
 
                     b.HasKey("Id");
 
