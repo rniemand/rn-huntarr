@@ -30,7 +30,12 @@ public sealed class HouseholdTests : IAsyncLifetime
         {
             "movie" => Json(Movies),
             "series" => Json("""[{"id": 7, "title": "Bluey", "certification": "TV-Y", "statistics": {"episodeFileCount": 2}}]"""),
-            "episode/71" => Json("""{"id": 71, "seriesId": 7}"""),
+            "episode/71" => Json("""{"id": 71, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1}"""),
+            "artist" => Json("""[{"id": 5, "artistName": "ABBA"}]"""),
+            "album" => Json("""[{"id": 51, "artistId": 5, "title": "Arrival"}]"""),
+            "calendar" when path.Contains("includeSeries") => Json("""[{"id": 73, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 3, "airDateUtc": "2026-12-20T08:00:00Z", "monitored": true, "series": {"title": "Bluey"}}]"""),
+            "calendar" when path.Contains("includeArtist") => Json("[]"),
+            "calendar" => Json("""[{"id": 1, "title": "Alien", "year": 1979, "monitored": true, "digitalRelease": "2026-12-21T00:00:00Z"}, {"id": 2, "title": "Up", "year": 2009, "monitored": true, "digitalRelease": "2026-12-22T00:00:00Z"}]"""),
             "episode" => Json("""[{"id": 71, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 1, "hasFile": true, "episodeFileId": 1}, {"id": 72, "seriesId": 7, "seasonNumber": 1, "episodeNumber": 2, "hasFile": true, "episodeFileId": 2}, {"id": 70, "seriesId": 7, "seasonNumber": 0, "episodeNumber": 1, "hasFile": true, "episodeFileId": 3}]"""),
             _ => Json("[]"),
         });
@@ -110,6 +115,102 @@ public sealed class HouseholdTests : IAsyncLifetime
         _app.Services.GetRequiredService<WebPush>().Send(PushKinds.Follows, kid, "Bluey", "A new episode", "/media");
         for (var n = 0; (await Send(_kid, "GET", "/api/messages")).Body!.AsArray().Count == 0; n++) { Assert.True(n < 400, "It took too long."); await Task.Delay(10); }
     }
+
+    private async Task<List<JsonNode?>> Messages(HttpClient who, int count)
+    {
+        for (var n = 0; ; n++)
+        {
+            var all = (await Send(who, "GET", "/api/messages")).Body!.AsArray();
+            if (all.Count >= count) { Assert.Equal(count, all.Count); return [.. all]; }
+            Assert.True(n < 400, "It took too long.");
+            await Task.Delay(10);
+        }
+    }
+
+    [Fact] // MEDIA-87
+    public async Task Who_watched_it_too_hears_so_and_marks_it_themselves()
+    {
+        var (anna, kid) = (await IdOf("anna"), await IdOf("kid"));
+        var (film, episode) = ($"/api/media/{_radarr}/watched-with", $"/api/media/{_sonarr}/watched-with/71");
+        Assert.DoesNotContain((await Send(_anna, "GET", $"{film}/1")).Body!.AsArray(), a => (string?)a!["username"] == "kid"); // over his limit
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(_anna, "POST", $"{film}/1", new { users = new[] { kid } })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_kid, "POST", $"{film}/1", new { users = new[] { anna } })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(_anna, "POST", $"{film}/2", new { users = new[] { kid } })).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(_anna, "POST", $"{film}/2", new { users = new[] { kid } })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(_anna, "POST", episode, new { users = new[] { kid } })).Status);
+        var all = await Messages(_kid, 2);
+        Assert.Equal([("anna watched Bluey S01E01 with you", $"/media/show/{_sonarr}/7/1?watched=71", false), ("anna watched Up (2009) with you", $"/media/movie/{_radarr}/2?watched=2", false)],
+            all.Select(m => ((string)m!["title"]!, (string)m["url"]!, (bool)m["reply"]!)));
+        Assert.Equal(0, (int)(await Send(_kid, "GET", "/api/media/history")).Body!["total"]!); // nothing is marked for him
+    }
+
+    [Fact] // MEDIA-88, 89
+    public async Task Music_is_recommended_too_and_an_answer_goes_back_once()
+    {
+        var (anna, kid, lidarr) = (await IdOf("anna"), await IdOf("kid"), await Create("lidarr"));
+        Assert.Equal(HttpStatusCode.OK, (await Send(_anna, "POST", $"/api/media/{lidarr}/recommend/5", new { users = new[] { kid } })).Status);
+        Assert.Equal(HttpStatusCode.OK, (await Send(_anna, "POST", $"/api/media/{lidarr}/recommend/51?album=true", new { users = new[] { kid } })).Status);
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_anna, "POST", $"/api/media/{lidarr}/recommend/51", new { users = new[] { kid } })).Status); // no such artist
+        var all = await Messages(_kid, 2);
+        Assert.Equal([("anna recommends Arrival by ABBA", $"/media/music/{lidarr}/5/51"), ("anna recommends ABBA", $"/media/music/{lidarr}/5")], all.Select(m => ((string)m!["title"]!, (string)m["url"]!)));
+
+        var about = $"/api/messages/recommended?url=/media/music/{lidarr}/5/51";
+        var album = (long)(await Send(_kid, "GET", about)).Body!["id"]!;
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.NotFound), ((await Send(_anna, "GET", about)).Status, (await Send(_anna, "POST", $"/api/messages/{album}/reply", new { what = "liked" })).Status)); // hers to nobody
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(_kid, "POST", $"/api/messages/{album}/reply", new { what = "hated" })).Status);
+        Assert.Equal((HttpStatusCode.NoContent, HttpStatusCode.Conflict), ((await Send(_kid, "POST", $"/api/messages/{album}/reply", new { what = "done" })).Status, (await Send(_kid, "POST", $"/api/messages/{album}/reply", new { what = "liked" })).Status));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_kid, "GET", about)).Status);
+        var answer = Assert.Single(await Messages(_anna, 1))!;
+        Assert.Equal(("kid listened to Arrival by ABBA", false), ((string)answer["title"]!, (bool)answer["reply"]!)); // an answer isn't answered
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_anna, "POST", $"/api/messages/{answer["id"]}/reply", new { what = "liked" })).Status);
+    }
+
+    [Fact] // NOTIFY-26
+    public async Task Whose_list_it_is_hears_once_a_day_what_others_put_on_it()
+    {
+        var named = (int)(await Send(_kid, "POST", "/api/media/lists", new { name = "Film night", shared = true })).Body!["id"]!;
+        foreach (var film in new[] { 1, 2, 3 }) await _anna.PutAsync($"/api/media/{_radarr}/lists/{named}/{film}", null);
+        await _anna.PutAsync($"/api/media/{_radarr}/lists/{named}/3", null); // it is there
+        await _kid.PutAsync($"/api/media/{_sonarr}/lists/{named}/7", null); // his own
+        var songs = (int)(await Send(_kid, "POST", "/api/saved-queues", new { name = "Party", tracks = Array.Empty<object>() })).Body!["id"]!;
+        await Send(_kid, "PUT", $"/api/saved-queues/{songs}", new { name = "Party", shared = true, tracks = Array.Empty<object>() });
+        var track = new { instance_id = await Create("lidarr"), track_id = 8, artist_id = 5, album_id = 51, title = "Tiger", artist = "ABBA", album = "Arrival" };
+        Assert.True((await Send(_anna, "POST", $"/api/saved-queues/{songs}/tracks", new[] { track })).Status is HttpStatusCode.OK or HttpStatusCode.NoContent);
+        Assert.Empty((await Send(_kid, "GET", "/api/messages")).Body!.AsArray());
+
+        _clock.Advance(TimeSpan.FromDays(1));
+        var all = (await Messages(_kid, 2)).Select(m => ((string)m!["title"]!, (string)m["body"]!, (string)m["url"]!)).Order();
+        Assert.Equal([("anna added 2 titles to Film night", "Up (2009), Coco (2017)", $"/media/list/{named}"), ("anna added Tiger to Party", "", $"/queues/{songs}")], all); // Alien is over his limit
+        _clock.Advance(TimeSpan.FromDays(1));
+        await Task.Delay(200);
+        await Messages(_kid, 2); // told once
+    }
+
+    [Fact] // CAL-05
+    public async Task Each_account_has_a_calendar_link_with_only_what_is_its_own()
+    {
+        async Task<string?> Link(HttpClient who, string method) => (string?)(await Send(who, method, "/api/media/calendar-link")).Body?["path"];
+        using var guest = _app.Api(signIn: false);
+        Assert.Null(await Link(_kid, "GET"));
+        var (kid, anna) = ((await Link(_kid, "POST"))!, (await Link(_anna, "POST"))!);
+        Assert.Equal((kid, false), (await Link(_kid, "GET"), kid == anna));
+        async Task<string> Read(string link) => string.Join(",", (await guest.GetStringAsync(link)).Split("\r\n").Where(l => l.StartsWith("SUMMARY:")).Select(l => l[8..]));
+        Assert.Equal("", await Read(kid)); // nothing is his yet
+        foreach (var film in new[] { 1, 2 }) await _anna.PutAsync($"/api/media/{_radarr}/list/{film}", null);
+        await Follow(_kid, _sonarr, 7);
+        using (var scope = _app.Services.CreateScope()) // from before he had an age limit
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.MediaList.Add(new() { UserId = await IdOf("kid"), InstanceId = _radarr, ItemId = 1, CreatedAt = _clock.GetUtcNow().UtcDateTime });
+            await db.SaveChangesAsync();
+        }
+        Assert.Equal(("Bluey S01E03", "Alien (1979),Up (2009)"), (await Read(kid), await Read(anna)));
+        await Send(_kid, "DELETE", "/api/media/calendar-link");
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.OK), ((await guest.GetAsync(kid)).StatusCode, (await guest.GetAsync(anna)).StatusCode));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(_kid, "GET", "/api/calendar-link")).Status); // everything stays the admins'
+    }
+
+    private static async Task Follow(HttpClient who, Guid instance, int show) => (await who.PutAsync($"/api/media/{instance}/follow/{show}", null)).EnsureSuccessStatusCode();
 
     [Fact]
     public async Task A_list_plays_in_the_order_it_was_put_in()

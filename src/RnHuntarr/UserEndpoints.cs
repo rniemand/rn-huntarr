@@ -63,6 +63,7 @@ public static class UserEndpoints
             u.MustChangePassword = false;
             u.SecurityStamp = Guid.NewGuid().ToString("N"); // other sessions end (D-18)
             await db.SaveChangesAsync();
+            await Invitations.NoLink(db, u.Id);
             await Auth.SignIn(ctx, u, clock);              // this one carries on
             return Results.NoContent();
         }).RequireRateLimiting(Auth.LoginLimit);

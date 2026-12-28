@@ -159,9 +159,13 @@ public static class UsersEndpoints
             (user.PasswordHash, user.MustChangePassword, user.SecurityStamp) = (Auth.HashPassword(body.Password!), true, NewStamp());
             await db.SaveChangesAsync();
             await db.Passkeys.Where(p => p.UserId == id).ExecuteDeleteAsync(); // AUTH-09: they would still sign in, without the new password
+            await Invitations.NoLink(db, id);
             Log(logs).LogInformation("{Admin} reset the password of {Username}", Admin(ctx), user.Username);
             return Results.NoContent();
         })).RequireRateLimiting(Auth.LoginLimit);
+
+        users.MapPost("/{id:int}/password-link", (int id, HttpContext ctx, HuntarrDb db, TimeProvider clock, ILoggerFactory logs) =>
+            Change(id, ctx, db, user => Invitations.PasswordLink(user, ctx, db, clock, logs)));
 
         users.MapDelete("/{id:int}/two-factor", (int id, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user =>
         {
@@ -207,6 +211,7 @@ public static class UsersEndpoints
     {
         await db.NamedListItems.Where(i => db.NamedLists.Any(l => l.Id == i.ListId && l.UserId == id)).ExecuteDeleteAsync(); // what is on a list has no user of its own
         await db.ProblemMessages.Where(m => db.ProblemReports.Any(p => p.Id == m.ReportId && p.UserId == id)).ExecuteDeleteAsync(); // what others say about its reports
+        await Invitations.NoLink(db, id);
         var sql = db.GetService<ISqlGenerationHelper>();
         foreach (var type in db.Model.GetEntityTypes())
             if (type.FindProperty("UserId") is { } user)

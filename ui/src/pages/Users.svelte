@@ -110,6 +110,17 @@
     if (what === 'requests') { rules = { movie: account!.auto_movie_profile, show: account!.auto_show_profile, most: account!.requests_per_month }; void loadProfiles(); }
   }
 
+  async function sendLink() {
+    [busy, error] = [true, ''];
+    try {
+      await invitations!.passwordLink(who!.id, who!.username);
+      act = null;
+    } catch (e) {
+      error = message(e);
+    } finally {
+      busy = false;
+    }
+  }
   async function submit(event: SubmitEvent) {
     event.preventDefault();
     const [name, path] = [who?.username ?? username.trim(), `/api/users/${who?.id}`];
@@ -293,6 +304,7 @@
     {:else if act === 'password'}
       <p>Give <strong>{who?.username}</strong> a new first password? They are signed out everywhere.</p>
       {@render firstPassword()}
+      <p class="small muted">Did they forget it? <button type="button" class="link" disabled={busy} onclick={sendLink}>Make a link instead</button> with which they choose a new one themselves.</p><!-- AUTH-13 -->
     {:else if act === 'twofa'}
       <p>Let <strong>{who?.username}</strong> sign in with only a password? Do this when they lost their phone. They can set it up again on their Account page.</p>
     {:else if act === 'remove'}

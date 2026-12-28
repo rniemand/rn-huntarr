@@ -12,6 +12,9 @@ public sealed class InboxMessage
     public string Url { get; set; } = "";
     /// <summary>MEDIA-67: the account that recommends; null for RnHuntarr's own.</summary>
     public int? FromUser { get; set; }
+    /// <summary>MEDIA-89: the name of what is recommended, which can be answered; empty: nothing to answer.</summary>
+    public string Subject { get; set; } = "";
+    public bool Answered { get; set; }
     public DateTime CreatedAt { get; set; }
     public bool Read { get; set; }
 }

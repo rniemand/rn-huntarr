@@ -7,7 +7,8 @@
   interface Choices { kinds: string[]; muted: string[]; quiet_start: string | null; quiet_end: string | null; now: string }
   const names: Record<string, string> = { requests: 'What you asked for is ready, or was declined', problems: 'Answers to problems you reported', follows: 'Something you follow has something new, or a movie you wait for is here',
     downloads: 'A video made for your phone is ready to save',
-    recommended: 'Somebody recommends a movie or show to you, or invites you to watch or pick one together',
+    recommended: 'Somebody recommends something to you or answers yours, watched something with you, or invites you',
+    lists: 'Others added to a list or playlist of yours, once a day', sign_ins: 'Your account was used on a new device',
     leaving: 'Movies and shows that are about to leave', new_requests: 'Somebody asks for something', new_problems: 'Somebody reports a problem, or writes about one' };
   let open = $state(false);
   let choices = $state<Choices | null>(null);

@@ -19,6 +19,8 @@ your user name and password.
   address, and works only at the address where you added it.
 - **On a TV:** choose **Sign in with a phone** there. Scan the code it shows, or open `/tv` at your RnHuntarr address on your phone and type it. Then let the TV in; an admin's account asks for the password first.
 - **Devices** on the same page shows where you are signed in, and signs out one of them or all the others. A phone that gets messages keeps getting them.
+  When your account is used in a browser for the first time, you get a message. If it wasn't you, sign it out there and change your password.
+- **Forgot your password?** Ask an admin. Under **Users → Reset password** they choose **Make a link instead** and send it to you; you choose a new password with it. It works once, for a day. Passkeys have to be added again.
 
 ## Accounts for other people
 

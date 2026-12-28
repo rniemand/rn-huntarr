@@ -22,6 +22,7 @@
   import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
+  import FromOthers from '../../components/media/FromOthers.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
@@ -114,6 +115,7 @@
         <TitleMenu title={movie.title}><!-- MEDIA-73 -->
           <NamedLists {id} itemId={movieId} title={movie.title} />
           {#if movie.has_file}<Recommend {id} itemId={movieId} title={movie.title} />{/if}
+          {#if progress?.watched}<Recommend together {id} itemId={movieId} title={movie.title} />{/if}
           <ShareTitle path={`/media/movie/${id}/${movieId}`} title={movie.title} />
           {#if movie.has_file && !session.screenTime}<DownloadVideo {id} files={[movie.movie_file_id!]} title={movie.title} minutes={movie.runtime ?? 0} original={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} text="Download" />{/if}<!-- USERS-29, MEDIA-74 -->
           {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}
@@ -123,6 +125,7 @@
         </TitleMenu>
       </div>
     </MediaHero>
+    {#if known}<FromOthers url={`/media/movie/${id}/${movieId}`} watched={() => !!progress?.watched} onmarked={() => void reread()} />{/if}
     <MoreLike {id} itemId={movieId} bind:trailer bind:makers />
   {/if}
 </MediaHeader>

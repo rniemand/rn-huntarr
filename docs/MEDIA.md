@@ -93,6 +93,8 @@ In `docs/SPEC.md`, §30.
 | `GET, POST /api/media/invite/{what}/{code}` | `[{id, username}]`; `{users}`, MEDIA-83. |
 | `POST /api/media/lists/{list_id}/restore` | MEDIA-85. |
 | `GET /api/users/{id}/history` | USERS-43: another account's history, for admins; as `GET /api/media/history`. |
+| `GET, POST /api/media/{id}/watched-with/{item}` | MEDIA-87: who can be told that they watched it too, and telling `{users}`. |
+| `POST /api/messages/{message}/reply {what}` | MEDIA-89: answers a recommendation, once. |
 | `GET /api/media/requests/suggestions?kind=` | REQ-21. |
 | `/api/media/lists`, `/api/media/{instance}/lists/{list_id}/{item_id}` | MEDIA-47. |
 | `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |

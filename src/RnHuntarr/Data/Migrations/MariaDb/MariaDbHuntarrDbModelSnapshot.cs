@@ -1010,6 +1010,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("bigint")
                         .HasColumnName("id");
 
+                    b.Property<bool>("Answered")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("answered");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("longtext")
@@ -1031,6 +1035,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<bool>("Read")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("read");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("subject");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -1218,6 +1227,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("name");
 
+                    b.Property<int?>("ResetFor")
+                        .HasColumnType("int")
+                        .HasColumnName("reset_for");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1337,6 +1350,51 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsUnique();
 
                     b.ToTable("liked_tracks", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.ListNews", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("char(36)")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("int")
+                        .HasColumnName("item_id");
+
+                    b.Property<long>("ListId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("list_id");
+
+                    b.Property<bool>("Playlist")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("playlist");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("list_news", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
@@ -2860,6 +2918,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<TimeSpan?>("BedStart")
                         .HasColumnType("time(6)")
                         .HasColumnName("bed_start");
+
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("calendar_key");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")

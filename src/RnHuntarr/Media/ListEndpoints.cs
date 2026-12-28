@@ -69,7 +69,7 @@ public static class ListEndpoints
             return Results.NoContent();
         });
 
-        app.MapPut("/api/media/{id:guid}/lists/{listId:long}/{itemId:int}", async (Guid id, long listId, int itemId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        app.MapPut("/api/media/{id:guid}/lists/{listId:long}/{itemId:int}", async (Guid id, long listId, int itemId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, TimeProvider clock, CancellationToken ct) =>
         {
             if (!await db.Instances.AnyAsync(i => i.Id == id && i.DeletedAt == null && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr), ct)) return Results.NotFound();
             if (!await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
@@ -79,13 +79,31 @@ public static class ListEndpoints
             db.NamedListItems.Add(new() { ListId = listId, InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime,
                 Place = After(await db.NamedListItems.Where(i => i.ListId == listId).MaxAsync(i => (int?)i.Place, ct)) });
             try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateException) when (item.Any()) { } // pressed twice
+            catch (DbUpdateException) when (item.Any()) { return Results.NoContent(); } // pressed twice
+            await News(db, ctx, arr, cache, ages, clock, id, listId, itemId, ct);
             return Results.NoContent();
         });
         app.MapDelete("/api/media/{id:guid}/lists/{listId:long}/{itemId:int}", async (Guid id, long listId, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             if (!await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
             await db.NamedListItems.Where(i => i.ListId == listId && i.InstanceId == id && i.ItemId == itemId).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
+        });
+    }
+
+    /// <summary>NOTIFY-26. The title is on the list already, so nothing here may fail the request.</summary>
+    private static async Task News(HuntarrDb db, HttpContext ctx, ArrClientFactory arr, ArrCache cache, TitleAges ages, TimeProvider clock, Guid id, long listId, int itemId, CancellationToken ct)
+    {
+        var user = LikeEndpoints.UserId(ctx);
+        var owner = await db.NamedLists.Where(l => l.Id == listId && l.Shared && l.UserId != user).Join(db.Users, l => l.UserId, u => u.Id, (_, u) => u).AsNoTracking().SingleOrDefaultAsync(ct);
+        if (owner is null) return;
+        await LibraryEndpoints.With(null, id, db, arr, ct, async (client, i) =>
+        {
+            if (await Notify.Inbox.Title(ctx, cache, i, client, itemId, false, ct) is { } title && AgeLimit.Allows(owner.Role == UserRole.User ? owner.MaxAge : null, title.Rating, ages.Of(id, itemId)))
+            {
+                Notify.SharedLists.Added(db, ctx, owner.Id, false, listId, [(id, itemId, title.Name)], clock);
+                await db.SaveChangesAsync(ct);
+            }
             return Results.NoContent();
         });
     }

@@ -69,7 +69,7 @@
   {#if !needCode}<button type="button" disabled={busy} onclick={() => (byPhone = true)}>Sign in with a phone</button>{/if}
   <!-- AUTH-10 -->
   <details class="small muted"><summary>{needCode ? 'Lost your phone?' : 'Forgot your password?'}</summary>
-    <p>An admin can {needCode ? 'turn off two-factor sign-in' : 'give you a new one'} on the Users page.</p>
+    <p>An admin can {needCode ? 'turn off two-factor sign-in on the Users page' : 'send you a link with which you choose a new one'}.</p>
     <p>Is it the first account? Start RnHuntarr once with <code>RESET_AUTH=true</code>, then take that out again. It asks for a new first account and keeps everything else.</p>
   </details>
 </form>

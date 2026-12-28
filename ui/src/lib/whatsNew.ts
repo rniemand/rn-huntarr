@@ -2,6 +2,13 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.321', date: '2026-12-28', title: 'Watched it together?', text: 'Say who watched with you, at the end of a video or in your history. They get a message and mark it as watched for themselves.', link: ['/media/history', 'Watch history'] },
+  { version: '0.2.321', date: '2026-12-28', title: 'Tell them what you thought', text: 'When someone recommends something, answer with I like it or Watched it. And you can recommend artists and albums now.', link: ['/media/messages', 'Messages'] },
+  { version: '0.2.321', date: '2026-12-28', title: 'Your calendar on your phone', text: 'The calendar button on My Media’s calendar makes a link of your own for your calendar app, with just what you follow, asked for or have on My List.', link: ['/media/calendar', 'Calendar'] },
+  { version: '0.2.321', date: '2026-12-28', title: 'Someone forgot their password?', text: 'Under Reset password, make a link and send it. They choose a new password themselves.', link: ['/users', 'Users'], admin: true },
+  { version: '0.2.321', date: '2026-12-28', title: 'New sign-ins', text: 'You get a message when your account is used in a browser for the first time.', link: ['/user?tab=devices', 'Your devices'] },
+  { version: '0.2.321', date: '2026-12-28', title: 'What others added', text: 'Once a day, a message says what others put on a list or playlist you share.' },
+  { version: '0.2.321', date: '2026-12-28', title: 'Falling asleep to music', text: 'The sleep timer now fades the music out, and offers 15 more minutes before it does.' },
   { version: '0.2.320', date: '2026-12-28', title: 'Sign in on a TV', text: 'Choose Sign in with a phone on the TV, scan its code with your phone, and you are in. No typing with the remote.', link: ['/tv', 'Enter a code'] },
   { version: '0.2.320', date: '2026-12-28', title: 'Weekends are different', text: 'Screen time can have other minutes for Saturday and Sunday, and a later bedtime on Friday and Saturday night.', link: ['/users', 'Users'], admin: true },
   { version: '0.2.320', date: '2026-12-28', title: 'What your child watched', text: 'History beside an account with an age limit or screen time shows what it watched. Its own history page says that you can see it.', link: ['/users', 'Users'], admin: true },

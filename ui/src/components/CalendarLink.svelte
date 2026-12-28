@@ -6,6 +6,8 @@
   import LoadError from './LoadError.svelte';
   import Modal from './Modal.svelte';
 
+  let { mine = false }: { mine?: boolean } = $props(); // CAL-05: the account's own, with only what is its own
+  const path = $derived(mine ? '/api/media/calendar-link' : '/api/calendar-link');
   // CAL-02: the calendar's releases in a phone's or computer's own calendar.
   let open = $state(false);
   let link = $state<string | null | undefined>(undefined); // null: there is none
@@ -24,18 +26,18 @@
       busy = false;
     }
   }
-  const load = () => run(async () => full(await get('/api/calendar-link')));
-  const make = (done: string) => run(async () => full(await post('/api/calendar-link')), done);
-  const remove = () => run(async () => { await api('DELETE', '/api/calendar-link'); link = null; }, 'The link no longer works.');
+  const load = () => run(async () => full(await get(path)));
+  const make = (done: string) => run(async () => full(await post(path)), done);
+  const remove = () => run(async () => { await api('DELETE', path); link = null; }, 'The link no longer works.');
 </script>
 
-<IconButton icon={icons.calendarLink} label="Show these releases in your own calendar" onclick={() => { [open, link] = [true, undefined]; load(); }} />
+<IconButton icon={icons.calendarLink} label={mine ? 'Show what is yours in your own calendar' : 'Show these releases in your own calendar'} onclick={() => { [open, link] = [true, undefined]; load(); }} />
 
 <Modal bind:open title="Releases in your own calendar">
   {#if link === undefined}
     {#if error}<LoadError small text={error} retry={load} />{:else}<p class="muted small" role="status">Loading…</p>{/if}
   {:else if link === null}
-    <p>A private link lets the calendar on your phone or computer show what comes out: Google Calendar, Apple Calendar and Outlook can all follow one. It updates by itself.</p>
+    <p>A private link lets the calendar on your phone or computer show what comes out{mine ? ' of what you follow, asked for or have on My List' : ''}: Google Calendar, Apple Calendar and Outlook can all follow one. It updates by itself.</p>
     <p class="muted small">Anyone with the link can see the releases, and nothing else, without signing in.</p>
     <div class="actions"><button type="button" class="primary" disabled={busy} onclick={() => make('The link is ready.')}>Make a link</button></div>
   {:else}

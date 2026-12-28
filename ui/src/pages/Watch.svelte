@@ -13,6 +13,7 @@
   import { nextOnList, type NextOnList } from '../lib/lists.svelte';
   import { toast } from '../lib/toast.svelte';
   import { poller } from '../lib/poll';
+  import Recommend from '../components/media/Recommend.svelte';
   import AfterFilm from '../components/media/AfterFilm.svelte';
   import AskTime from '../components/media/AskTime.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
@@ -689,6 +690,7 @@
         {/if}
         <button type="button" onclick={startOver}>Play again</button>
       {/if}
+      <div class="with"><Recommend together {id} itemId={item} title={[shown.title, shown.detail].filter(Boolean).join(' ')} onopen={() => (left = 0)} /></div><!-- MEDIA-87 -->
     </div>
   {/if}
   {#if error}
@@ -728,6 +730,7 @@
   .pad { padding: 0.35rem 0.4rem 0.35rem 0; }
   .skip-part { margin-left: auto; display: flex; gap: 0.5rem; }
   .skip-part button { background: rgb(0 0 0 / 0.8); }
+  .with { display: flex; justify-content: center; margin-top: 0.75rem; }
   .resumed { display: flex; align-items: center; gap: 0.75rem;
     padding: 0.5rem 0.5rem 0.5rem 0.9rem; border-radius: var(--radius-sm); background: rgb(0 0 0 / 0.8); }
   @media (max-width: 480px) { .offers { bottom: calc(10.75rem + env(safe-area-inset-bottom)); } }

@@ -33,19 +33,45 @@ public static class CalendarFeed
             return Results.NoContent();
         });
 
+        // CAL-05: each account's own link, with only what is its own (CAL-04).
+        app.MapGet("/api/media/calendar-link", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) => Results.Ok(new { path = await Own(ctx, db, ct) }));
+        app.MapPost("/api/media/calendar-link", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var (user, key) = (LikeEndpoints.UserId(ctx), Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32)));
+            await db.Users.Where(u => u.Id == user).ExecuteUpdateAsync(s => s.SetProperty(u => u.CalendarKey, key), ct);
+            return Results.Ok(new { path = await Own(ctx, db, ct) });
+        });
+        app.MapDelete("/api/media/calendar-link", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            await db.Users.Where(u => u.Id == user).ExecuteUpdateAsync(s => s.SetProperty(u => u.CalendarKey, ""), ct);
+            return Results.NoContent();
+        });
+
         // Without a sign-in: a calendar app can't. The key in the address is the permission.
         app.MapGet("/api/calendar/{key}/releases.ics", async (string key, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct) =>
         {
             var real = await db.GeneralSettings.Select(s => s.CalendarKey).SingleAsync(ct);
-            if (real.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(real), Encoding.UTF8.GetBytes(key))) return Results.NotFound();
+            Func<Instance, ArrClient, int, Task<bool>>? own = null; // null: everything
+            if (real.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(real), Encoding.UTF8.GetBytes(key)))
+            {
+                if (key.Length != 64 || await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.CalendarKey == key, ct) is not { } user) return Results.NotFound();
+                own = await Mine(user, ctx.RequestServices, db, arr, cache, clock, ct);
+            }
             var now = clock.GetUtcNow();
             var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
             var (from, to) = ($"{today.AddDays(-DaysBack):yyyy-MM-ddTHH:mm:ssZ}", $"{today.AddDays(DaysAhead):yyyy-MM-ddTHH:mm:ssZ}");
-            async Task<List<FeedEvent>> Read<T>(Instance i, ArrClient client, string more, Func<T, IEnumerable<FeedEvent>> of) =>
-                [.. (await cache.Get(i, $"calendar/{from}/{to}", false, t => client.Get<List<T>>($"calendar?start={from}&end={to}&unmonitored=true{more}", t), ct)).Value.SelectMany(of)];
+            async Task<List<FeedEvent>> Read<T>(Instance i, ArrClient client, string more, Func<T, int> title, Func<T, IEnumerable<FeedEvent>> of)
+            {
+                var all = (await cache.Get(i, $"calendar/{from}/{to}", false, t => client.Get<List<T>>($"calendar?start={from}&end={to}&unmonitored=true{more}", t), ct)).Value;
+                List<FeedEvent> events = [];
+                foreach (var one in all)
+                    if (own is null || await own(i, client, title(one))) events.AddRange(of(one));
+                return events;
+            }
             var videos = await MediaEndpoints.Every<List<FeedEvent>>(db, arr, ct, async (i, _, client) => ([], i.App == ArrApp.Sonarr
-                ? await Read<SonarrCalendarIn>(i, client, "&includeSeries=true", e => Episode(i, e)) : await Read<RadarrCalendarMovie>(i, client, "", m => Movie(i, m))));
-            var read = videos.Concat(await MediaEndpoints.Every<List<FeedEvent>>(db, arr, ct, async (i, _, client) => ([], await Read<LidarrCalendarIn>(i, client, "&includeArtist=true", a => Album(i, a))), music: true)).ToList();
+                ? await Read<SonarrCalendarIn>(i, client, "&includeSeries=true", e => e.SeriesId, e => Episode(i, e)) : await Read<RadarrCalendarMovie>(i, client, "", m => m.Id, m => Movie(i, m))));
+            var read = videos.Concat(await MediaEndpoints.Every<List<FeedEvent>>(db, arr, ct, async (i, _, client) => ([], await Read<LidarrCalendarIn>(i, client, "&includeArtist=true", a => a.ArtistId, a => Album(i, a))), music: true)).ToList();
             // An app that doesn't answer must not empty the calendar: the subscriber keeps what it has and asks again.
             if (read.Exists(r => r.Error is not null)) return Results.Json(new { error = "Not every app answers." }, statusCode: StatusCodes.Status503ServiceUnavailable);
             ctx.Response.Headers.CacheControl = "private, no-store";
@@ -53,8 +79,30 @@ public static class CalendarFeed
         }).AllowAnonymous();
     }
 
+    private static async Task<string?> Own(HttpContext ctx, HuntarrDb db, CancellationToken ct)
+    {
+        var user = LikeEndpoints.UserId(ctx);
+        return Path(await db.Users.Where(u => u.Id == user).Select(u => u.CalendarKey).SingleOrDefaultAsync(ct) ?? "", await db.GeneralSettings.Select(s => s.PublicUrl).SingleAsync(ct));
+    }
+
+    /// <summary>What this account follows, asked for (unless declined) or has on My List, and may see (USERS-36): as the calendar's Only mine.</summary>
+    private static async Task<Func<Instance, ArrClient, int, Task<bool>>> Mine(User user, IServiceProvider services, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TimeProvider clock, CancellationToken ct)
+    {
+        var ctx = Auth.For(user, services);
+        var ids = (await db.FollowedShows.Where(f => f.UserId == user.Id).Select(f => new { f.InstanceId, Id = f.SeriesId }).ToListAsync(ct))
+            .Concat(await db.MediaList.Where(l => l.UserId == user.Id).Select(l => new { l.InstanceId, Id = l.ItemId }).ToListAsync(ct)).Select(x => (x.InstanceId, x.Id)).ToHashSet();
+        ids.UnionWith((await RequestEndpoints.All(false, ctx, db, arr, cache, clock, ct)).Requests.Where(r => r.ItemId is not null && r.Approved != false && r.Username == user.Username).Select(r => (r.InstanceId, r.ItemId!.Value)));
+        return async (i, client, item) => ids.Contains((i.Id, item)) && (AgeLimit.Of(ctx) is null || i.App switch
+        {
+            ArrApp.Radarr => (await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Exists(m => m.Id == item),
+            ArrApp.Sonarr => (await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Exists(s => s.Id == item),
+            _ => true,
+        });
+    }
+
     /// <summary>With RnHuntarr's own address in front when it is known (NOTIFY-06).</summary>
-    private static string? Path(GeneralSettings s) => s.CalendarKey.Length == 0 ? null : $"{s.PublicUrl.TrimEnd('/')}/api/calendar/{s.CalendarKey}/releases.ics";
+    private static string? Path(GeneralSettings s) => Path(s.CalendarKey, s.PublicUrl);
+    private static string? Path(string key, string address) => key.Length == 0 ? null : $"{address.TrimEnd('/')}/api/calendar/{key}/releases.ics";
 
     private static IEnumerable<FeedEvent> Episode(Instance i, SonarrCalendarIn e) => e is { Monitored: true, AirDateUtc: { } at }
         ? [new($"{i.Id}-episode-{e.Id}", at, TimeSpan.FromMinutes(30), $"{e.Series?.Title ?? "Unknown show"} S{e.SeasonNumber:00}E{e.EpisodeNumber:00}", e.Title)] : [];

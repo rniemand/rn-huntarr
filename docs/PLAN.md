@@ -722,6 +722,12 @@ Decisions and findings made during implementation (newest first). If one changes
 - **AUTH-12:** the TV polls with a key, not with the code: whoever reads the code off the screen can only let the TV in, not sign in themselves. What is approved holds the security stamp, so a password change in between ends it.
 - **REQ-30:** one column (`waits_since`) says from when to count and, once null, that they were told. An app that can't be asked is tried again an hour later rather than taken for "nothing looks for it".
 - **WATCH-64:** a second `<track>`: the browser keeps lines of two showing tracks apart. `<c.second>` around each line gives it a colour through `::cue()`.
+- **AUTH-13:** a row in `invitations` with `reset_for`: the same token, expiry and "its maker is still an admin". The two kinds are looked up apart, so neither link opens the other's page.
+- **AUTH-14:** a cookie of the browser rather than comparing device names: two of the same phone have one name, and a browser's changes with its version. A cleared browser counts as new. So does every browser once, at its next sign-in after this release.
+- **NOTIFY-26:** `list_news` holds what was added until it is told; the rows go first, so a crash in between loses a message rather than repeating it.
+- **CAL-05:** the key is on the account's row, readable, as the admins' is in the settings (CAL-01): the page has to show the link again. It opens only a calendar.
+- **MEDIA-87:** the message's address ends in `?watched={item}`; the page and the message read what to mark from it (`lib/watchedTogether.ts`), and the usual watched endpoint does it, so only the account itself marks.
+- **PLAY-46:** the timer ticks instead of one long `setTimeout`, and works with the time of day, so a tab that slept doesn't play on.
 - **MEDIA-81:** the next episode is put in the same `<video>`: another element would leave full screen and wait for a tap on an iPhone. A season's last episode can't be told on the device, so the next season waits for a press.
 - **UPD-03:** the server doesn't know what an account was told; `rn-huntarr.news-seen` does (UI-24). Without that key the account's date (`created_at` in `GET /api/auth/mode`) against the release's tells what is new to it; saved choices can't, as every page load saves some.
 - **WATCH-61:** the timing's key is the file's size, date and stream, not the *arr's file id: that stays when RnHuntarr encodes the file, though the streams may change places.

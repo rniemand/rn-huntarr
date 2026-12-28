@@ -176,7 +176,7 @@
       {#if mine}<label class="check small" title="What you follow, asked for or have on My List"><input type="checkbox" checked={onlyOurs} onchange={(e) => showOurs(e.currentTarget.checked)} /> Only mine</label>{:else}<UnmonitoredToggle />{/if}
     </div>
     <input type="search" class="find" bind:value={query} placeholder="Find a title" aria-label="Find a title in the calendar" />
-    {#if !id && !mine}<CalendarLink />{/if}
+    {#if !id}<CalendarLink {mine} />{/if}
     <button type="button" onclick={goToday}>Today</button>
     <div class="nav">
       <IconButton icon={icons.previous} label="Previous month" onclick={() => shift(-1)} />

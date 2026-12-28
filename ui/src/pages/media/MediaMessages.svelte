@@ -7,6 +7,7 @@
   import * as icons from '../../lib/icons';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import AnswerMessage from '../../components/media/AnswerMessage.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import PushToggle from '../../components/media/PushToggle.svelte';
 
@@ -68,11 +69,12 @@
       <ul class="card">
         {#each list as m (m.id)}
           <li class:unread={!m.read}>
-            <a href={m.url} onclick={(e) => open(e, m)}>
+            <div><a href={m.url} onclick={(e) => open(e, m)}>
               <strong>{#if !m.read}<span class="dot" role="img" aria-label="Not read"></span>{/if}{m.title}</strong>
               {#if m.body}<span>{m.body}</span>{/if}
               <span class="muted small">{when(m.created_at)}</span>
             </a>
+            {#if m.reply || !m.read}<AnswerMessage of={m} ondone={() => void load().catch(() => {})} />{/if}</div>
             <IconButton icon={icons.clear} label={`Remove the message: ${m.title}`} disabled={busy} onclick={() => remove(`/api/messages/${m.id}`, 'Message removed.')} />
           </li>
         {/each}
@@ -88,7 +90,9 @@
   ul { list-style: none; margin: 0 0 1.5rem; padding: 0; }
   li { display: flex; align-items: center; gap: 0.5rem; padding-right: 0.75rem; }
   li + li { border-top: 1px solid var(--border); }
-  li a { flex: 1; min-width: 0; display: grid; gap: 0.15rem; padding: 0.75rem 1rem; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
+  li div { flex: 1; min-width: 0; }
+  li div :global(.answer) { padding: 0 1rem 0.75rem; }
+  li a { display: grid; gap: 0.15rem; padding: 0.75rem 1rem; color: inherit; text-decoration: none; overflow-wrap: anywhere; }
   li a:hover strong { text-decoration: underline; }
   li:not(.unread) strong { font-weight: 500; }
   .dot { display: inline-block; width: 0.5rem; height: 0.5rem; margin-right: 0.5rem; border-radius: 50%; background: var(--accent); vertical-align: 0.1em; }

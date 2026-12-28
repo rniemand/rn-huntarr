@@ -82,6 +82,7 @@ All below `/api`; `{i}` is `instances/{id}`.
 |-----|-----------|
 | Preferences | `GET, PUT prefs` |
 | Their sign-in | `GET auth/accounts`, `POST auth/switch`; `GET, DELETE user/sessions`, `DELETE user/sessions/{session}`; `GET, POST user/passkeys`, `POST user/passkeys/challenge`, `DELETE user/passkeys/{passkey}`; `GET, POST user/tv/{code}` |
+| Their messages and calendar | `GET, DELETE messages`, `GET messages/count`, `messages/recommended`, `POST messages/read`, `messages/{message}/reply`, `messages/{message}/restore`, `DELETE messages/{message}`; `GET, POST media/{id}/recommend/{item}`, `media/{id}/watched-with/{item}`; `GET, POST, DELETE media/calendar-link` |
 | What there is | `GET media/sources` (new), `GET {i}/cover/{path}` |
 | My Media | `GET media/titles`, `media/codecs`, `media/languages`, `media/{id}/coming/{item}`, `media/screen-time`, `POST media/screen-time/ask`, `cast`, `cast/devices`, `POST cast`, `PUT cast/{id}`, `PUT cast/{id}/tracks`, `PUT watch/{session}/subtitles/{key}/late` (for everyone, WATCH-61), `POST cast/{id}/{what}`, `POST cast/{id}/later`, `PUT`, `DELETE cast/{id}/later/{key}` (own ones, and on shared devices those within the age limit, CAST-13), `media/lines` (likewise, MEDIA-78), `media/home`, `media/because`, `media/collections`, `media/history`, `media/viewing`, `media/listening`, `media/people`, `media/ratings`, `media/{id}/more/{item}`, `media/people/{person}`, `media/{id}/leaving/{item}`; `POST media/{id}/leaving/{item}/keep`; `GET, POST media/lists`, `PUT, DELETE media/lists/{list}`, `POST media/lists/{list}/restore`, `media/{id}/lists/{list}/{item}`; `GET, PUT, DELETE media/{id}/follow/{series}`, `GET media/following`; `GET {i}/calendar` (monitored releases only); `DELETE media/history`, `media/{id}/history`; `PUT media/{id}/history`; `POST media/{id}/again/{series}`; `GET, PUT, DELETE media/{id}/list/{item}`, `media/{id}/rating/{item}`; `PUT, DELETE media/{id}/continue/{item}`; `PUT media/{id}/watched` |
 | A movie or show | `GET {i}/movies/{movie}`, `{i}/series/{series}`, `{i}/series/{series}/episodes`, `{i}/series/{series}/episodes/{episode}/picture` |
@@ -109,6 +110,7 @@ details (`movie_file_id` stays, for Download), and `search` its `link`.
 | `PUT /api/users/{id}/screen-time {daily_minutes, bed_start, bed_end, weekend}` | USERS-38, 42. Same refusals |
 | `GET /api/users/{id}/history` | USERS-43; 409 for an account without an age limit or screen time |
 | `PUT /api/users/{id}/password {password}` | Sets a first password again. Same refusals |
+| `POST /api/users/{id}/password-link` | AUTH-13: `{token, public_url, expires_at}`. Same refusals |
 | `DELETE /api/users/{id}/two-factor` | Same refusals |
 | `DELETE /api/users/{id}` | Removes it and its data. Same refusals |
 | `GET /api/media/sources` | `[{instance_id, app, name, primary}]` of the enabled Sonarr, Radarr and Lidarr instances |

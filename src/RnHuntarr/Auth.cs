@@ -377,6 +377,7 @@ public static partial class Auth
         if (old is not null) await db.UserSessions.Where(s => s.Id == old).ExecuteDeleteAsync(); // this browser's last one
         db.UserSessions.Add(session);
         await db.SaveChangesAsync();
+        KnownBrowsers.SignedIn(ctx, user, session, Account(ctx)?.Id == user.Id); // AUTH-14
         await Resume(ctx, user, session);
     }
 
@@ -414,6 +415,7 @@ public static partial class Auth
         app.MapGet("/login", Page).AllowAnonymous();
         app.MapGet("/setup", Page).AllowAnonymous();
         app.MapGet("/invite", Page).AllowAnonymous(); // USERS-39
+        app.MapGet("/password", Page).AllowAnonymous(); // AUTH-13
         app.MapFallback(Page);
     }
 }

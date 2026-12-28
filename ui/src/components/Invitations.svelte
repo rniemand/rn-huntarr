@@ -15,7 +15,7 @@
   let name = $state('');
   let maxAge = $state<number | null>(null);
   let days = $state(7);
-  let made = $state<{ link: string; known: boolean; until: string } | null>(null);
+  let made = $state<{ link: string; known: boolean; until: string; whose?: string } | null>(null);
   let busy = $state(false);
   let error = $state('');
   let fields = $state<Record<string, string[]>>({});
@@ -31,6 +31,13 @@
   void load();
   export function invite() {
     [dialog, name, maxAge, days, made, error, fields] = ['new', '', null, 7, null, '', {}];
+  }
+
+  /** AUTH-13: a link with which this account chooses a new password. */
+  export async function passwordLink(id: number, username: string) {
+    const m = await post<{ token: string; public_url: string | null; expires_at: string }>(`/api/users/${id}/password-link`);
+    made = { link: inviteLink(m.public_url ?? location.origin, m.token, 'password'), known: m.public_url !== null, until: m.expires_at, whose: username };
+    dialog = 'new';
   }
 
   async function run(event: SubmitEvent, action: () => Promise<void>) {
@@ -57,7 +64,7 @@
   });
   async function share() {
     try {
-      await navigator.share({ title: 'Invitation to RnHuntarr', url: made!.link });
+      await navigator.share({ title: made!.whose ? 'A new password for RnHuntarr' : 'Invitation to RnHuntarr', url: made!.link });
     } catch (e) {
       if (!(e instanceof DOMException && e.name === 'AbortError')) toast("Couldn't share the link.", false); // else closed without choosing
     }
@@ -86,7 +93,7 @@
   </section>
 {/if}
 
-<Modal bind:open={() => dialog !== null, (v) => { if (!v) dialog = null; }} title={dialog === 'withdraw' ? 'Withdraw invitation' : made ? 'Invitation ready' : 'Invite someone'}>
+<Modal bind:open={() => dialog !== null, (v) => { if (!v) dialog = null; }} title={dialog === 'withdraw' ? 'Withdraw invitation' : made?.whose ? 'Password link ready' : made ? 'Invitation ready' : 'Invite someone'}>
   {#if dialog === 'withdraw'}
     <form onsubmit={withdraw}>
       <p>Withdraw the invitation for <strong>{who?.name || 'anyone with the link'}</strong>? Its link stops working.</p>
@@ -98,10 +105,11 @@
     </form>
   {:else if made}
     <div class="made">
-      <p>Send this link to one person. It works once, until {date(made.until)}, and lets whoever opens it first make an account.</p>
+      {#if made.whose}<p>Send this link to <strong>{made.whose}</strong>, and to nobody else: whoever opens it chooses the password. It works once, for a day. Their old password works until then.</p>
+      {:else}<p>Send this link to one person. It works once, until {date(made.until)}, and lets whoever opens it first make an account.</p>{/if}
       <label>Link <input readonly value={made.link} onfocus={(e) => e.currentTarget.select()} /></label>
       <p class="small muted">Copy it now: it can't be shown again.
-        {#if !made.known}It uses the address you are on now. If others need another one, set <a href="/settings#notifications">Public URL</a> first and make a new invitation.{/if}</p>
+        {#if !made.known}It uses the address you are on now. If others need another one, set <a href="/settings#notifications">Public URL</a> first and make a new link.{/if}</p>
       <div class="actions">
         <button type="button" onclick={() => (dialog = null)}>Done</button>
         {#if canShare}<button type="button" onclick={share}>Share</button>{/if}

@@ -147,4 +147,59 @@ public sealed class InvitationTests : IAsyncLifetime
         await Db(db => db.GeneralSettings.ExecuteUpdateAsync(s => s.SetProperty(g => g.AuthMode, "local_bypass")));
         Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.Conflict), (await Look(token), (await Send(_admin, "POST", "/api/users/invitations", new { })).Status)); // USERS-06
     }
+
+    private static Task<(HttpStatusCode Status, JsonNode? Body)> Choose(HttpClient who, string token, string password = "another-password") => Send(who, "POST", "/api/auth/password-link/accept", new { token, password });
+    private static async Task<HttpStatusCode> SignIn(HttpClient who, string password) => (await Send(who, "POST", "/api/auth/login", new { username = "anna", password })).Status;
+
+    [Fact] // AUTH-13
+    public async Task Whoever_forgot_their_password_chooses_a_new_one_with_a_link_that_works_once()
+    {
+        var anna = Guest();
+        await Accept(anna, await Invite(), "anna");
+        var id = await Db(db => db.Users.Where(u => u.Username == "anna").Select(u => u.Id).SingleAsync());
+        async Task<string> Link() => (string)(await Send(_admin, "POST", $"/api/users/{id}/password-link")).Body!["token"]!;
+        Assert.Equal(HttpStatusCode.Forbidden, (await Send(anna, "POST", $"/api/users/{id}/password-link")).Status);
+        Assert.Equal(HttpStatusCode.Conflict, (await Send(_admin, "POST", "/api/users/1/password-link")).Status); // the first account
+
+        var (old, token) = (await Link(), await Link());
+        Assert.Empty(await Open()); // it is no invitation
+        Assert.Equal((HttpStatusCode.NotFound, HttpStatusCode.NotFound), (await Look(token), (await Accept(Guest(), token, "eve")).Status));
+        Assert.Equal(HttpStatusCode.NotFound, (await Choose(Guest(), await Invite())).Status); // nor the other way round
+        Assert.Equal(HttpStatusCode.NotFound, (await Choose(Guest(), old)).Status); // replaced
+        Assert.Equal("anna", (string)(await Send(Guest(), "POST", "/api/auth/password-link", new { token })).Body!["name"]!);
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), ((await Send(anna, "GET", "/api/messages")).Status, await SignIn(Guest(), "my-own-password"))); // nothing changed yet
+        Assert.Equal((HttpStatusCode.Conflict, HttpStatusCode.BadRequest), ((await Choose(anna, token)).Status, (await Choose(Guest(), token, "short")).Status));
+
+        var phone = Guest();
+        Assert.True((bool)(await Choose(phone, token)).Body!["signed_in"]!);
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.Unauthorized), ((await Send(phone, "GET", "/api/messages")).Status, (await Send(anna, "GET", "/api/messages")).Status)); // signed out everywhere else
+        Assert.Equal((HttpStatusCode.Unauthorized, HttpStatusCode.OK), (await SignIn(Guest(), "my-own-password"), await SignIn(Guest(), "another-password")));
+        Assert.Equal(HttpStatusCode.NotFound, (await Choose(Guest(), token)).Status);
+
+        var late = await Link();
+        await Db(db => db.Users.Where(u => u.Id == id).ExecuteUpdateAsync(u => u.SetProperty(x => x.TotpSecret, "x")));
+        Assert.False((bool)(await Choose(Guest(), late)).Body!["signed_in"]!); // the second factor is still asked for
+        late = await Link();
+        _clock.Advance(TimeSpan.FromHours(25));
+        Assert.Equal(HttpStatusCode.NotFound, (await Choose(Guest(), late)).Status);
+    }
+
+    [Fact] // AUTH-14
+    public async Task An_account_hears_of_a_sign_in_on_a_browser_it_did_not_use_before()
+    {
+        var anna = Guest();
+        await Accept(anna, await Invite(), "anna");
+        Task<List<string>> Told() => Db(db => db.InboxMessages.Where(m => m.Kind == "sign_ins").Select(m => m.Title + " " + m.Body).ToListAsync());
+        await Send(anna, "GET", "/api/messages");
+        await Send(anna, "POST", "/api/auth/logout");
+        Assert.Equal(HttpStatusCode.OK, await SignIn(anna, "my-own-password")); // the same browser, after signing out
+        var other = Guest();
+        Assert.Equal(HttpStatusCode.Unauthorized, await SignIn(other, "wrong"));
+        await Task.Delay(100);
+        Assert.Empty(await Told());
+        Assert.Equal(HttpStatusCode.OK, await SignIn(other, "my-own-password"));
+        for (var n = 0; (await Told()).Count == 0; n++) { Assert.True(n < 400, "It took too long."); await Task.Delay(10); }
+        Assert.StartsWith("New sign-in: ", Assert.Single(await Told()));
+        Assert.Contains("From 203.0.113.", (await Told())[0]);
+    }
 }

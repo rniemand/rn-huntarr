@@ -15,3 +15,6 @@ export function levels(left: number, seconds: number) {
   const at = Math.min(1, Math.max(0, 1 - left / seconds)) * (Math.PI / 2);
   return { out: Math.cos(at), into: Math.sin(at) };
 }
+
+/** PLAY-46: how loud the music still is this many ms before the sleep timer stops it: it fades over the last 30 seconds. */
+export const sleepLevel = (left: number) => Math.min(1, Math.max(0, left / 30_000));

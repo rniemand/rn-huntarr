@@ -78,6 +78,7 @@ public static class SavedQueueEndpoints
             var added = body.Where(t => have.Add((t.InstanceId, t.TrackId))).ToList();
             if (added.Count == 0) return Results.Ok(new { added = 0, skipped = body.Count });
             if (Apply(queue, new SavedQueueIn(queue.Name, [.. tracks, .. added]), db, clock) is { } problem) return problem;
+            if (queue.Shared) Notify.SharedLists.Added(db, ctx, queue.UserId, true, id, added.Select(t => (t.InstanceId, t.TrackId, Clip(t.Title))), clock);
             db.SaveChanges();
             return Results.Ok(new { added = added.Count, skipped = body.Count - added.Count });
         });
@@ -163,7 +164,7 @@ public static class SavedQueueEndpoints
         return db.SavedQueues.Where(q => q.UserId == user || q.Shared);
     }
 
-    private static List<TrackRef> Read(SavedQueue queue) => JsonSerializer.Deserialize<List<TrackRef>>(queue.TracksJson, Json) ?? [];
+    internal static List<TrackRef> Read(SavedQueue queue) => JsonSerializer.Deserialize<List<TrackRef>>(queue.TracksJson, Json) ?? [];
 
     /// <summary>Validates the body and copies it onto the queue; a validation problem when it isn't valid.</summary>
     private static IResult? Apply(SavedQueue queue, SavedQueueIn body, HuntarrDb db, TimeProvider clock)

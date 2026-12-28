@@ -13,6 +13,7 @@
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import Modal from '../../components/Modal.svelte';
   import Pager from '../../components/Pager.svelte';
+  import Recommend from '../../components/media/Recommend.svelte';
   import WatchMark from '../../components/WatchMark.svelte';
 
   // MEDIA-31: what this account watched, or marked as watched, the newest first; each time it was (WATCH-56).
@@ -134,6 +135,7 @@
             </a>
             <time class="muted small" datetime={c.at}>{time(c)}</time>
             {#if of === null}{#if c.kind !== 'show'}<IconButton plain sameTab icon={icons.play} href={playing(c)} label={`${resumeAt(c) ? 'Resume' : 'Play'} ${[c.title, c.code].filter(Boolean).join(' ')}`} />{/if}
+            {#if c.kind !== 'show' && c.watched}<Recommend together plain id={c.instance_id} itemId={String(c.id)} title={[c.title, c.code].filter(Boolean).join(' ')} />{/if}
             <IconButton plain icon={icons.clear} busy={removing === key(c)} disabled={removing !== ''} label={`Remove ${[c.title, c.code].filter(Boolean).join(' ')} from the history`} onclick={() => remove(c)} />{/if}
           </li>
         {/each}

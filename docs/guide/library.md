@@ -81,7 +81,7 @@ A key above the month says what the colours mean. Each library also has a calend
 
 **In your own calendar:** the calendar button at the top makes a private link that Google Calendar, Apple Calendar or Outlook can follow. Anyone with
 the link can see the releases, so you can replace it or turn it off there. Google Calendar and Outlook on the web read it from the internet, so
-RnHuntarr has to be [reachable from there](installation.md#reverse-proxy).
+RnHuntarr has to be [reachable from there](installation.md#reverse-proxy). The calendar in My Media has the same button for everyone: that link has only what they follow, asked for or have on My List.
 
 ## Discover and add
 

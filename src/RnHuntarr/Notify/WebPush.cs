@@ -110,10 +110,11 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
     });
 
     /// <summary>MEDIA-67: from one account to others. It is on their lists when this returns; their devices follow.</summary>
+    /// <param name="subject">MEDIA-89: what is recommended, when they can answer it.</param>
     /// <param name="hold">False: in their quiet hours it doesn't go to their devices, later neither.</param>
-    public async Task Tell(string kind, List<int> users, string title, string body, string url, int from, bool hold = true)
+    public async Task Tell(string kind, List<int> users, string title, string body, string url, int from, bool hold = true, string subject = "")
     {
-        var all = await Keep(kind, db => db.Users.Where(u => users.Contains(u.Id)), title, body, url, from, hold);
+        var all = await Keep(kind, db => db.Users.Where(u => users.Contains(u.Id)), title, body, url, from, hold, subject);
         _ = Task.Run(async () =>
         {
             try { await Deliver(all, title, body, url); }
@@ -122,13 +123,13 @@ public sealed class WebPush(IServiceScopeFactory scopes, IHttpClientFactory http
     }
 
     /// <summary>NOTIFY-23: on the lists of these accounts, also of who doesn't want this kind on a device. Returns the browsers it goes to now.</summary>
-    private async Task<List<PushSubscription>> Keep(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, int? from, bool hold = true)
+    private async Task<List<PushSubscription>> Keep(string kind, Func<HuntarrDb, IQueryable<User>> to, string title, string body, string url, int? from, bool hold = true, string subject = "")
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var (now, at) = (clock.GetLocalNow().DateTime, clock.GetUtcNow().UtcDateTime);
         var told = await to(db).AsNoTracking().Select(u => new { u.Id, u.MutedPushes, u.QuietStart, u.QuietEnd }).ToListAsync();
-        db.InboxMessages.AddRange(told.Select(u => new InboxMessage { UserId = u.Id, Kind = kind, Title = title, Body = body, Url = url, FromUser = from, CreatedAt = at }));
+        db.InboxMessages.AddRange(told.Select(u => new InboxMessage { UserId = u.Id, Kind = kind, Title = title, Body = body, Url = url, FromUser = from, Subject = subject, CreatedAt = at }));
         var quiet = told.Where(u => !PushKinds.Muted(u.MutedPushes).Contains(kind)).ToDictionary(u => u.Id, u => NotificationTarget.QuietLeft(u.QuietStart, u.QuietEnd, now) is not null);
         var ids = quiet.Keys.ToList();
         var all = await db.PushSubscriptions.AsNoTracking().Where(p => ids.Contains(p.UserId)).ToListAsync();

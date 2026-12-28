@@ -4,7 +4,7 @@
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
   import { dislike, toggleLike, isLiked, undislike } from '../lib/likes.svelte';
-  import { toast } from '../lib/toast.svelte';
+  import { dismiss, toast } from '../lib/toast.svelte';
   import { isAlbumSkipped, isArtistSkipped, loadSkipped, toggleAlbum, toggleArtist } from '../lib/skipped.svelte';
   import RatingStars from './RatingStars.svelte';
   import { message, post } from '../lib/api';
@@ -39,7 +39,7 @@
   import { swipe, type Swipe } from '../lib/swipe';
   import { streamOf } from '../lib/offline.svelte';
   import { music, qualities, qualityName, setMusicQuality, type MusicQuality } from '../lib/quality.svelte';
-  import { blends, crossfades, levels, savedCrossfade, saveCrossfade } from '../lib/crossfade';
+  import { blends, crossfades, levels, savedCrossfade, saveCrossfade, sleepLevel } from '../lib/crossfade';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
 
@@ -317,7 +317,8 @@
   const mutedNow = $derived(far ? far.muted : muted);
   const setVolume = (to: number) => { if (far) void slide(far.id, 'volume', to); else [volume, muted] = [to, false]; };
   const setMuted = (to: boolean) => { if (far) void control(far.id, 'mute', to ? 1 : 0); else muted = to; };
-  const level = (song: QueueItem | null) => volume * (evens && song ? gain(loudness(song)) : 1);
+  let sleepiness = $state(1); // PLAY-46: under 1: the sleep timer fades it out
+  const level = (song: QueueItem | null) => volume * sleepiness * (evens && song ? gain(loudness(song)) : 1);
 
   // PLAY-41: the song that is ending while the next one, by then the current one, already plays
   let crossfade = $state(savedCrossfade());
@@ -416,6 +417,8 @@
   function setSleep(to: Sleep) {
     choosing = '';
     sleep = to;
+    if (sleepSaid !== null) dismiss(sleepSaid);
+    [sleepSaid, sleepiness] = [null, 1];
     sleepAt = typeof sleep === 'number' ? Date.now() + sleep * 60_000 : 0;
     toast(typeof sleep === 'number' ? `The music stops in ${sleep} minutes, at ${sleepTime()}.` : `${sleepName()}.`);
   }
@@ -426,14 +429,27 @@
     toast(`Music quality: ${qualityName().toLowerCase()}, from the next song on.`);
   }
   function slept() {
-    sleep = cutOff = null;
+    sleep = cutOff = sleepSaid = null;
     player.paused = true;
     toast('Sleep timer: the music is paused.');
+    setTimeout(() => (sleepiness = 1), 500); // once it is silent, so the end isn't loud
+  }
+  // PLAY-46: in the last minute it can be put off, and in the last 30 seconds it fades. A timer that only counts to the end would be late in a tab that slept.
+  let sleepSaid: number | null = null;
+  function sleepOn() {
+    sleepAt += 15 * 60_000;
+    [sleepSaid, sleepiness] = [null, 1];
+    toast(`${sleepName()}.`);
   }
   $effect(() => {
     if (typeof sleep !== 'number') return;
-    const t = setTimeout(slept, Math.max(0, sleepAt - Date.now()));
-    return () => clearTimeout(t);
+    const t = setInterval(() => {
+      const left = sleepAt - Date.now();
+      if (left <= 0) return slept();
+      if (left <= 60_000 && sleepSaid === null && !player.paused) sleepSaid = toast('The sleep timer stops the music in a minute.', true, { label: '15 more minutes', run: sleepOn }, left / 1000);
+      sleepiness = sleepLevel(left);
+    }, 250);
+    return () => clearInterval(t);
   });
   // PLAY-23: playback speed, remembered in this browser.
   const rateKey = 'rn-huntarr.rate';

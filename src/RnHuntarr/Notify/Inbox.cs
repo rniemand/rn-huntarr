@@ -8,7 +8,11 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Notify;
 
 public sealed record InboxCount(int Unread);
-public sealed record InboxOut(long Id, string Kind, string Title, string Body, string Url, DateTimeOffset CreatedAt, bool Read);
+public sealed record InboxOut(long Id, string Kind, string Title, string Body, string Url, DateTimeOffset CreatedAt, bool Read, bool Reply = false);
+/// <summary>MEDIA-89: What: "liked", or "done": watched or listened to it.</summary>
+public sealed record ReplyBody(string? What);
+/// <summary>MEDIA-67, 88: something here to tell others about, with its page. Rating: null for music, which has none.</summary>
+public sealed record NamedTitle(string Name, string? Rating, string Url, bool Music = false);
 /// <summary>One by its Id, those about a page by its Url (NOTIFY-24), or without either all of them.</summary>
 public sealed record InboxRead(long? Id, string? Url = null);
 /// <summary>NOTIFY-25: what Undo asks back; null: there was nothing.</summary>
@@ -30,7 +34,25 @@ public static class Inbox
         {
             var user = LikeEndpoints.UserId(ctx);
             return (await db.InboxMessages.AsNoTracking().Where(m => m.UserId == user).OrderByDescending(m => m.Id).Take(Shown).ToListAsync(ct))
-                .Select(m => new InboxOut(m.Id, m.Kind, m.Title, m.Body, m.Url, MediaPlan.Utc(m.CreatedAt), m.Read)).ToList();
+                .Select(Out).ToList();
+        });
+        // MEDIA-89: the last recommendation of a page's title that wasn't answered, for that page; 204: none.
+        app.MapGet("/api/messages/recommended", async (string url, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            return await db.InboxMessages.AsNoTracking().Where(m => m.UserId == user && m.Url == url && m.Subject != "" && !m.Answered).OrderByDescending(m => m.Id).FirstOrDefaultAsync(ct) is { } m ? Results.Ok(Out(m)) : Results.NoContent();
+        });
+        app.MapPost("/api/messages/{messageId:long}/reply", async (long messageId, ReplyBody body, HttpContext ctx, HuntarrDb db, WebPush push, CancellationToken ct) =>
+        {
+            if (body.What is not ("liked" or "done")) return Results.ValidationProblem(new Dictionary<string, string[]> { ["what"] = ["Use liked or done."] });
+            var user = LikeEndpoints.UserId(ctx);
+            if (await db.InboxMessages.AsNoTracking().SingleOrDefaultAsync(m => m.Id == messageId && m.UserId == user && m.Subject != "", ct) is not { FromUser: { } from } message) return Results.NotFound();
+            // in the database, so it is answered once
+            if (await db.InboxMessages.Where(m => m.Id == messageId && !m.Answered).ExecuteUpdateAsync(u => u.SetProperty(m => m.Answered, true).SetProperty(m => m.Read, true), ct) == 0)
+                return Results.Json(new { error = "You answered this already." }, statusCode: StatusCodes.Status409Conflict);
+            var did = body.What == "liked" ? "likes" : message.Url.StartsWith("/media/music/", StringComparison.Ordinal) ? "listened to" : "watched";
+            push.Send(PushKinds.Recommended, from, $"{ctx.User.Identity?.Name ?? "Someone"} {did} {message.Subject}", "You recommended it.", message.Url);
+            return Results.NoContent();
         });
         app.MapGet("/api/messages/count", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
@@ -55,30 +77,26 @@ public static class Inbox
         });
 
         // MEDIA-67: whom a title can be recommended to: everyone else, but those whose age limit keeps it from them.
-        app.MapGet("/api/media/{id:guid}/recommend/{itemId:int}", (Guid id, int itemId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, CancellationToken ct) =>
+        app.MapGet("/api/media/{id:guid}/recommend/{itemId:int}", (Guid id, int itemId, bool? album, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, i) =>
-                await Title(ctx, cache, i, client, itemId, ct) is not { } title ? Results.NotFound() : Results.Ok(await Others(db, ctx, Sees(title.Rating, ages.Of(i.Id, itemId)), ct))));
+                await Title(ctx, cache, i, client, itemId, album == true, ct) is not { } title ? Results.NotFound() : Results.Ok(await Others(db, ctx, Sees(title, ages.Of(i.Id, itemId)), ct))));
 
-        app.MapPost("/api/media/{id:guid}/recommend/{itemId:int}", (Guid id, int itemId, RecommendBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, WebPush push,
+        app.MapPost("/api/media/{id:guid}/recommend/{itemId:int}", (Guid id, int itemId, bool? album, RecommendBody body, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, WebPush push,
                 TimeProvider clock, CancellationToken ct) =>
             LibraryEndpoints.With(null, id, db, arr, ct, async (client, i) =>
             {
                 var note = string.IsNullOrWhiteSpace(body.Note) ? null : body.Note.Trim();
                 if (note?.Length > MaxNote) return Results.ValidationProblem(new Dictionary<string, string[]> { ["note"] = [$"At most {MaxNote} characters."] });
-                if (await Title(ctx, cache, i, client, itemId, ct) is not { } title) return Results.NotFound(); // its name comes from the *arr, not from the request
-                var others = (await Others(db, ctx, Sees(title.Rating, ages.Of(i.Id, itemId)), ct)).Select(o => o.Id).ToHashSet();
-                var to = (body.Users ?? []).Distinct().Where(others.Contains).ToList();
-                if (to.Count == 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["users"] = ["Pick who it is for."] });
-                var (me, since, url) = (LikeEndpoints.UserId(ctx), clock.GetUtcNow().UtcDateTime.AddDays(-1), $"/media/{(i.App == ArrApp.Radarr ? "movie" : "show")}/{id}/{itemId}");
-                if (await db.InboxMessages.CountAsync(m => m.FromUser == me && m.CreatedAt > since, ct) + to.Count > PerDay)
-                    return Results.Json(new { error = $"You can recommend {PerDay} times a day." }, statusCode: StatusCodes.Status409Conflict);
-                var waiting = await db.InboxMessages.Where(m => m.FromUser == me && m.Url == url && !m.Read && to.Contains(m.UserId)).Select(m => m.UserId).ToListAsync(ct);
-                to.RemoveAll(waiting.Contains);
-                if (to.Count == 0) return Results.Json(new { error = "You recommended it already, and they haven't read that yet." }, statusCode: StatusCodes.Status409Conflict);
-                var name = await db.Users.Where(u => u.Id == me).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone";
-                await push.Tell(PushKinds.Recommended, to, $"{name} recommends {title.Name}", note is null ? "" : $"“{note}”", url, me);
-                return Results.Ok(new Recommended(to.Count));
+                if (await Title(ctx, cache, i, client, itemId, album == true, ct) is not { } title) return Results.NotFound(); // its name comes from the *arr, not from the request
+                var others = await Others(db, ctx, Sees(title, ages.Of(i.Id, itemId)), ct);
+                return await Tell(db, push, clock, ctx, body, others, title.Url, $"recommends {title.Name}", note is null ? "" : $"“{note}”", title.Name, "You recommended it already, and they haven't read that yet.", ct);
             }));
+
+        // MEDIA-87: who watched a movie or an episode too, on the same screen. They get a message with which they mark it for themselves.
+        app.MapGet("/api/media/{id:guid}/watched-with/{itemId:int}", (Guid id, int itemId, HttpContext ctx, CancellationToken ct) =>
+            Together(id, itemId, ctx, (others, _, _) => Task.FromResult(Results.Ok(others)), ct));
+        app.MapPost("/api/media/{id:guid}/watched-with/{itemId:int}", (Guid id, int itemId, RecommendBody body, HttpContext ctx, HuntarrDb db, WebPush push, TimeProvider clock, CancellationToken ct) =>
+            Together(id, itemId, ctx, (others, name, url) => Tell(db, push, clock, ctx, body, others, url, $"watched {name} with you", "Open this to mark it as watched for you too.", "", "They were told already.", ct), ct));
 
         // MEDIA-83: who can be asked to come to a room (what: pick, MEDIA-77, or watch, WATCH-45), and asking them.
         app.MapGet("/api/media/invite/{what}/{code}", (string what, string code, HttpContext ctx, CancellationToken ct) =>
@@ -98,6 +116,40 @@ public static class Inbox
             }, ct));
     }
 
+    private static InboxOut Out(InboxMessage m) => new(m.Id, m.Kind, m.Title, m.Body, m.Url, MediaPlan.Utc(m.CreatedAt), m.Read, m.Subject.Length > 0 && !m.Answered);
+
+    /// <summary>One message to those picked of <paramref name="others"/>, unless they have it unread. <paramref name="subject"/>: MEDIA-89.</summary>
+    private static async Task<IResult> Tell(HuntarrDb db, WebPush push, TimeProvider clock, HttpContext ctx, RecommendBody body, List<AccountName> others, string url, string did, string text, string subject, string again, CancellationToken ct)
+    {
+        var to = (body.Users ?? []).Distinct().Where(u => others.Exists(o => o.Id == u)).ToList();
+        if (to.Count == 0) return Results.ValidationProblem(new Dictionary<string, string[]> { ["users"] = ["Pick who it is for."] });
+        var (me, since) = (LikeEndpoints.UserId(ctx), clock.GetUtcNow().UtcDateTime.AddDays(-1));
+        if (await db.InboxMessages.CountAsync(m => m.FromUser == me && m.CreatedAt > since, ct) + to.Count > PerDay)
+            return Results.Json(new { error = $"You can recommend {PerDay} times a day." }, statusCode: StatusCodes.Status409Conflict);
+        var waiting = await db.InboxMessages.Where(m => m.FromUser == me && m.Url == url && !m.Read && to.Contains(m.UserId)).Select(m => m.UserId).ToListAsync(ct);
+        to.RemoveAll(waiting.Contains);
+        if (to.Count == 0) return Results.Json(new { error = again }, statusCode: StatusCodes.Status409Conflict);
+        var name = await db.Users.Where(u => u.Id == me).Select(u => u.Username).SingleOrDefaultAsync(ct) ?? "Someone";
+        await push.Tell(PushKinds.Recommended, to, $"{name} {did}", text, url, me, subject: subject);
+        return Results.Ok(new Recommended(to.Count));
+    }
+
+    /// <summary>MEDIA-87: the item is a movie or an episode.</summary>
+    private static Task<IResult> Together(Guid id, int item, HttpContext ctx, Func<List<AccountName>, string, string, Task<IResult>> then, CancellationToken ct)
+    {
+        var s = ctx.RequestServices;
+        var db = s.GetRequiredService<HuntarrDb>();
+        return LibraryEndpoints.With(null, id, db, s.GetRequiredService<ArrClientFactory>(), ct, async (client, i) =>
+        {
+            if (i.App == ArrApp.Lidarr) return Results.NotFound();
+            var episode = i.App == ArrApp.Sonarr ? await client.Get<SonarrEpisode>($"episode/{item}", ct) : null;
+            var of = episode?.SeriesId ?? item;
+            if (await Title(ctx, s.GetRequiredService<ArrCache>(), i, client, of, false, ct) is not { } title) return Results.NotFound();
+            return await then(await Others(db, ctx, Sees(title, s.GetRequiredService<TitleAges>().Of(id, of)), ct), episode is null ? title.Name : $"{title.Name} S{episode.SeasonNumber:00}E{episode.EpisodeNumber:00}",
+                episode is null ? $"{title.Url}?watched={item}" : $"{title.Url}/{episode.SeasonNumber}?watched={item}");
+        });
+    }
+
     /// <summary>Those who aren't in the room yet and may see what plays there. Whoever may not see it can't invite to it either.</summary>
     private static async Task<IResult> Invite(string what, string code, HttpContext ctx, Func<List<AccountName>, string, string, Task<IResult>> then, CancellationToken ct)
     {
@@ -111,8 +163,8 @@ public static class Inbox
         return await LibraryEndpoints.With(null, room.InstanceId, db, s.GetRequiredService<ArrClientFactory>(), ct, async (client, i) =>
         {
             var item = i.App == ArrApp.Sonarr ? (await client.Get<SonarrEpisode>($"episode/{room.ItemId}", ct)).SeriesId : room.ItemId;
-            return await Title(ctx, s.GetRequiredService<ArrCache>(), i, client, item, ct) is { } title
-                ? await then(await Away(room.Members.Select(m => m.Name), Sees(title.Rating, s.GetRequiredService<TitleAges>().Of(i.Id, item))), $"invites you to watch {room.Title} together", $"/watch/{room.App}/{room.InstanceId}/{room.ItemId}?together={room.Code}") : gone;
+            return await Title(ctx, s.GetRequiredService<ArrCache>(), i, client, item, false, ct) is { } title
+                ? await then(await Away(room.Members.Select(m => m.Name), Sees(title, s.GetRequiredService<TitleAges>().Of(i.Id, item))), $"invites you to watch {room.Title} together", $"/watch/{room.App}/{room.InstanceId}/{room.ItemId}?together={room.Code}") : gone;
         });
     }
 
@@ -127,15 +179,20 @@ public static class Inbox
         return new(last);
     }
 
-    private static async Task<(string Name, string? Rating)?> Title(HttpContext ctx, ArrCache cache, Instance i, ArrClient client, int item, CancellationToken ct)
+    /// <param name="album">MEDIA-88: of a Lidarr, the item is an album, else an artist.</param>
+    internal static async Task<NamedTitle?> Title(HttpContext ctx, ArrCache cache, Instance i, ArrClient client, int item, bool album, CancellationToken ct)
     {
         static string Named(string title, int year) => year > 0 ? $"{title} ({year})" : title;
-        if (i.App == ArrApp.Radarr) return (await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == item) is { } m ? (Named(m.Title, m.Year), m.Certification) : null;
-        if (i.App == ArrApp.Sonarr) return (await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == item) is { } s ? (Named(s.Title, s.Year), s.Certification) : null;
-        return null;
+        if (i.App == ArrApp.Radarr) return (await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Find(m => m.Id == item) is { } m ? new(Named(m.Title, m.Year), m.Certification, $"/media/movie/{i.Id}/{item}") : null;
+        if (i.App == ArrApp.Sonarr) return (await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Find(s => s.Id == item) is { } s ? new(Named(s.Title, s.Year), s.Certification, $"/media/show/{i.Id}/{item}") : null;
+        if (i.App != ArrApp.Lidarr) return null;
+        var of = album ? (await LibraryEndpoints.AllAlbums(cache, i, client, false, ct)).Value.Find(a => a.Id == item) : null;
+        if (album && of is null) return null;
+        return (await LibraryEndpoints.Artists(cache, i, client, false, ct)).Value.Find(a => a.Id == (of?.ArtistId ?? item)) is { } artist
+            ? new(of is null ? artist.ArtistName : $"{of.Title} by {artist.ArtistName}", null, $"/media/music/{i.Id}/{artist.Id}{(of is null ? "" : $"/{of.Id}")}", true) : null;
     }
 
-    private static Func<int?, bool> Sees(string? rating, int? age) => limit => AgeLimit.Allows(limit, rating, age);
+    private static Func<int?, bool> Sees(NamedTitle title, int? age) => limit => title.Music || AgeLimit.Allows(limit, title.Rating, age);
 
     /// <param name="sees">Whether an account with this age limit may.</param>
     private static async Task<List<AccountName>> Others(HuntarrDb db, HttpContext ctx, Func<int?, bool> sees, CancellationToken ct)

@@ -23,7 +23,10 @@
 - **Share**, under **More** on a title's page, sends its link; whoever opens it needs an account here.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Play through a list:** **Play** on a list goes from one title to the next. **Order…** sets which comes first.
+- **Shared lists and playlists:** once a day, in the evening, you get a message with what others added to yours. Turn it off with **Choose messages**.
 - **Recommend** a title to someone else with an account, from **More** on its page, with a note.
+  They can answer with **I like it** or **Watched it**. Artists and albums have **Recommend** too.
+- **Watched together:** did someone watch with you on the same screen? Say so at the end of the video, in the history, or from **More** on the movie's page. They get a message and mark it as watched for themselves.
 - **The bell** keeps the messages of the last 90 days, also when no device gets them. On the installed app's icon you see how many you haven't read (iPhone, iPad, Windows and Mac; Android shows a dot).
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.

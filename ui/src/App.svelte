@@ -25,6 +25,7 @@
   // browser is idle: pages then open at once, also after an update has replaced the files on the server.
   const lazy = {
     Setup: () => import('./pages/Setup.svelte'),
+    ChoosePassword: () => import('./pages/ChoosePassword.svelte'), // AUTH-13
     Invite: () => import('./pages/Invite.svelte'), // USERS-39
     Home: () => import('./pages/Home.svelte'),
     AppPage: () => import('./pages/AppPage.svelte'),
@@ -119,7 +120,7 @@
     if (session.setupRequired) {
       if (path !== '/setup') navigate('/setup', true, true);
     } else if (!session.authenticated) {
-      if (path !== '/login' && path !== '/invite') {
+      if (path !== '/login' && path !== '/invite' && path !== '/password') {
         sessionStorage.setItem(returnKey, location.pathname + location.search + location.hash);
         navigate('/login', true, true);
       }
@@ -131,7 +132,7 @@
   });
 
   // USERS-21: a user has My Media in place of Home and the libraries, and no other admin pages.
-  const elsewhere = $derived(session.role === 'user' && route.path !== '/invite' && (route.path === '/' || userPath(route.path) !== route.path));
+  const elsewhere = $derived(session.role === 'user' && route.path !== '/invite' && route.path !== '/password' && (route.path === '/' || userPath(route.path) !== route.path));
   $effect(() => {
     if (!elsewhere || !session.authenticated || session.mustChangePassword) return;
     if (route.path !== '/') navigate(route.path, true, true);
@@ -201,6 +202,8 @@
   <Login />
 {:else if route.path === '/invite'}
   {@render page(lazy.Invite)}
+{:else if route.path === '/password'}
+  {@render page(lazy.ChoosePassword)}
 {:else if session.authenticated && session.mustChangePassword}
   <NewPassword />
 {:else if session.authenticated && watchMatch}

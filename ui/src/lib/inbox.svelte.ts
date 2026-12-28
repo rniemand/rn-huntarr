@@ -1,7 +1,7 @@
 // NOTIFY-23: every message to this account, also what no device of theirs showed.
 import { get, post } from './api';
 
-export interface InboxMessage { id: number; kind: string; title: string; body: string; url: string; created_at: string; read: boolean }
+export interface InboxMessage { id: number; kind: string; title: string; body: string; url: string; created_at: string; read: boolean; reply?: boolean }
 export const inbox = $state({ unread: 0 });
 /** NOTIFY-24: on the icon of the installed app, where the system has a number there; sw.js does it for a message that comes while the app is closed. */
 export const setBadge = (unread: number) => void navigator.setAppBadge?.(unread).catch(() => {});

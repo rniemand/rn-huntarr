@@ -27,6 +27,7 @@
   import Makers from '../../components/media/Makers.svelte';
   import LeavingNote from '../../components/media/LeavingNote.svelte';
   import ReportProblem from '../../components/media/ReportProblem.svelte';
+  import FromOthers from '../../components/media/FromOthers.svelte';
   import Recommend from '../../components/media/Recommend.svelte';
   import ShareTitle from '../../components/media/ShareTitle.svelte';
   import Thumbs from '../../components/media/Thumbs.svelte';
@@ -249,6 +250,7 @@
         </TitleMenu>
       </div>
     </MediaHero>
+    {#if ready}<FromOthers url={`/media/show/${id}/${seriesId}`} watched={(item) => !!progress[item]?.watched} onmarked={() => void readWatched().catch(failed)} />{/if}
 
     {#if recap.length}
       <details class="card recap" open>

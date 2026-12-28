@@ -57,7 +57,8 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 
 ## Player extras
 
-- Sleep timer, playback speed, repeat, and dragging the queue into order.
+- Sleep timer: the music fades out at the end (on iPhones and iPads it just stops), and in the last minute you can add 15 more.
+- Playback speed, repeat, and dragging the queue into order.
 - **Even volume** (in the ⋮ menu) turns loud songs down, so all sound about as loud. A song you play for the first time may need a moment to be measured. Not on iPhones and iPads.
 - **Crossfade** (in the ⋮ menu) lets songs overlap by 3, 6 or 10 seconds, except songs of one album in a row. Not on iPhones and iPads.
 - **On another device,** the queue goes on where you left it, also in a page that was open already: pause here, look there.

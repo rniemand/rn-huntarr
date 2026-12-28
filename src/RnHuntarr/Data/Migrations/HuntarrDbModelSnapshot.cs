@@ -972,6 +972,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("id");
 
+                    b.Property<bool>("Answered")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("answered");
+
                     b.Property<string>("Body")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -993,6 +997,11 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("Read")
                         .HasColumnType("INTEGER")
                         .HasColumnName("read");
+
+                    b.Property<string>("Subject")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("subject");
 
                     b.Property<string>("Title")
                         .IsRequired()
@@ -1174,6 +1183,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
 
+                    b.Property<int?>("ResetFor")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("reset_for");
+
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
@@ -1289,6 +1302,49 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("liked_tracks", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.ListNews", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<long>("ListId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("list_id");
+
+                    b.Property<bool>("Playlist")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("playlist");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("list_news", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ListenedDay", b =>
@@ -2736,6 +2792,12 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<TimeOnly?>("BedStart")
                         .HasColumnType("TEXT")
                         .HasColumnName("bed_start");
+
+                    b.Property<string>("CalendarKey")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("calendar_key");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")

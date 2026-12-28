@@ -50,6 +50,9 @@ public sealed class User
     public TimeOnly? QuietStart { get; set; }
     public TimeOnly? QuietEnd { get; set; }
 
+    /// <summary>CAL-05: what is behind its own calendar link; empty: it has none.</summary>
+    public string CalendarKey { get; set; } = "";
+
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }
 

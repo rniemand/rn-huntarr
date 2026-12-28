@@ -1,7 +1,7 @@
 // UI-22: short app-wide messages ("Added to …", "Couldn't …") in one corner, instead of each page's own note line.
 /** UI-23: a button on the toast (Undo), which runs once and closes it. */
 export interface ToastAction { label: string; run: () => unknown }
-export interface Toast { id: number; text: string; ok: boolean; action?: ToastAction }
+export interface Toast { id: number; text: string; ok: boolean; action?: ToastAction; seconds?: number }
 
 export const toasts = $state<Toast[]>([]);
 let counter = 0;
@@ -16,9 +16,9 @@ export function dismiss(id: number) {
   if (held) release(); // the toast under the pointer or focus may be the one that went, so no leave event would come
 }
 
-function start({ id, ok, action }: Toast) {
+function start({ id, ok, action, seconds }: Toast) {
   clearTimeout(timers.get(id));
-  timers.set(id, setTimeout(() => dismiss(id), ok && !action ? 4000 : 8000));
+  timers.set(id, setTimeout(() => dismiss(id), seconds ? seconds * 1000 : ok && !action ? 4000 : 8000));
 }
 
 /** UI-47: while the pointer or the focus is on the toasts they stay; afterwards each gets its full time again. */
@@ -32,12 +32,13 @@ export function release() {
   toasts.forEach(start);
 }
 
-/** Shows a message for a few seconds (errors and ones with an action longer); at most four at once, the oldest go first. */
-export function toast(text: string, ok = true, action?: ToastAction) {
-  const added: Toast = { id: counter++, text, ok, action };
+/** Shows a message for a few seconds (errors and ones with an action longer), or as many as said; at most four at once, the oldest go first. */
+export function toast(text: string, ok = true, action?: ToastAction, seconds?: number) {
+  const added: Toast = { id: counter++, text, ok, action, seconds };
   toasts.push(added);
   if (toasts.length > 4) dismiss(toasts[0].id);
   if (!held) start(added);
+  return added.id;
 }
 
 /** UI-76: over plain http there is no navigator.clipboard; a selected text field can still be copied from. */

@@ -38,7 +38,8 @@ public static partial class UserAccess
         // messages to their own browsers
         "GET /api/push", "POST /api/push", "POST /api/push/remove", "POST /api/push/test", "GET /api/push/choices", "PUT /api/push/choices",
         // NOTIFY-23, MEDIA-67: the same in the app, and what they recommend to each other
-        "GET /api/messages", "GET /api/messages/count", "POST /api/messages/read", "DELETE /api/messages", "DELETE /api/messages/{messageId}", "POST /api/messages/{messageId}/restore", "GET /api/media/{id}/recommend/{itemId}", "POST /api/media/{id}/recommend/{itemId}",
+        "GET /api/messages", "GET /api/messages/recommended", "POST /api/messages/{messageId}/reply", "GET /api/media/{id}/watched-with/{itemId}", "POST /api/media/{id}/watched-with/{itemId}",
+        "GET /api/media/calendar-link", "POST /api/media/calendar-link", "DELETE /api/media/calendar-link", "GET /api/messages/count", "POST /api/messages/read", "DELETE /api/messages", "DELETE /api/messages/{messageId}", "POST /api/messages/{messageId}/restore", "GET /api/media/{id}/recommend/{itemId}", "POST /api/media/{id}/recommend/{itemId}",
         // video
         $"POST {I}/watch/{{itemId}}", $"PUT {I}/watch/{{itemId}}/progress", $"GET {I}/watch", $"GET {I}/watch/continue",
         "GET /api/watch/{session}/file", "GET /api/watch/{session}/index.m3u8", "GET /api/watch/{session}/{n}.ts",

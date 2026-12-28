@@ -95,6 +95,7 @@ public sealed class MediaNotices(IServiceScopeFactory scopes, ArrClientFactory a
         await SendReady(db, ct);
         await CloseReplaced(db, ct);
         await TellWaiting(scope.ServiceProvider, db, ct);
+        await SharedLists.Tell(db, push, clock, ct); // NOTIFY-26
         await SendWeekly(db, ct);
     }
 
