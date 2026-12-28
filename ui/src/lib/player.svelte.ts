@@ -60,6 +60,7 @@ export const player = $state({
   picked: saved?.picked ?? null, // PLAY-31: narrows continuous play from the instance it names
   repeat: saved?.repeat ?? ('off' as Repeat),
   room: false, // PLAY-47: others hear this queue too (not saved)
+  moved: 0, // PLAY-49: goes up when the place in the song is to be `position`, also in one that is loaded already
   ended: false, // PLAY-20: the last song played to the end (not saved): the player offers to keep the music going
 });
 
@@ -101,6 +102,21 @@ export async function takeOver(): Promise<boolean> {
     save(position);
   } } : undefined);
   return true;
+}
+
+/** PLAY-49: what another device needs to go on with this queue. */
+export type Snapshot = Pick<typeof player, 'queue' | 'index' | 'position' | 'continuous' | 'picked' | 'repeat'>;
+export const snapshot = (position: number): Snapshot => ({ queue: player.queue, index: player.index, position, continuous: player.continuous, picked: player.picked, repeat: player.repeat });
+export function carryOn(from: Snapshot) {
+  const { queue, position, continuous, picked, repeat } = from;
+  if (!Array.isArray(queue) || !queue.length) return;
+  const change = () => {
+    Object.assign(player, { queue, index: Math.min(from.index, queue.length - 1), continuous, picked, repeat, paused: false, error: '', ended: false, moved: player.moved + 1 });
+    save(position);
+  };
+  const other = player.queue.map((q) => q.key).join() !== queue.map((q) => q.key).join();
+  if (player.queue.length && other) undoable(change, 'The queue of your other device took the place of this one.');
+  else change();
 }
 
 function go(index: number, play = true) {

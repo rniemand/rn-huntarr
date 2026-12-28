@@ -13,6 +13,7 @@
   import { session } from '../../lib/session.svelte';
   import { loadPhoneVideos, phoneVideos } from '../../lib/phoneVideos.svelte';
   import { savedVideos } from '../../lib/savedVideos.svelte';
+  import { loadNights, nights } from '../../lib/nights.svelte';
   import { songCount } from '../../lib/playlists.svelte';
   import PosterTile from '../PosterTile.svelte';
   import FoundMusic from './FoundMusic.svelte';
@@ -30,10 +31,12 @@
   const links = $derived([...(videos ? [['/media', 'Home'], ['/media/movies', 'Movies'], ['/media/shows', 'Shows']] : []),
     ...(has('lidarr') ? [['/media/music', 'Music']] : []), ...(videos ? [...(!sources.list || has('radarr') ? [['/media/collections', 'Collections']] : []), ['/media/list', 'My List'], ['/media/history', 'History']] : []),
     ...(session.role === 'user' ? [['/media/calendar', 'Calendar']] : []), // CAL-03: an admin's is in the side panel
+    ...(videos && (nights.list?.length || route.path === '/media/nights') ? [['/media/nights', 'Movie nights']] : []), // MEDIA-99
     ...((session.role === 'user' || requests.list?.length) ? [['/media/requests', 'Requests']] : []),
     ...(videos && (problems.list?.length || route.path === '/media/problems') ? [['/media/problems', 'Problems']] : []),
     ...(videos && (phoneVideos.list?.length || savedVideos().length || route.path === '/media/downloads') ? [['/media/downloads', 'Downloads']] : [])]); // MEDIA-74; PROB-02, REQ-01: an admin has no use for it before someone asks
   $effect(() => { if (untrack(() => !phoneVideos.list)) loadPhoneVideos().catch(() => {}); });
+  $effect(() => { if (untrack(() => !nights.list)) loadNights().catch(() => {}); });
   $effect(() => void loadSources().catch(() => {})); // the links stay as they were
   const title = $derived(route.path.match(/^\/media\/(movie|show|music)\//)?.[1]); // a title's page is under its grid's link
   const here = $derived(title === 'music' ? '/media/music' : title ? `/media/${title}s` : ['/media/viewing', '/media/thumbs', '/media/moments', '/media/year'].includes(route.path) ? '/media/history' : route.path === '/media/listening' ? '/media/music' : route.path === '/media/following' && videos ? '/media/shows' : route.path.startsWith('/media/list/') ? '/media/list' : route.path);

@@ -20,6 +20,8 @@
   import SaveMoment from '../components/media/SaveMoment.svelte';
   import ReportProblem from '../components/media/ReportProblem.svelte';
   import Toasts from '../components/Toasts.svelte';
+  import { announce, type GivenVideo } from '../lib/players.svelte';
+  import { traceless } from '../lib/traceless.svelte';
   import WatchControls from '../components/WatchControls.svelte';
   import { timeLeft, alongside, secondOf, savedSecond, saveSecond, autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, forMoment, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
 
@@ -134,7 +136,7 @@
   let attempt = 0; // the latest open(): an earlier one still on its way is dropped
 
   function save() {
-    if (!stream || saved === null || place === saved) return;
+    if (!stream || saved === null || place === saved || traceless()) return; // WATCH-67
     saved = place;
     void saveProgress(playingIn, playing, place, shown.duration).then((t) => { if (t && !closed) limited(t); });
   }
@@ -617,8 +619,14 @@
     player.paused = true; // WATCH-01: the music stops
     const leave = () => { save(); if (stream) endStream(stream.session); };
     addEventListener('pagehide', leave);
+    // PLAY-49
+    const quiet = announce(() => (!stream || !video || !shown.title || error || party || onTv ? null : {
+      kind: 'video', title: shown.title, detail: shown.detail, position: place, duration: shown.duration, paused: video.paused,
+      give: (): GivenVideo => ({ app, instance: id, item, position: place, list }), stop: () => { video?.pause(); close(); },
+    }));
     return () => {
       closed = true;
+      quiet();
       clearTimeout(shifting);
       party?.leave();
       removeEventListener('pagehide', leave);

@@ -8,6 +8,7 @@
   import { canShare, shareLink } from '../lib/share';
   import { message } from '../lib/api';
   import { session } from '../lib/session.svelte';
+  import { canTraceless, setTraceless, traceless } from '../lib/traceless.svelte';
   import { languageKey, languageName, languages, savedLanguage } from '../lib/subtitles.svelte';
   import { chapterAt, chapterName, cueLooks, cueSizes, lowerHeight, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Spoken, type Subtitle } from '../lib/watch';
   import { reactions } from '../lib/reactions';
@@ -300,7 +301,7 @@
 <div class="over" class:away={!shown} bind:this={controls} onfocusin={wake} onclickcapture={wake} onclick={clicked}>
   <header>
     <IconButton icon={icons.clear} label="Close the player" onclick={onclose} />
-    <h1>{title || 'Player'}{#if detail}<span class="muted">{' '}{detail}</span>{/if}</h1>
+    <h1>{title || 'Player'}{#if detail}<span class="muted">{' '}{detail}</span>{/if}{#if traceless()}<span class="muted">{' '}· without a trace</span>{/if}</h1>
     {#if failed}
       <div class="tools"><IconButton icon={icons.report} label="Report a problem" onclick={onreport} /></div>
     {:else}
@@ -308,7 +309,7 @@
       <div class="tools">
         {#if phone.current}
           <div class="pick">
-            <IconButton icon={icons.more} on={!!party || sleep !== null || tv} label="More" onclick={() => open('more', true)} />
+            <IconButton icon={icons.more} on={!!party || sleep !== null || tv || traceless()} label="More" onclick={() => open('more', true)} />
             {#if menu === 'more'}
               <div class="menu down" role="group" aria-label="More">
                 {#if episodes}<button type="button" onclick={() => (menu = 'episodes')} {@attach (b) => b.focus()}>Episodes</button>{/if}
@@ -320,6 +321,7 @@
                 <button type="button" aria-pressed={sleep !== null} onclick={() => (menu = 'sleep')}>Sleep timer{#if sleep !== null}<span class="muted">{sleepName.replace('Sleep timer: p', 'P')}</span>{/if}</button>
                 <button type="button" disabled={!ready} onclick={() => { menu = ''; moment(); }}>{canShare ? 'Share this moment' : 'Copy a link to this moment'}<span class="muted">{clock(at)}</span></button>
                 <button type="button" disabled={!ready} onclick={() => { menu = ''; onkeep(at); }}>Save this moment<span class="muted">With a note, to find it again</span></button>
+                {#if canTraceless()}<button type="button" aria-pressed={traceless()} onclick={() => { setTraceless(!traceless()); menu = ''; }}>Without a trace<span class="muted">Keeps no history and no place</span></button>{/if}
                 <button type="button" onclick={() => { menu = ''; onreport(); }}>Report a problem</button>
               </div>
             {/if}
@@ -378,6 +380,7 @@
         </div>
         {#if !phone.current}<IconButton icon={icons.share} label={canShare ? 'Share this moment (L)' : 'Copy a link to this moment (L)'} disabled={!ready} onclick={moment} />{/if}
         {#if !phone.current}<IconButton icon={icons.playlistAdd} label="Save this moment (R)" disabled={!ready} onclick={() => onkeep(at)} />{/if}
+        {#if !phone.current && canTraceless()}<IconButton icon={icons.traceless} on={traceless()} label={traceless() ? 'Without a trace: nothing you play is kept. Turn off' : 'Without a trace: keep no history and no place of what you play here'} onclick={() => setTraceless(!traceless())} />{/if}
         {#if !phone.current}<IconButton icon={icons.report} label="Report a problem" onclick={onreport} />{/if}
       </div>
     {/if}

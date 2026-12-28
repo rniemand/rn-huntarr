@@ -11,7 +11,7 @@
   import { listRulesText, newListRules } from '../../lib/autoList';
   import { lists, loadLists, nextOnList } from '../../lib/lists.svelte';
   import * as icons from '../../lib/icons';
-  import { decadeOf, isLength, isRated, keep, lengths, type MediaTitle, pictures, ratings, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
+  import { decadeOf, isLength, isRated, keep, lengths, type MediaTitle, pictures, ratings, readFilter, seens, sorted, sorts, takes, toWatch, writeFilter } from '../../lib/media';
   import { byName } from '../../lib/spoken';
   import { languageName } from '../../lib/subtitles.svelte';
   import { Picker } from '../../lib/pick.svelte';
@@ -97,8 +97,11 @@
   const lettered = $derived(kind === 'list' ? sort === 'title' : !sort);
   // MEDIA-28
   const playable = $derived(shown.filter((t) => t.here));
+  const fits = $derived(playable.filter((t) => !t.hidden)); // MEDIA-97
+  const lucky = $derived(fits.length ? fits : playable);
+  const minutes = $derived(toWatch(shown)); // MEDIA-98
   function surprise() {
-    const t = playable[Math.floor(Math.random() * playable.length)];
+    const t = lucky[Math.floor(Math.random() * lucky.length)];
     navigate(`/media/${t.kind}/${t.instance_id}/${t.id}`);
   }
   const picker = new Picker<string>(); // MEDIA-30
@@ -162,7 +165,7 @@
 <MediaHeader>
   <div class="page-head">
     <!-- beside the heading, which is also the browser tab's title -->
-    <div class="title"><h1>{heading}</h1>{#if data}<span class="muted"><Count n={shown.length} /></span>{/if}{#if kind === 'show'}<IconButton labelled sameTab icon={icons.follow} href="/media/following" label="The shows you follow" text="Following" />{/if}</div>
+    <div class="title"><h1>{heading}</h1>{#if data}<span class="muted"><Count n={shown.length} />{#if kind === 'list' && minutes}{' '}· {takes(minutes)} to watch{/if}</span>{/if}{#if kind === 'show'}<IconButton labelled sameTab icon={icons.follow} href="/media/following" label="The shows you follow" text="Following" />{/if}</div>
     <div class="tools">
       {#if all.length}
         <!-- MEDIA-50: only on a phone; elsewhere they always show -->

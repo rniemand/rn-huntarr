@@ -17,6 +17,7 @@
   import { session } from '../lib/session.svelte';
   import { toast } from '../lib/toast.svelte';
   import { loadSources, sources as sourcesHere, titles } from '../lib/titles.svelte';
+  import { loadNights, nights, timeOf } from '../lib/nights.svelte';
   import { tip } from '../lib/tooltip';
   import { userPath } from '../lib/userPaths';
   import * as icons from '../lib/icons';
@@ -125,6 +126,11 @@
     else localStorage.removeItem(oursKey);
   }
 
+  // CAL-06: the movie nights this account goes to, or hasn't answered
+  $effect(() => { if (!id) loadNights().catch(() => {}); });
+  const evenings = $derived(id ? [] : (nights.list ?? []).filter((n) => (n.mine || n.coming !== false) && matches(n.title, query)));
+  const eveningsOn = (d: Date) => evenings.filter((n) => new Date(n.at).toDateString() === d.toDateString());
+
   // LIB-98: a search, kept while the app is open
   const view = untrack(() => listView(`calendar ${id ?? 'all'}`));
   let query = $state(view.query);
@@ -207,11 +213,18 @@
   {#each weekdays as w (w)}<div class="weekday muted small" aria-hidden="true">{w}</div>{/each}
   {#each days as d (d.getTime())}
     {@const list = listed.get(d.toDateString()) ?? []}
-    <div class="day" role="listitem" class:out={d.getMonth() !== month.getMonth()} class:today={d.toDateString() === today} class:empty={!list.length}>
+    {@const together = eveningsOn(d)}
+    <div class="day" role="listitem" class:out={d.getMonth() !== month.getMonth()} class:today={d.toDateString() === today} class:empty={!list.length && !together.length}>
       <div class="date small">
         <span class="wd">{d.toLocaleDateString(undefined, { weekday: 'short' })}</span>
         {d.getDate()}
       </div>
+      {#each together as n (n.id)}
+        <a class="ep night" href={`/media/nights?night=${n.id}`} use:tip={`${n.title}, together with ${[...(n.mine ? [] : [n.host]), ...n.guests.map((g) => g.name)].join(', ')}`}>
+          <span class="show"><span class="kind" role="img" aria-label="Movie night" style:mask-image={`url("${icons.movieNight}")`}></span>{n.title}</span>
+          <span class="meta muted">{timeOf(n.at)}{!n.mine && n.coming === null ? ' · answer?' : ''}</span>
+        </a>
+      {/each}
       {#each list as e (e.key)}
         <!-- an album with nothing downloaded has no page in My Media -->
         {@const href = !mine ? e.href : e.app === 'lidarr' && !['good', 'warn'].includes(e.tone) ? undefined : userPath(e.href)}
@@ -264,6 +277,7 @@
   .ep.good { border-left-color: var(--good); }
   .ep.bad { border-left-color: var(--error); }
   .ep.warn { border-left-color: var(--warning); }
+  .ep.night { border-left-color: var(--accent); }
   .ep.muted .show { color: var(--muted); }
   .show, .meta { overflow: hidden; text-overflow: ellipsis; }
   .meta { font-size: 0.72rem; }

@@ -13,7 +13,8 @@ namespace RnHuntarr.Media;
 public sealed record MediaTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, DateTimeOffset? Added, double? Rating,
     List<string> Genres, string? Poster, bool Watched, int Unwatched, double Position, double Duration, DateTimeOffset? Listed = null, string? Codec = null, string? Uhd = null, bool Started = false, int Runtime = 0,
     bool Here = true, // MEDIA-66: false: nothing of it is downloaded, but it is on a list
-    int Place = 0); // MEDIA-68: on My List, from 1 once that has an order
+    int Place = 0, // MEDIA-68: on My List, from 1 once that has an order
+    bool Hidden = false); // MEDIA-97: this user doesn't want it suggested
 /// <summary>MEDIA-19: what a show's files are, the most common first. Uhd: the best any of them is (MEDIA-20).</summary>
 public sealed record ShowCodecs(Guid InstanceId, int Id, List<string> Codecs, string? Uhd);
 /// <summary>MEDIA-04: an instance that doesn't answer; Age: how old its titles are, in seconds, null when there are none.</summary>
@@ -24,10 +25,10 @@ public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable>
 /// Liked: it has this user's thumb up (MEDIA-40).
 public sealed record MediaBecause(string Title, List<MediaTitle> Titles, bool Liked = false);
 public sealed record ThumbBody(bool? Up);
-/// <summary>MEDIA-93: Others: who else gave it a thumb up and lets the others see that.</summary>
-public sealed record TitleThumb(bool? Up, List<string> Others);
+/// <summary>MEDIA-93: Others: who else gave it a thumb up and lets the others see that. Hidden: MEDIA-97.</summary>
+public sealed record TitleThumb(bool? Up, List<string> Others, bool Hidden);
 /// <summary>MEDIA-43: what this user gave a thumb up and down, the last first.</summary>
-public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, List<MediaUnreachable> Unreachable);
+public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, List<MediaUnreachable> Unreachable, List<MediaTitle> Hidden); // Hidden: MEDIA-97
 /// <summary>NOTIFY-18: a show this user follows, also one with nothing downloaded yet.</summary>
 public sealed record FollowedTitle(Guid InstanceId, string? InstanceName, int Id, string Title, int Year, string? Poster);
 /// <summary>Artists: NOTIFY-19; Year 0.</summary>
@@ -87,8 +88,9 @@ public static class MediaEndpoints
             var movies = await Films(ctx, cache, i, client, refresh, ct);
             return ([movies], Movies(i, name, movies.Value, progress[i.Id], also));
         });
+        var hidden = await Hidden(db, user, ct);
         var listed = mine.SelectMany(g => g).ToDictionary(l => (l.InstanceId, l.ItemId), l => (At: MediaPlan.Utc(l.CreatedAt), l.Place));
-        return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var l) ? t with { Listed = l.At, Place = l.Place } : t)], Unreachable(ctx.Response, read));
+        return new MediaTitles([.. read.SelectMany(r => r.Value ?? []).Select(t => listed.TryGetValue((t.InstanceId, t.Id), out var l) ? t with { Listed = l.At, Place = l.Place } : t).Select(t => hidden.ContainsKey((t.InstanceId, t.Id)) ? t with { Hidden = true } : t)], Unreachable(ctx.Response, read));
     }
 
     public static void MapMediaEndpoints(this IEndpointRouteBuilder app)
@@ -293,6 +295,7 @@ public static class MediaEndpoints
                 static List<MediaPerson> Faces(IEnumerable<MediaPerson> cast) =>
                     [.. cast.Select(p => p with { Role = string.IsNullOrWhiteSpace(p.Role) ? null : p.Role, Picture = MediaPlan.Face(p.Picture) })];
                 var progress = (await Progress(db, ctx, ct))[id];
+                var hidden = (await Hidden(db, LikeEndpoints.UserId(ctx), ct)).Keys.Where(h => h.Item1 == id).Select(h => h.Item2).ToHashSet(); // MEDIA-97
                 if (i.App == ArrApp.Radarr)
                 {
                     var movies = (await Films(ctx, cache, i, client, false, ct)).Value;
@@ -307,12 +310,12 @@ public static class MediaEndpoints
                     var together = movie.Collection is { TmdbId: > 0 } c ? others.Where(m => m.Collection?.TmdbId == c.TmdbId).OrderBy(m => m.Year).ToList() : [];
                     return Results.Ok(new MediaMore(MediaPlan.Trailer(movie.YouTubeTrailerId) ?? MediaPlan.Trailer(tmdb?.Trailer), Faces(cast.Count > 0 ? cast : tmdb?.Cast ?? []), movie.Collection?.Title,
                         Movies(i, null, together, progress),
-                        Movies(i, null, Alike(movie, others.Except(together), tmdb), progress), directors.Count > 0 ? directors : tmdb?.Makers ?? []));
+                        Movies(i, null, Alike(movie, others.Except(together).Where(m => !hidden.Contains(m.Id)), tmdb), progress), directors.Count > 0 ? directors : tmdb?.Makers ?? []));
                 }
                 var shows = (await Series(ctx, cache, i, client, false, ct)).Value;
                 if (shows.Find(s => s.Id == itemId) is not { } show) return Results.NotFound();
                 var more = await FromTmdb(show.TmdbId);
-                var alike = Alike(show, shows, more);
+                var alike = Alike(show, shows.Where(s => !hidden.Contains(s.Id)), more);
                 return Results.Ok(new MediaMore(MediaPlan.Trailer(more?.Trailer), Faces(more?.Cast ?? []), null, [], Shows(i, null, alike, await Left(cache, i, client, alike, progress, ct), progress), more?.Makers ?? []));
             }));
 
@@ -323,11 +326,12 @@ public static class MediaEndpoints
             var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
             var user = LikeEndpoints.UserId(ctx);
             var thumbs = (await db.TitleRatings.AsNoTracking().Where(r => r.UserId == user).ToListAsync(ct)).ToLookup(r => r.InstanceId); // MEDIA-40
+            var hidden = await Hidden(db, user, ct);
             var read = await Every<List<(DateTime At, MediaBecause Row)>>(db, arr, ct, async (i, _, client) =>
             {
                 var rows = new List<(DateTime, MediaBecause)>();
                 var last = MediaPlan.Sources(progress[i.Id], thumbs[i.Id]);
-                var down = thumbs[i.Id].Where(r => !r.Up).Select(r => r.ItemId).ToHashSet();
+                var down = thumbs[i.Id].Where(r => !r.Up).Select(r => r.ItemId).Concat(hidden.Keys.Where(h => h.Item1 == i.Id).Select(h => h.Item2)).ToHashSet();
                 if (last.Count == 0) return ([], rows);
                 var begun = progress[i.Id].Select(p => p.SeriesId > 0 ? p.SeriesId : p.ItemId).Concat(down).ToHashSet();
                 if (i.App == ArrApp.Radarr)
@@ -360,20 +364,23 @@ public static class MediaEndpoints
             var progress = await Progress(db, ctx, ct);
             var user = LikeEndpoints.UserId(ctx);
             var thumbs = (await db.TitleRatings.AsNoTracking().Where(r => r.UserId == user).ToListAsync(ct)).ToDictionary(r => (r.InstanceId, r.ItemId));
+            var hidden = await Hidden(db, user, ct);
+            bool Shown(Guid instance, int item) => thumbs.ContainsKey((instance, item)) || hidden.ContainsKey((instance, item));
             var read = await Every<List<MediaTitle>>(db, arr, ct, async (i, name, client) =>
             {
-                if (!thumbs.Keys.Any(k => k.InstanceId == i.Id)) return ([], []);
+                if (!thumbs.Keys.Concat(hidden.Keys).Any(k => k.Item1 == i.Id)) return ([], []);
                 if (i.App == ArrApp.Radarr)
                 {
                     var movies = await Films(ctx, cache, i, client, false, ct);
-                    return ([movies], Movies(i, name, [.. movies.Value.Where(m => thumbs.ContainsKey((i.Id, m.Id)))], progress[i.Id]));
+                    return ([movies], Movies(i, name, [.. movies.Value.Where(m => Shown(i.Id, m.Id))], progress[i.Id]));
                 }
                 var shows = await Series(ctx, cache, i, client, false, ct);
-                var mine = shows.Value.Where(s => thumbs.ContainsKey((i.Id, s.Id))).ToList();
+                var mine = shows.Value.Where(s => Shown(i.Id, s.Id)).ToList();
                 return ([shows], Shows(i, name, mine, await Left(cache, i, client, mine, progress[i.Id], ct), progress[i.Id]));
             });
-            var all = read.SelectMany(r => r.Value ?? []).Select(t => (Title: t, Thumb: thumbs[(t.InstanceId, t.Id)])).OrderByDescending(t => t.Thumb.CreatedAt).ToLookup(t => t.Thumb.Up, t => t.Title);
-            return new MediaThumbs([.. all[true]], [.. all[false]], Unreachable(ctx.Response, read));
+            var titles = read.SelectMany(r => r.Value ?? []).ToList();
+            var all = titles.Where(t => thumbs.ContainsKey((t.InstanceId, t.Id))).Select(t => (Title: t, Thumb: thumbs[(t.InstanceId, t.Id)])).OrderByDescending(t => t.Thumb.CreatedAt).ToLookup(t => t.Thumb.Up, t => t.Title);
+            return new MediaThumbs([.. all[true]], [.. all[false]], Unreachable(ctx.Response, read), [.. titles.Where(t => hidden.ContainsKey((t.InstanceId, t.Id))).OrderByDescending(t => hidden[(t.InstanceId, t.Id)])]);
         });
 
         // USERS-37: for admins.
@@ -598,7 +605,26 @@ public static class MediaEndpoints
             var user = LikeEndpoints.UserId(ctx);
             var here = db.TitleRatings.Where(r => r.InstanceId == id && r.ItemId == itemId);
             return new TitleThumb(await here.Where(r => r.UserId == user).Select(r => (bool?)r.Up).SingleOrDefaultAsync(ct),
-                [.. (await here.Where(r => r.UserId != user && r.Up).Join(db.Users.Where(u => u.ShowsThumbs), r => r.UserId, u => u.Id, (_, u) => u.Username).ToListAsync(ct)).Order(StringComparer.OrdinalIgnoreCase)]);
+                [.. (await here.Where(r => r.UserId != user && r.Up).Join(db.Users.Where(u => u.ShowsThumbs), r => r.UserId, u => u.Id, (_, u) => u.Username).ToListAsync(ct)).Order(StringComparer.OrdinalIgnoreCase)],
+                await db.HiddenTitles.AnyAsync(h => h.UserId == user && h.InstanceId == id && h.ItemId == itemId, ct));
+        });
+        // MEDIA-97
+        app.MapPut("/api/media/{id:guid}/hidden/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
+        {
+            if (await App(db, id, ct) is null) return Results.NotFound();
+            var user = LikeEndpoints.UserId(ctx);
+            var mine = db.HiddenTitles.Where(h => h.UserId == user && h.InstanceId == id && h.ItemId == itemId);
+            if (await mine.AnyAsync(ct)) return Results.NoContent();
+            db.HiddenTitles.Add(new() { UserId = user, InstanceId = id, ItemId = itemId, CreatedAt = clock.GetUtcNow().UtcDateTime });
+            try { await db.SaveChangesAsync(ct); }
+            catch (DbUpdateException) when (mine.Any()) { } // pressed twice
+            return Results.NoContent();
+        });
+        app.MapDelete("/api/media/{id:guid}/hidden/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var user = LikeEndpoints.UserId(ctx);
+            await db.HiddenTitles.Where(h => h.UserId == user && h.InstanceId == id && h.ItemId == itemId).ExecuteDeleteAsync(ct);
+            return Results.NoContent();
         });
         app.MapPut("/api/media/{id:guid}/rating/{itemId:int}", async (Guid id, int itemId, ThumbBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
@@ -832,6 +858,10 @@ public static class MediaEndpoints
         var user = LikeEndpoints.UserId(ctx);
         return (await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user).ToListAsync(ct)).ToLookup(p => p.InstanceId);
     }
+
+    /// <summary>MEDIA-97: what this account doesn't want suggested, and since when.</summary>
+    private static async Task<Dictionary<(Guid, int), DateTime>> Hidden(HuntarrDb db, int user, CancellationToken ct) =>
+        (await db.HiddenTitles.AsNoTracking().Where(h => h.UserId == user).ToListAsync(ct)).ToDictionary(h => (h.InstanceId, h.ItemId), h => h.CreatedAt);
 
     private static async Task<ILookup<Guid, MediaListItem>> Listed(HuntarrDb db, HttpContext ctx, CancellationToken ct)
     {

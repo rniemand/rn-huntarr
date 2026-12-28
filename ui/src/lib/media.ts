@@ -3,6 +3,7 @@ import { findTitles, spaced } from './library';
 import type { Spoken } from './spoken';
 import { resumeAt } from './watch';
 import { byTitle } from './titleSort';
+import { formatCount } from './count';
 
 export interface MediaTitle {
   kind: 'movie' | 'show'; instance_id: string; instance_name: string | null; id: number; title: string; year: number; added: string | null; rating: number | null;
@@ -14,6 +15,7 @@ export interface MediaTitle {
   runtime: number; // MEDIA-45: minutes, of a show an episode's; 0: not known
   place: number; // MEDIA-68: on My List, from 1; 0: it has no order
   here: boolean; // MEDIA-66: false: nothing of it is downloaded; it only shows on lists
+  hidden: boolean; // MEDIA-97: not for this account
 }
 export interface Unreachable { name: string; error: string; age: number | null }
 export interface MediaTitles { titles: MediaTitle[]; unreachable: Unreachable[] }
@@ -35,6 +37,7 @@ export interface MediaCard {
   poster: string | null; fanart: string | null; overview: string | null; watched: boolean; position: number; duration: number;
   code: string | null; episode_title: string | null; season: number; new: number;
   picture: string | null; // MEDIA-15: an episode's own
+  left?: number; left_minutes?: number; // MEDIA-98: episodes of the show still to watch, with this one
 }
 export interface MediaHome { continue: MediaCard[]; list: MediaCard[]; movies: MediaCard[]; episodes: MediaCard[]; aired: MediaCard[]; soon: MediaCard[]; unreachable: Unreachable[];
   leaving: MediaCard[] } // CLEAN-10
@@ -83,6 +86,23 @@ export const nearDay = (at: string) => near(at)?.replace(/^./, (c) => c.toUpperC
 
 /** "47 min", "2 h 10 min"; null when the length isn't known. */
 export const lasts = (minutes: number) => (minutes > 0 ? [minutes >= 60 && `${Math.floor(minutes / 60)} h`, minutes % 60 && `${minutes % 60} min`].filter(Boolean).join(' ') : null);
+
+/** MEDIA-98: "2 h 10 min", or for a lot of it "about 9 hours". */
+export const takes = (minutes: number) => (minutes < 180 ? lasts(Math.max(1, Math.round(minutes))) : `about ${formatCount(Math.round(minutes / 60))} hours`);
+/** MEDIA-98: what is still to watch of these, in minutes. */
+export const toWatch = (titles: Pick<MediaTitle, 'kind' | 'here' | 'watched' | 'runtime' | 'position' | 'unwatched'>[]) => titles.reduce((all, t) =>
+  all + (!t.here || t.watched ? 0 : t.kind === 'show' ? t.runtime * t.unwatched : Math.max(0, t.runtime - t.position / 60)), 0);
+/** MEDIA-98: the episodes of a show still to watch, how long they take, and when they are done at the pace of the last 14 days; null while there's too little to tell.
+ *  Those marked in one go have one time, and count once. */
+export function showLeft(episodes: { id: number; season_number: number; runtime: number }[], progress: Record<number, { watched: boolean; position: number; updated_at?: string } | undefined>, runtime: number, now: number) {
+  const regular = episodes.filter((e) => e.season_number > 0);
+  const left = regular.filter((e) => !progress[e.id]?.watched);
+  const minutes = left.reduce((all, e) => all + Math.max(0, (e.runtime || runtime) - (progress[e.id]?.position ?? 0) / 60), 0);
+  const times = [...new Set(regular.filter((e) => progress[e.id]?.watched).map((e) => Date.parse(progress[e.id]!.updated_at ?? '')))].filter((t) => now - t < 14 * DAY);
+  const days = Math.max(1, (now - Math.min(...times)) / DAY);
+  return { episodes: left.length, minutes, done: left.length && times.length >= 3 ? new Date(now + (left.length / times.length) * days * DAY).toISOString() : null };
+}
+const DAY = 24 * 3600_000;
 
 /** MEDIA-12: the first episode not watched, else the first; specials only when there is nothing else. The list is in order, specials first. */
 export function firstUp<T extends { season_number: number }>(episodes: T[], watched: (e: T) => boolean): T | undefined {

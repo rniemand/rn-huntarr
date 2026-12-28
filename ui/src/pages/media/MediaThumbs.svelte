@@ -11,18 +11,19 @@
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
 
   // MEDIA-43: what this account gave a thumb up or down, to look over and take back.
-  let data = $state.raw<{ up: MediaTitle[]; down: MediaTitle[]; unreachable: Unreachable[] } | null>(null);
+  let data = $state.raw<{ up: MediaTitle[]; down: MediaTitle[]; hidden: MediaTitle[]; unreachable: Unreachable[] } | null>(null);
   let error = $state('');
   let working = $state('');
   const load = () => get<NonNullable<typeof data>>('/api/media/ratings').then((r) => ([data, error] = [r, ''])).catch((e) => (data ? toast(message(e), false) : (error = message(e))));
   load();
-  async function takeBack(t: MediaTitle, up: boolean) {
-    const path = `/api/media/${t.instance_id}/rating/${t.id}`;
+  // MEDIA-97: up null: one that isn't for them
+  async function takeBack(t: MediaTitle, up: boolean | null) {
+    const path = `/api/media/${t.instance_id}/${up === null ? 'hidden' : 'rating'}/${t.id}`;
     working = keyOf(t);
     try {
       await api('DELETE', path);
       await load();
-      toast(`Took back the thumb ${up ? 'up' : 'down'} for ${t.title}.`, true, { label: 'Undo', run: () => put(path, { up }).then(load).catch((e) => toast(message(e), false)) });
+      toast(up === null ? `${t.title} can be suggested to you again.` : `Took back the thumb ${up ? 'up' : 'down'} for ${t.title}.`, true, { label: 'Undo', run: () => (up === null ? put(path) : put(path, { up })).then(load).catch((e) => toast(message(e), false)) });
     } catch (e) {
       toast(message(e), false);
     } finally {
@@ -31,7 +32,7 @@
   }
 </script>
 
-{#snippet list(title: string, note: string, titles: MediaTitle[], up: boolean)}
+{#snippet list(title: string, note: string, titles: MediaTitle[], up: boolean | null)}
   <section>
     <h2>{title} <span class="muted"><Count n={titles.length} /></span></h2>
     <p class="muted small">{note}</p>
@@ -40,7 +41,7 @@
         <li>
           {#if t.poster}<img src={t.poster} alt="" loading="lazy" />{:else}<span class="blank"></span>{/if}
           <div class="what"><a href={`/media/${t.kind}/${t.instance_id}/${t.id}`}>{t.title}</a><span class="muted small">{[t.kind === 'movie' ? 'Movie' : 'Show', t.year || null].filter(Boolean).join(' · ')}</span></div>
-          <IconButton plain icon={up ? icons.thumbUpOn : icons.dislikeOn} busy={working === keyOf(t)} disabled={working !== ''} label={`Take back the thumb ${up ? 'up' : 'down'} for ${t.title}`} onclick={() => takeBack(t, up)} />
+          <IconButton plain icon={up === null ? icons.ignore : up ? icons.thumbUpOn : icons.dislikeOn} busy={working === keyOf(t)} disabled={working !== ''} label={up === null ? `Suggest ${t.title} to me again` : `Take back the thumb ${up ? 'up' : 'down'} for ${t.title}`} onclick={() => takeBack(t, up)} />
         </li>
       {/each}
     </ul>
@@ -55,12 +56,13 @@
     <LoadError text={error} retry={load} />
   {:else if !data}
     <div class="skeleton" role="status" aria-label="Loading"></div>
-  {:else if !data.up.length && !data.down.length}
+  {:else if !data.up.length && !data.down.length && !data.hidden.length}
     {#if !data.unreachable.length}<p class="muted">None yet. Give a movie or show a thumb up or down on its page, and Home suggests more, or less, like it.</p>{/if}
   {:else}
     <div class="lists">
       {#if data.up.length}{@render list('Liked', 'Home suggests more like these.', data.up, true)}{/if}
-      {#if data.down.length}{@render list('Not for you', "Home doesn't suggest these, or others because of them.", data.down, false)}{/if}
+      {#if data.down.length}{@render list('Not liked', "Home doesn't suggest these, or others because of them.", data.down, false)}{/if}
+      {#if data.hidden.length}{@render list('Not for me', "Never suggested to you. That says nothing about others like them.", data.hidden, null)}{/if}
     </div>
   {/if}
 </MediaHeader>

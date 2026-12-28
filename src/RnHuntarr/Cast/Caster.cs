@@ -59,6 +59,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
         public readonly Lock Gate = new(); // guards everything below
         public int User = user; // whose video it is, or music; another's when theirs has its turn (CAST-15)
         public string Name = name;
+        public int? Traceless; // WATCH-67: whose account keeps nothing of it
         public List<CastLater> Later = [];
         public CastVideo? Video = video; // null: music, for good
         public CastWants Wants = wants;
@@ -120,9 +121,9 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
     /// <param name="reach">The address the TV can reach RnHuntarr at, given this server's own one on its network; an error when there is none.</param>
     /// <param name="over">Though the TV plays something else.</param>
     public async Task<Started> Start(User user, CastDevice device, CastVideo? video, CastWants wants, List<CastSong> songs, string repeat, double position, bool over,
-        Func<IPAddress, Task<(string? Url, string? Error)>> reach, CancellationToken ct)
+        Func<IPAddress, Task<(string? Url, string? Error)>> reach, CancellationToken ct, bool traceless = false)
     {
-        var c = new Cast(user.Id, user.Username, device, video, wants, songs, repeat, clock.GetUtcNow()) { Position = position, At = clock.GetUtcNow() };
+        var c = new Cast(user.Id, user.Username, device, video, wants, songs, repeat, clock.GetUtcNow()) { Position = position, At = clock.GetUtcNow(), Traceless = traceless ? user.Id : null };
         try
         {
             var link = c.Link = await CastLink.Open(device.At, (channel, said) => Heard(c, channel, said), ct);
@@ -680,6 +681,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             (v, user, at, duration) = (c.Video, c.User, PositionOf(c), c.Duration);
             if (duration <= 0 || Math.Abs(at - c.Saved) < 0.5 || at <= 0) return null;
             c.Saved = at;
+            if (c.Traceless == user) return null;
         }
         try
         {
@@ -706,6 +708,7 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             song = c.Songs.FirstOrDefault();
             if (song?.TrackId is null || c.Counted || c.Heard < Math.Min(30, (c.Duration > 0 ? c.Duration : 60) / 2)) return Task.CompletedTask;
             c.Counted = true;
+            if (c.Traceless == c.User) return Task.CompletedTask;
         }
         using var scope = scopes.CreateScope();
         LikeEndpoints.CountPlay(scope.ServiceProvider.GetRequiredService<HuntarrDb>(), clock, c.User, song.InstanceId, song.TrackId.Value, clock.GetUtcNow().UtcDateTime);

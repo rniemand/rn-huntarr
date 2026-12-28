@@ -11,6 +11,7 @@
   import { linkTo, names, type RoomState } from '../../lib/together';
   import { toast } from '../../lib/toast.svelte';
   import { loadProgress, restorePlace, resumeAt, saved, type ScreenTime } from '../../lib/watch';
+  import Elsewhere from '../../components/Elsewhere.svelte';
   import AskTime from '../../components/media/AskTime.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
@@ -19,6 +20,7 @@
   import MediaRow from '../../components/media/MediaRow.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import HomeRows from '../../components/media/HomeRows.svelte';
+  import { loadNights, nights, timeOf, toTell, whenOf } from '../../lib/nights.svelte';
   import { rows } from '../../lib/homeRows.svelte';
   import { isSeason, yearOf } from '../../lib/year';
   import WideCard from '../../components/media/WideCard.svelte';
@@ -55,6 +57,8 @@
   $effect(() => poller(() => get<RoomState[]>('/api/watch-together').then((r) => (rooms = r)), 30_000).start());
   let picks = $state.raw<{ code: string; kind: string; members: { name: string }[] }[]>([]); // MEDIA-77
   $effect(() => poller(() => get<typeof picks>('/api/media/picks').then((r) => { picks = r; }), 15_000).start());
+
+  $effect(() => poller(loadNights, 60_000).start()); // MEDIA-99
 
   // MEDIA-49: coming back to the app or tab reads the rows again; nothing moves while someone is looking
   $effect(() => {
@@ -144,9 +148,14 @@
   <MediaUnreachable list={data?.unreachable} />
   {#if data}<InstallApp />{/if}<!-- UI-83 -->
   {#if screen?.why}<p class="note">{screen.why} <AskTime asked={screen.asked} /></p>{:else if screen?.seconds_left}<p class="muted">You can watch for {time(screen.seconds_left)} more now. {#if screen.seconds_left <= 300}<AskTime asked={screen.asked} early />{/if}</p>{/if}
+  <Elsewhere />
   {#each rooms as r (r.code)}
     <p class="together"><span><strong>{names(r.members.map((m) => m.name))}</strong> {r.members.length > 1 ? 'are' : 'is'} watching <strong>{r.title}</strong></span>
       <IconButton labelled sameTab icon={icons.users} href={linkTo(r)} label={`Join ${names(r.members.map((m) => m.name))}: ${r.title}`} text="Watch along" /></p>
+  {/each}
+  {#each toTell(nights.list ?? []) as n (n.id)}
+    <p class="together"><span>{#if n.open}<strong>{n.title}</strong> starts {new Date(n.at) > new Date() ? `at ${timeOf(n.at)}` : 'now'}{:else}<strong>{n.host}</strong> invites you to <strong>{n.title}</strong>, {whenOf(n.at)}{/if}</span>
+      <IconButton labelled sameTab icon={icons.movieNight} href={`/media/nights?night=${n.id}`} label={n.open ? `Watch ${n.title} together` : `Answer ${n.host}: ${n.title}`} text={n.open ? 'Watch together' : 'Answer'} /></p>
   {/each}
   {#each picks as p (p.code)}
     <p class="together"><span><strong>{names(p.members.map((m) => m.name))}</strong> {p.members.length > 1 ? 'are' : 'is'} choosing a {p.kind} to watch</span>

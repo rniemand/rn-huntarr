@@ -84,6 +84,9 @@ All below `/api`; `{i}` is `instances/{id}`.
 | Names and looks | `GET accounts`, `PUT user/look`, `GET, PUT user/thumbs` |
 | Listening together | `GET, POST listen-together`, `POST listen-together/{code}`, `GET listen-together/{code}/events` |
 | Moments and history from elsewhere | `GET, POST media/moments`, `DELETE media/moments/{moment}`, `POST media/moments/{moment}/restore`, `POST media/history/import` |
+| Movie nights and what is not for them | `GET, POST media/nights`, `DELETE media/nights/{night}`, `POST media/nights/{night}/answer`, `…/start`; `PUT, DELETE media/{i}/hidden/{item}` |
+| Their data as a file | `GET, POST media/data` |
+| What plays on their devices | `GET players`, `PUT, DELETE players/{player}`, `POST players/{player}/take`, `…/give` |
 | Their sign-in | `GET auth/accounts`, `POST auth/switch`; `GET, DELETE user/sessions`, `DELETE user/sessions/{session}`; `GET, POST user/passkeys`, `POST user/passkeys/challenge`, `DELETE user/passkeys/{passkey}`; `GET, POST user/tv/{code}` |
 | Their messages and calendar | `GET, DELETE messages`, `GET messages/count`, `messages/recommended`, `POST messages/read`, `messages/{message}/reply`, `messages/{message}/restore`, `DELETE messages/{message}`; `GET, POST media/{id}/recommend/{item}`, `media/{id}/watched-with/{item}`; `GET, POST, DELETE media/calendar-link` |
 | What there is | `GET media/sources` (new), `GET {i}/cover/{path}` |

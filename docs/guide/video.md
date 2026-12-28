@@ -24,7 +24,9 @@
 - **Your moments:** press R while something plays (**More → Save this moment** on a phone) to keep that place with a note. They are on the title's page, and under History.
 - **Search** offers what you searched for last. **Clear recent searches** forgets it.
 - **Watch again** on a show's page starts it over from the first episode; the dates stay in your history. A movie just plays again.
+- **Carry on here:** Home shows what your account plays on another device. Press it, and it goes on on this one from the same second. Music does the same.
 - **Share**, under **More** on a title's page, sends its link; whoever opens it needs an account here.
+- **Plan a night**, under **More** on a title's page: pick a day and time and invite others. They say whether they come, everyone gets a reminder ten minutes before, and **Watch together** plays it for all of you in step. It is in the calendar too.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Your year** (from Your viewing, or Home in December and January) looks back at what you watched and heard, and makes a picture of it to share.
 - **Play through a list:** **Play** on a list goes from one title to the next. **Order…** sets which comes first.
@@ -36,6 +38,8 @@
 - **Thumbs** up or down on a movie or show steer the suggestions on Home.
   Tick **Show the others here what I gave a thumb up** under **Your thumbs** or on the Account page, and they see on a title's page that you liked it.
 - **Lists that fill themselves:** **New list** → **Fill it by itself, by rules**, for example comedies under 100 minutes you haven't watched. Shared, everyone sees what fits for them.
+- **Not for me**, under **More** on a title's page, keeps it out of your suggestions, Surprise me and Pick together. It stays in the library. **Your thumbs** lists them.
+- **How long is left:** a show's page and Continue watching say how many episodes are to go and how long they take, and the show's page when you finish at your pace. Lists say how long all of it takes.
 - **Requests:** people with a [user account](accounts.md) ask for a movie or show, the missing episodes of one, or with Lidarr an artist or album; you approve or decline. The page also suggests what is popular. They can add a note, and see a number beside My Media once it's ready or declined.
   The search also takes a link from IMDb or TMDB. With RnHuntarr added to an Android Home Screen, share the title from those apps straight to it (needs an HTTPS address).
   If something you asked for isn't here after a week, one message says whether it is still being looked for.
@@ -138,6 +142,7 @@ the buttons. It's on by itself on most TVs; elsewhere turn on **TV remote** on y
 - **Episodes** lists the whole show, so you can jump to any episode.
 - **Sleep timer:** pauses in 15, 30 or 60 minutes, or at the end of the episode. In the last minute you can add 15 more.
 - **Night mode:** quiet speech louder, loud scenes quieter. Not on iPhones and iPads.
+- **Without a trace** (the hat and glasses at the top, or **More** on a phone): what plays in this browser stays out of your history and suggestions, for when a guest uses your account. A line on every page shows it is on; it goes off after 12 hours.
 - **Fill the screen** with a wide film, by cutting off its edges.
 - **Pictures on the seek bar** show where you're going. Turn them on in [Settings](settings.md) → General: they give the server a little work.
   **Make them for every video beforehand** has them ready at once. It reads each file whole, once, in the background: a big library takes days, and about 3 MB a film.

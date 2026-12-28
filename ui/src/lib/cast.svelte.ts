@@ -1,4 +1,5 @@
 // CAST-01..15: Chromecasts. RnHuntarr tells the TV what to play and follows it; this page is only its remote, and asks every 2 seconds how it is while something plays.
+import { traceless } from './traceless.svelte';
 import { ApiError, api, get, message, post, put } from './api';
 import { current, finished, playAt, player, type QueueItem } from './player.svelte';
 import { toast } from './toast.svelte';
@@ -162,7 +163,7 @@ export const lastDevice = () => localStorage.getItem(lastKey);
 
 async function start(body: Record<string, unknown>): Promise<Cast> {
   try {
-    const c = await tell(() => post<Cast>('/api/cast', body));
+    const c = await tell(() => post<Cast>('/api/cast', { ...body, private: traceless() }));
     localStorage.setItem(lastKey, c.device_id);
     return c;
   } catch (e) {

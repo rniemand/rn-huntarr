@@ -3,7 +3,7 @@
   import { Cached, worst } from '../../lib/cache.svelte';
   import * as icons from '../../lib/icons';
   import { bySeason, cover, type ArrImage } from '../../lib/library';
-  import { type MediaMore, firstUp, genreLinks, isFact, lastSeen, lasts, near, nearDay, notHere, onDay, small, upTo } from '../../lib/media';
+  import { type MediaMore, firstUp, genreLinks, isFact, lastSeen, lasts, near, nearDay, notHere, onDay, showLeft, small, takes, upTo } from '../../lib/media';
   import { navigate, route } from '../../lib/router.svelte';
   import { askFor, loadRequests, requests } from '../../lib/requests.svelte';
   import { spokenText } from '../../lib/spoken';
@@ -18,6 +18,8 @@
   import LoadError from '../../components/LoadError.svelte';
   import EpisodePicture from '../../components/media/EpisodePicture.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
+  import PlanNight from '../../components/media/PlanNight.svelte';
+  import NotForMe from '../../components/media/NotForMe.svelte';
   import NamedLists from '../../components/media/NamedLists.svelte';
   import KeepAhead from '../../components/media/KeepAhead.svelte';
   import DownloadVideo from '../../components/media/DownloadVideo.svelte';
@@ -90,6 +92,7 @@
     link?.closest('li')?.scrollIntoView({ block: 'center', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
     link?.focus({ preventScroll: true });
   }
+  const left = $derived(showLeft(here, progress, show?.runtime ?? 0, Date.now())); // MEDIA-98
   // MEDIA-33
   const airs = $derived(notHere(episodes, Date.now()).coming[0]);
   const absent = $derived(notHere(episodes.filter((e) => e.season_number === open), Date.now()));
@@ -224,6 +227,9 @@
       {#if show.overview}<Overview text={show.overview} />{/if}
       <Makers by="Created by" {makers} />
       {#if airs}<p>{code(airs)}{airs.title && airs.title !== 'TBA' ? ` · ${airs.title}` : ''} airs <strong>{near(airs.air_date_utc!) ?? onDay(airs.air_date_utc!)}</strong>.</p>{/if}
+      {#if left.episodes && left.minutes}
+        <p class="muted small">{here.some(isWatched) ? 'Still to watch: ' : ''}{formatCount(left.episodes)} {left.episodes === 1 ? 'episode' : 'episodes'}, {takes(left.minutes)}.{#if left.done}{' '}At the pace of the last two weeks, you finish it {near(left.done) ?? `around ${onDay(left.done)}`}.{/if}</p>
+      {/if}
       {#if here.length}<LeavingNote {id} itemId={seriesId} title={show.title} />{/if}
       {#if !here.length}<p>No episode is downloaded, so there is nothing to play.</p>{/if}
       <div class="actions">
@@ -244,6 +250,8 @@
           {#if up && lucky.length > 1}<IconButton labelled icon={icons.dice} onclick={random} label={`Play an episode of ${show.title} at random`} text="Random episode" />{/if}
           {#if here.some(isWatched)}<IconButton labelled icon={icons.again} busy={marking === 'again'} onclick={() => (again = true)} text="Watch again" label={`Watch ${show.title} again from the first episode`} />{/if}
           {#if up}<Recommend {id} itemId={seriesId} title={show.title} />{/if}
+          {#if up}<PlanNight {id} itemId={seriesId} title={show.title} />{/if}
+          <NotForMe {id} itemId={seriesId} title={show.title} />
           <ShareTitle path={`/media/show/${id}/${seriesId}`} title={show.title} />
           {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${show.title} on YouTube`} text="Trailer" />{/if}
           {#if session.role === 'admin'}<TitleAge {id} itemId={seriesId} title={show.title} />{/if}

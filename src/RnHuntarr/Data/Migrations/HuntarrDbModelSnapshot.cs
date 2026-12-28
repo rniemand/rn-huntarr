@@ -843,6 +843,37 @@ namespace RnHuntarr.Data.Migrations
                     b.ToTable("held_pushes", (string)null);
                 });
 
+            modelBuilder.Entity("RnHuntarr.Data.HiddenTitle", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId", "InstanceId", "ItemId")
+                        .IsUnique();
+
+                    b.ToTable("hidden_titles", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.HistoryEntry", b =>
                 {
                     b.Property<long>("Id")
@@ -1566,6 +1597,81 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("media_requests", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.MovieNight", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("at");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("InstanceId")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("instance_id");
+
+                    b.Property<int>("ItemId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("item_id");
+
+                    b.Property<string>("Note")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("note");
+
+                    b.Property<bool>("Reminded")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("reminded");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("At");
+
+                    b.ToTable("movie_nights", (string)null);
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.MovieNightGuest", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<bool?>("Coming")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("coming");
+
+                    b.Property<long>("NightId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("night_id");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("NightId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("movie_night_guests", (string)null);
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.NamedList", b =>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Elsewhere from '../components/Elsewhere.svelte';
   import Whose from '../components/Whose.svelte';
   import { get, post, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
@@ -124,6 +125,7 @@
 <div class="page-head">
   <h1>My Songs</h1>
 </div>
+<Elsewhere />
 
 <div class="songs">
   <aside class="card side" aria-label="Playlists">

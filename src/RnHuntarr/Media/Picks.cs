@@ -194,18 +194,9 @@ public static class PickEndpoints
             : now.Match is not { } won || (won.InstanceId, won.Id) != (body.InstanceId, body.Id) ? Task.FromResult(Results.Ok(now)) // turned down meanwhile
             : LibraryEndpoints.With(null, body.InstanceId, db, arr, ct, async (client, i) =>
             {
-                var (item, name) = (won.Id, won.Title);
-                if (i.App == ArrApp.Sonarr)
-                {
-                    var user = LikeEndpoints.UserId(ctx);
-                    var show = await WatchEndpoints.Show(cache, i, client, won.Id, null, ct);
-                    var rows = await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == i.Id && p.SeriesId == won.Id).ToListAsync(ct);
-                    if (((rows.Count > 0 ? WatchPlan.Continue(show, rows) : null) ?? ListEndpoints.First(show)) is not { } e) return Error(StatusCodes.Status409Conflict, "There is no episode to play.");
-                    (item, name) = (e.Id, $"{won.Title} {WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber)}");
-                }
-                var app = i.App.ToString().ToLowerInvariant();
+                if (await ToPlay(ctx, db, cache, client, i, won.Id, won.Title, ct) is not { } play) return Error(StatusCodes.Status409Conflict, "It can't be played any more.");
                 return room.Watch(body.Member, won.InstanceId, won.Id, c => rooms.Find(c) is not null,
-                    () => rooms.Start(new(app, i.Id, item, name), 0, false) is { } r ? (r.Code, $"/watch/{app}/{i.Id}/{item}?together={r.Code}") : null) switch
+                    () => rooms.Start(play, 0, false) is { } r ? (r.Code, $"/watch/{play.App}/{i.Id}/{play.ItemId}?together={r.Code}") : null) switch
                 {
                     null => Gone(),
                     { Match: not null, Watch: null } => Error(StatusCodes.Status429TooManyRequests, "Too many people are watching together."),
@@ -219,9 +210,21 @@ public static class PickEndpoints
         });
     }
 
-    /// <summary>What this account may see (USERS-36) and can be played; unseen: that it hasn't begun either.</summary>
+    /// <summary>MEDIA-82, 99: a movie, or of a show the episode this account is at; null: there is none it can play.</summary>
+    internal static async Task<Together.Title?> ToPlay(HttpContext ctx, HuntarrDb db, ArrCache cache, ArrClient client, Instance i, int item, string name, CancellationToken ct)
+    {
+        var app = i.App.ToString().ToLowerInvariant();
+        if (i.App == ArrApp.Radarr) return (await MediaEndpoints.Films(ctx, cache, i, client, false, ct)).Value.Exists(m => m.Id == item && m.HasFile) ? new(app, i.Id, item, name) : null;
+        if (!(await MediaEndpoints.Series(ctx, cache, i, client, false, ct)).Value.Exists(s => s.Id == item)) return null;
+        var user = LikeEndpoints.UserId(ctx);
+        var show = await WatchEndpoints.Show(cache, i, client, item, null, ct);
+        var rows = await db.WatchProgress.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == i.Id && p.SeriesId == item).ToListAsync(ct);
+        return ((rows.Count > 0 ? WatchPlan.Continue(show, rows) : null) ?? ListEndpoints.First(show)) is { } e ? new(app, i.Id, e.Id, $"{name} {WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber)}") : null;
+    }
+
+    /// <summary>What this account may see (USERS-36), didn't hide (MEDIA-97) and can be played; unseen: that it hasn't begun either.</summary>
     private static async Task<IEnumerable<MediaTitle>> Mine(string kind, bool unseen, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
-        (await MediaEndpoints.Titles(ctx, db, arr, cache, null, ct)).Titles.Where(t => t.Kind == kind && t.Here && !(unseen && (t.Watched || t.Started || t.Position > 0)));
+        (await MediaEndpoints.Titles(ctx, db, arr, cache, null, ct)).Titles.Where(t => t.Kind == kind && t is { Here: true, Hidden: false } && !(unseen && (t.Watched || t.Started || t.Position > 0)));
 
     private static IResult Error(int status, string error) => Results.Json(new { error }, statusCode: status);
     private static IResult Gone() => Error(StatusCodes.Status404NotFound, "Nobody is choosing here any more.");

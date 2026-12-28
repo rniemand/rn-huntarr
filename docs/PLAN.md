@@ -725,6 +725,11 @@ Decisions and findings made during implementation (newest first). If one changes
 - **MEDIA-93:** off by default: an account gave its thumbs before others could see them.
 - **MEDIA-96:** known by the word "watchlist" in the file's name, as Trakt's other lists have rows of the same shape.
 - **UI languages:** offered and put off by the owner ("None for now"): about 2,200 texts in the UI and 470 in the server.
+- **PLAY-49:** the devices speak through the server every 4 seconds, as the page has no line open to it. What is handed over is the browser's own business: the server only passes it on, within the account.
+- **PLAY-50:** a browser can't give an `<audio>`'s sound back once Web Audio has it, so it is taken only when something is set, and stays taken until the song's element goes. Some phones may stop such music when they are locked; not tried on one.
+- **WATCH-67:** in the browser, not the server: it is the browser that says what was played. Only a Chromecast is followed by the server, which is told.
+- **MEDIA-99:** the room is made when the first one starts it, and which it is stays in memory: rooms don't outlive a restart either.
+- **USERS-45:** no preferences and messages in the file: those are of this RnHuntarr.
 - **MEDIA-90:** neither service documents its export, so Trakt's files are read by their shape (anything with a time it was watched) and Letterboxd's by the names of the columns. The file is sent twice, to look and to save, so the server keeps nothing in between. It merges as Plex's plays do (`Rewatch.Merge`).
 - **MEDIA-91:** the ids are in one column as `,2,5,`, asked with `LIKE`: a list has a few, and no other table has to follow when it is deleted. Chosen people of whom none is left must never turn into everyone, so that is refused.
 - **PLAY-47:** a room of its own beside WATCH-45's: there everybody waits for whoever loads, which would stop the music for each phone. The queue has a version of its own, so all players telling at once that the song ended move it on once.

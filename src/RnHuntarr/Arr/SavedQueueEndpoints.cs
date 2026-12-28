@@ -201,7 +201,7 @@ public static class SavedQueueEndpoints
     internal static List<TrackRef> Read(SavedQueue queue) => JsonSerializer.Deserialize<List<TrackRef>>(queue.TracksJson, Json) ?? [];
 
     /// <summary>Validates the body and copies it onto the queue; a validation problem when it isn't valid.</summary>
-    private static IResult? Apply(SavedQueue queue, SavedQueueIn body, HuntarrDb db, TimeProvider clock)
+    internal static IResult? Apply(SavedQueue queue, SavedQueueIn body, HuntarrDb db, TimeProvider clock)
     {
         var errors = new Dictionary<string, string[]>();
         var name = body.Name?.Trim() ?? "";

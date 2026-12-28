@@ -13,6 +13,8 @@
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
   import ListButton from '../../components/media/ListButton.svelte';
+  import PlanNight from '../../components/media/PlanNight.svelte';
+  import NotForMe from '../../components/media/NotForMe.svelte';
   import NamedLists from '../../components/media/NamedLists.svelte';
   import DownloadVideo from '../../components/media/DownloadVideo.svelte';
   import TitleMenu from '../../components/media/TitleMenu.svelte';
@@ -117,6 +119,8 @@
           <NamedLists {id} itemId={movieId} title={movie.title} />
           {#if movie.has_file}<Recommend {id} itemId={movieId} title={movie.title} />{/if}
           {#if progress?.watched}<Recommend together {id} itemId={movieId} title={movie.title} />{/if}
+          {#if movie.has_file}<PlanNight {id} itemId={movieId} title={movie.title} />{/if}
+          <NotForMe {id} itemId={movieId} title={movie.title} />
           <ShareTitle path={`/media/movie/${id}/${movieId}`} title={movie.title} />
           {#if movie.has_file && !session.screenTime}<DownloadVideo {id} files={[movie.movie_file_id!]} title={movie.title} minutes={movie.runtime ?? 0} original={`/api/instances/${id}/videofiles/${movie.movie_file_id}/download`} text="Download" />{/if}<!-- USERS-29, MEDIA-74 -->
           {#if trailer}<IconButton labelled icon={icons.trailer} href={`https://www.youtube.com/watch?v=${trailer}`} label={`Watch the trailer of ${movie.title} on YouTube`} text="Trailer" />{/if}

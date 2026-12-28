@@ -53,10 +53,12 @@ public static class CalendarFeed
         {
             var real = await db.GeneralSettings.Select(s => s.CalendarKey).SingleAsync(ct);
             Func<Instance, ArrClient, int, Task<bool>>? own = null; // null: everything
+            List<NightOut> nights = []; // MEDIA-99
             if (real.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(real), Encoding.UTF8.GetBytes(key)))
             {
                 if (key.Length != 64 || await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.CalendarKey == key, ct) is not { } user) return Results.NotFound();
                 own = await Mine(user, ctx.RequestServices, db, arr, cache, clock, ct);
+                nights = (await MovieNights.Of(user.Id, db, clock, ct)).FindAll(n => n.Coming != false);
             }
             var now = clock.GetUtcNow();
             var today = new DateTimeOffset(now.UtcDateTime.Date, TimeSpan.Zero);
@@ -75,7 +77,7 @@ public static class CalendarFeed
             // An app that doesn't answer must not empty the calendar: the subscriber keeps what it has and asks again.
             if (read.Exists(r => r.Error is not null)) return Results.Json(new { error = "Not every app answers." }, statusCode: StatusCodes.Status503ServiceUnavailable);
             ctx.Response.Headers.CacheControl = "private, no-store";
-            return Results.Text(Text(read.SelectMany(r => r.Value ?? []).OrderBy(e => e.Start), now), "text/calendar; charset=utf-8");
+            return Results.Text(Text(read.SelectMany(r => r.Value ?? []).Concat(nights.Select(n => new FeedEvent($"night-{n.Id}", n.At, TimeSpan.FromHours(2), $"Watch {n.Title} together", n.Note))).OrderBy(e => e.Start), now), "text/calendar; charset=utf-8");
         }).AllowAnonymous();
     }
 

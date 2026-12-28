@@ -7,7 +7,8 @@ namespace RnHuntarr.Media;
 /// <summary>MEDIA-05..07, 22: something on Home. Kind: movie, episode (Id is its id) or show (with new episodes). At: when it was watched, added or aired.
 /// Code: S01E02, of an episode, or of a show's only new one; Season: where that is; New: how many are new; Picture: an episode's own (MEDIA-15).</summary>
 public sealed record MediaCard(string Kind, Guid InstanceId, string? InstanceName, int Id, int SeriesId, string Title, int Year, DateTimeOffset At, string? Poster,
-    string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null);
+    string? Fanart, string? Overview, bool Watched = false, double Position = 0, double Duration = 0, string? Code = null, string? EpisodeTitle = null, int Season = 0, int New = 0, string? Picture = null,
+    int Left = 0, int LeftMinutes = 0); // MEDIA-98: a show's episodes still to watch, this one too, and how long they take
 /// <summary>MEDIA-31: a page of what was watched, the newest first; Total: how many there are.</summary>
 public sealed record MediaHistory(List<MediaCard> Items, int Total, List<MediaUnreachable> Unreachable, bool Seen = false, string? Username = null); // USERS-43: Seen: by the admins too; Username: whose, when an admin looks
 /// <summary>MEDIA-32: Picture is TMDB's, as is Id (MEDIA-44; 0: not known, or there is no TMDB key to look it up with).</summary>
@@ -169,10 +170,13 @@ public static partial class MediaPlan
         var rows = progress.Where(p => p.SeriesId == show.Id).ToList();
         if (WatchPlan.Continue(episodes, rows) is not { } e) return null;
         var place = rows.Find(p => p.ItemId == e.Id);
+        var seen = rows.Where(p => p.Watched).Select(p => p.ItemId).ToHashSet();
+        var left = episodes.Where(x => x.HasFile && (x.Id == e.Id || !seen.Contains(x.Id) && x.SeasonNumber > 0)).ToList();
         return new("episode", i.Id, name, e.Id, show.Id, show.Title, show.Year, Utc(rows.Max(p => p.UpdatedAt)), SearchIndex.Cover(i.Id, show.Images, "poster"),
             SearchIndex.Cover(i.Id, show.Images, "fanart"), string.IsNullOrWhiteSpace(e.Overview) ? show.Overview : e.Overview, place?.Watched ?? false,
             place?.Position ?? 0, place?.Duration ?? 0, WatchEndpoints.Code(e.SeasonNumber, e.EpisodeNumber), e.Title, e.SeasonNumber,
-            Picture: $"/api/instances/{i.Id}/series/{show.Id}/episodes/{e.Id}/picture?file={e.EpisodeFileId}");
+            Picture: $"/api/instances/{i.Id}/series/{show.Id}/episodes/{e.Id}/picture?file={e.EpisodeFileId}",
+            Left: left.Count, LeftMinutes: Math.Max(0, left.Sum(x => x.Runtime > 0 ? x.Runtime : show.Runtime) - (int)((place?.Position ?? 0) / 60)));
     }
 
     /// <summary>MEDIA-07: the shows with the newest episodes, each once.</summary>

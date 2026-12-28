@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as icons from '../../lib/icons';
-  import { playing, small, upNext, type MediaCard } from '../../lib/media';
+  import { formatCount } from '../../lib/count';
+  import { playing, small, takes, upNext, type MediaCard } from '../../lib/media';
   import { spoilers } from '../../lib/spoilers.svelte';
   import { resumeAt } from '../../lib/watch';
   import IconButton from '../IconButton.svelte';
@@ -11,7 +12,7 @@
   // MEDIA-06: something to go on with: pressing it plays it. onremove: takes it out of the row; onwatched: it was watched elsewhere (MEDIA-86).
   let { card, onremove, onwatched, busy = false }: { card: MediaCard; onremove: () => void; onwatched: () => void; busy?: boolean } = $props();
   const at = $derived(resumeAt(card));
-  const line = $derived([card.code, upNext(card), card.instance_name].filter(Boolean).join(' · '));
+  const line = $derived([card.code, upNext(card), (card.left ?? 0) > 1 && `${formatCount(card.left!)} episodes to go${card.left_minutes ? `, ${takes(card.left_minutes)}` : ''}`, card.instance_name].filter(Boolean).join(' · '));
   let noArt = $state(false);
 </script>
 

@@ -33,7 +33,7 @@
 {#if up !== undefined}
   <span class="thumbs" role="group" aria-label={`Your opinion of ${title}`}>
     <IconButton icon={up === true ? icons.thumbUpOn : icons.thumbUp} on={up === true} disabled={busy} label={up === true ? 'Take back the thumb up' : 'Thumb up: more like this'} onclick={() => rate(true)} />
-    <IconButton icon={up === false ? icons.dislikeOn : icons.dislike} on={up === false} disabled={busy} label={up === false ? 'Take back the thumb down' : 'Thumb down: not for me'} onclick={() => rate(false)} />
+    <IconButton icon={up === false ? icons.dislikeOn : icons.dislike} on={up === false} disabled={busy} label={up === false ? 'Take back the thumb down' : 'Thumb down: less like this'} onclick={() => rate(false)} />
   </span>
   {#if others.length}<span class="others small">{#each others as name (name)}<Who bare {name} />{/each}<span>{names(others)} liked this</span></span>{/if}
 {/if}

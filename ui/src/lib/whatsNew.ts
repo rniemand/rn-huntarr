@@ -2,6 +2,13 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.324', date: '2026-12-28', title: 'Plan a movie night', text: 'Under More on a title’s page, pick a day and time and invite others. Everyone gets a reminder, and it plays for all of you in step.', link: ['/media/nights', 'Movie nights'] },
+  { version: '0.2.324', date: '2026-12-28', title: 'Carry on here', text: 'Started something on another device? My Media’s Home shows it, and moves it here at the same second. Music too.', link: ['/media', 'My Media'] },
+  { version: '0.2.324', date: '2026-12-28', title: 'Not for me', text: 'Under More on a title’s page: it is never suggested to you again. Find them under Your thumbs.', link: ['/media/thumbs', 'Your thumbs'] },
+  { version: '0.2.324', date: '2026-12-28', title: 'Without a trace', text: 'A guest on your account? Turn this on, and what plays in this browser stays out of your history and suggestions.', link: ['/user', 'Account'] },
+  { version: '0.2.324', date: '2026-12-28', title: 'How long is left', text: 'Shows and lists say how many hours are to go, and a show’s page when you finish at your pace.' },
+  { version: '0.2.324', date: '2026-12-28', title: 'Bass and treble', text: 'Set the sound of your music for the device you are on, in the player’s ⋮ menu. Not on iPhones and iPads.' },
+  { version: '0.2.324', date: '2026-12-28', title: 'Take your data with you', text: 'Your history, thumbs, lists and playlists in one file, to keep or to read in elsewhere.', link: ['/user', 'Account'] },
   { version: '0.2.323', date: '2026-12-28', title: 'Your year', text: 'What you watched and heard this year, with your favourites, and a picture of it to share.', link: ['/media/year', 'Look back'] },
   { version: '0.2.323', date: '2026-12-28', title: 'Lists that fill themselves', text: 'Say what you like, such as short comedies you haven’t watched, and the list keeps itself up to date.', link: ['/media/list', 'Lists'] },
   { version: '0.2.323', date: '2026-12-28', title: 'React while watching together', text: 'Tap a face above the controls and it floats over everyone’s picture.' },

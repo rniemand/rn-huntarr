@@ -4,6 +4,7 @@
 </script>
 
 <script lang="ts">
+  import Elsewhere from '../../components/Elsewhere.svelte';
   import { message } from '../../lib/api';
   import * as icons from '../../lib/icons';
   import { gallerySortKey, savedGallerySort, sortGallery } from '../../lib/library';
@@ -66,6 +67,7 @@
 {#snippet mix(m: MixCard)}<MixTile mix={m} />{/snippet}
 
 <MediaHeader>
+  <Elsewhere />
   {#if !listening.code}{#each rooms as r (r.code)}<p class="room"><span><strong>{names(r.members)}</strong> {r.members.length > 1 ? 'are' : 'is'} listening to {r.title}</span> <button type="button" class="primary" onclick={() => listening.join(r.code)}>Join in</button></p>{/each}{/if}
   <div class="page-head">
     <div class="title"><h1>Music</h1>{#if data}<span class="muted" role="status"><Count n={all.length} /></span>{/if}</div>

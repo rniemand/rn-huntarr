@@ -126,6 +126,10 @@ export { default as fillScreen } from 'bootstrap-icons/icons/aspect-ratio.svg?ur
 export { default as fullScreen } from 'bootstrap-icons/icons/fullscreen.svg?url';
 export { default as fullScreenExit } from 'bootstrap-icons/icons/fullscreen-exit.svg?url';
 export { default as report } from 'bootstrap-icons/icons/flag.svg?url'; // PROB-01
+export { default as traceless } from 'bootstrap-icons/icons/incognito.svg?url'; // WATCH-67
+export { default as devices } from 'bootstrap-icons/icons/laptop.svg?url'; // PLAY-49
+export { default as equalizer } from 'bootstrap-icons/icons/sliders2-vertical.svg?url'; // PLAY-50
+export { default as movieNight } from 'bootstrap-icons/icons/calendar-heart.svg?url'; // MEDIA-99
 export { default as crossfade } from 'bootstrap-icons/icons/intersect.svg?url'; // PLAY-41
 export { default as toDevice } from 'bootstrap-icons/icons/phone.svg?url'; // PLAY-42
 export { default as onDevice } from 'bootstrap-icons/icons/phone-fill.svg?url';

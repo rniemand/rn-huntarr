@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { takeOver, player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, type QueueItem, cycleRepeat, shuffleUpcoming, LIKED, undoable } from '../lib/player.svelte';
+  import { snapshot, takeOver, player, current, savePosition, next, previous, playAt, remove, move, moveTo, upNext, restore, restoreMany, removeMany, upNextMany, clearQueue, finished, topUp, setContinuous, startContinuous, pickedFor, type Picked, type QueueItem, cycleRepeat, shuffleUpcoming, LIKED, undoable } from '../lib/player.svelte';
   import * as icons from '../lib/icons';
   import IconButton from './IconButton.svelte';
   import LikeButton from './LikeButton.svelte';
@@ -42,6 +42,9 @@
   import { blends, crossfades, learnStart, levels, sameAlbum, startCost, savedCrossfade, saveCrossfade, sleepLevel } from '../lib/crossfade';
   import { listening, listenWith } from '../lib/listen.svelte';
   import ListenTogether from './ListenTogether.svelte';
+  import { canTone, isFlat, most, setTone, shaper, tone, toneName, tones, type Tone } from '../lib/tone.svelte';
+  import { announce } from '../lib/players.svelte';
+  import { canTraceless, setTraceless, traceless } from '../lib/traceless.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
 
@@ -229,6 +232,14 @@
     time = audio?.currentTime ?? 0;
     if (audio && track) loadPlaying(track, audio.duration);
   }
+  // PLAY-49: another device of this account can go on with it, also some minutes after it was paused
+  $effect(() => { if (player.moved) untrack(() => { if (audio && audio.readyState >= 1) loaded(); }); });
+  let pausedAt = -Infinity;
+  $effect(() => { if (player.paused && untrack(() => time) > 0) pausedAt = Date.now(); });
+  $effect(() => untrack(() => announce(() => (!track || far || speaker || player.room || (player.paused && Date.now() - pausedAt > 10 * 60_000) ? null : {
+    kind: 'music', title: track.title, detail: track.artist, position: time, duration: duration || 0, paused: player.paused,
+    give: () => snapshot(time), stop: () => { player.paused = true; savePosition(time); void savePrefs(); },
+  }))));
   // PLAY-29: a play counts once 30 seconds of the song (half of one shorter than a minute) have been heard; a jump isn't listening.
   let heard = { key: '', seconds: 0, counted: false };
   function listened(step: number) {
@@ -407,6 +418,15 @@
     setEven(!even.on);
     toast(even.on ? 'Even volume: louder songs are turned down.' : 'Even volume is off.');
   }
+  // PLAY-50: a browser can't give a sound back, so once taken over it stays so, also when set back to as recorded
+  let shape: ReturnType<typeof shaper> | undefined;
+  $effect(() => {
+    if (!canTone || speaker || farAudio || (!shape && (isFlat(tone) || player.paused))) return;
+    shape ??= shaper();
+    shape.set(tone);
+    shape.take(Object.values(elements).filter((a) => !!a));
+  });
+  const parts: [keyof Tone, string][] = [['bass', 'Bass'], ['voice', 'Voices'], ['treble', 'Treble']];
   // QUEUE-26: back at this page: what was listened to elsewhere goes on here. Leaving it: what changed here goes to the server at once.
   function looked() {
     if (document.visibilityState === 'hidden') return void savePrefs();
@@ -451,8 +471,8 @@
   const sleepTime = () => new Date(sleepAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const sleepName = () => (sleep === null ? 'Sleep timer is off' : sleep === 'end' ? 'The music stops after this song' : `The music stops at ${sleepTime()}`);
   // PLAY-35: both are picked from a list
-  let choosing = $state<'' | 'sleep' | 'speed' | 'crossfade' | 'quality' | 'speaker'>('');
-  function choose(what: 'sleep' | 'speed' | 'crossfade' | 'quality' | 'speaker') {
+  let choosing = $state<'' | 'sleep' | 'speed' | 'crossfade' | 'quality' | 'speaker' | 'sound'>('');
+  function choose(what: 'sleep' | 'speed' | 'crossfade' | 'quality' | 'speaker' | 'sound') {
     more?.hidePopover();
     choosing = what;
   }
@@ -775,8 +795,10 @@
     {@render moreItem(icons.speed, 'Playback speed…', () => choose('speed'), `${rate}×`, rate !== 1)}
     {@render moreItem(icons.cast, 'Play on a TV or speaker…', () => choose('speaker'), far ? far.device : there ? 'Playing there' : speaker ? 'Ready' : 'Off', speaker || !!far)}
     {@render moreItem(icons.quality, 'Music quality…', () => choose('quality'), qualityName(), music.quality !== 'original')}
+    {#if canTone && !speaker && !far}{@render moreItem(icons.equalizer, 'Bass and treble…', () => choose('sound'), toneName(tone), !isFlat(tone))}{/if}
     {#if evenable}{@render moreItem(icons.even, 'Even volume', toggleEven, even.on ? 'On' : 'Off', even.on)}
       {@render moreItem(icons.crossfade, 'Crossfade…', () => choose('crossfade'), crossfade ? `${crossfade} s` : 'Off', crossfade > 0)}{/if}
+    {#if canTraceless()}{@render moreItem(icons.traceless, 'Without a trace', () => setTraceless(!traceless()), traceless() ? 'On' : 'Off', traceless())}{/if}
     <hr />
     {@render moreLink(icons.saveFile, 'Download this song', `/api/instances/${track!.instanceId}/trackfiles/${track!.trackFileId}/stream?download=true`, true)}
     {@render moreLink(icons.library, admin ? 'Lidarr library' : 'Music', `/lidarr/${track!.instanceId}`)}
@@ -908,16 +930,27 @@
 
 <Shortcuts bind:open={showKeys} keys={shortcuts} about="They work anywhere in RnHuntarr, except while typing or in a dialog; the player's need a song loaded." />
 
-<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'speaker' ? 'Play on a TV or speaker' : choosing === 'quality' ? 'Music quality' : choosing === 'speed' ? 'Playback speed' : choosing === 'crossfade' ? 'Crossfade' : 'Sleep timer'}>
+<Modal bind:open={() => choosing !== '', (v) => { if (!v) choosing = ''; }} title={choosing === 'sound' ? 'Bass and treble' : choosing === 'speaker' ? 'Play on a TV or speaker' : choosing === 'quality' ? 'Music quality' : choosing === 'speed' ? 'Playback speed' : choosing === 'crossfade' ? 'Crossfade' : 'Sleep timer'}>
   {#if choosing === 'crossfade'}<p class="muted small">How long the end of a song and the start of the next one overlap. Songs of one album after another don't.</p>{/if}
   {#if choosing === 'quality'}<p class="muted small">Original plays the file as it is. Smaller uses about a fifth of the data of a FLAC; the first time, a song takes a few seconds to start. For this device only.</p>{/if}
   {#if choosing === 'speaker'}
     {#if far}<p>Playing on {far.device}.</p>
-    {:else}<p class="muted small">The queue plays on there when you close RnHuntarr. Crossfade, even volume and playback speed are off meanwhile.</p>{/if}
+    {:else}<p class="muted small">The queue plays on there when you close RnHuntarr. Crossfade, even volume, playback speed and your bass and treble are off meanwhile.</p>{/if}
     {#if speakerProblem}<p class="error" role="alert">{speakerProblem}</p>{/if}
   {/if}
+  {#if choosing === 'sound'}
+    <p class="muted small">For all music on this device.</p>
+    <div class="tone">
+      {#each parts as [part, name] (part)}
+        <label><span>{name}</span> <input type="range" min={-most} max={most} step="1" value={tone[part]} aria-valuetext={`${tone[part]} decibels`} oninput={(e) => setTone({ [part]: Number(e.currentTarget.value) })} style:--p={`${((tone[part] + most) / (2 * most)) * 100}%`} />
+          <span class="muted small" aria-hidden="true">{tone[part] > 0 ? '+' : ''}{tone[part]} dB</span></label>
+      {/each}
+    </div>
+  {/if}
   <div class="choices">
-    {#if choosing === 'speaker'}
+    {#if choosing === 'sound'}
+      {#each tones as [name, t] (name)}<button type="button" class:primary={toneName(tone) === name} aria-pressed={toneName(tone) === name} onclick={() => setTone(t)}>{name}</button>{/each}
+    {:else if choosing === 'speaker'}
       {#if far}<button type="button" class="primary" onclick={backHere}>Play it here again</button>{/if}
       {#if !speaker}<CastDevices what="TV or speaker" onpick={toSpeaker} />{/if}
       {#if !canAirPlay || far}<!-- a Chromecast only -->
@@ -1000,6 +1033,9 @@
 </Modal>
 
 <style>
+  .tone { display: grid; gap: 0.25rem; margin-bottom: 1rem; }
+  .tone label { display: grid; grid-template-columns: 4rem minmax(0, 1fr) 3.5rem; align-items: center; gap: 0.75rem; min-height: 2.75rem; }
+  .tone label span:last-child { text-align: right; }
   /* PLAY-14 desktop: it sticks to the top while the page scrolls (PLAY-07). */
   .player { position: sticky; top: var(--topbar-height, 0px); z-index: 1; margin: 0 0 1rem; padding: 0.75rem 1rem;
     display: grid; grid-template-columns: minmax(0, 1fr) minmax(16rem, 1.4fr) minmax(max-content, 1fr); align-items: center; gap: 0.5rem 1.25rem;

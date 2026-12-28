@@ -96,6 +96,10 @@ In `docs/SPEC.md`, §30.
 | `GET, POST /api/media/{id}/watched-with/{item}` | MEDIA-87: who can be told that they watched it too, and telling `{users}`. |
 | `POST /api/messages/{message}/reply {what}` | MEDIA-89: answers a recommendation, once. |
 | `GET, POST /api/media/moments`, `DELETE …/{id}`, `POST …/{id}/restore` | WATCH-65. |
+| `PUT, DELETE /api/media/{id}/hidden/{item}` | MEDIA-97. |
+| `GET, POST /api/media/nights`, `DELETE …/{night}`, `POST …/{night}/answer`, `…/start` | MEDIA-99. |
+| `GET /api/media/data`, `POST /api/media/data?save=` | USERS-45: the account's data as a file; without `save=true` it only says what it would add. |
+| `GET /api/players`, `PUT, DELETE …/{player}`, `POST …/{player}/take`, `…/give` | PLAY-49. |
 | `POST /api/media/history/import?name=&save=&list=` | MEDIA-90: the export as body; without `save=true` it only says what it would do; `list=true` also puts its watchlist on My List (MEDIA-96). |
 | `GET /api/media/requests/suggestions?kind=` | REQ-21. |
 | `/api/media/lists`, `/api/media/{instance}/lists/{list_id}/{item_id}` | MEDIA-47. |

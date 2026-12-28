@@ -1,6 +1,7 @@
 import { ApiError, get, post } from './api';
 import { keepPlay, tellPlays } from './latePlays';
 import { who } from './offline.svelte';
+import { traceless } from './traceless.svelte';
 import type { QueueItem } from './player.svelte';
 
 // PLAY-29: how often the signed-in user has played each song, saved in RnHuntarr. Loaded once per page load, on first use.
@@ -21,7 +22,7 @@ export const playsOf = (item: Song) => plays[`${item.instanceId}:${item.trackId}
 /** Counts one play. A song queued before track ids were kept has none, so it isn't counted. One while RnHuntarr is out of reach is told later (PLAY-44). */
 export function countPlay(item: Song) {
   const [trackId, user, at] = [item.trackId, who(), new Date().toISOString()];
-  if (trackId == null) return;
+  if (trackId == null || traceless()) return;
   post<Plays>(`/api/instances/${item.instanceId}/plays/${trackId}`).then(set).catch((e) => { if (user && away(e)) keepPlay({ user, instanceId: item.instanceId, trackId, at }); });
 }
 const away = (e: unknown) => !(e instanceof ApiError) || e.status === 0 || e.status === 401 || e.status >= 500;

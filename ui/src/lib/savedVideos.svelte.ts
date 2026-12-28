@@ -1,4 +1,5 @@
 // MEDIA-75: videos kept on this device, in the browser's own storage, so they play while RnHuntarr is out of reach. In parts, so a save that breaks off goes on where it was; sw.js puts them together.
+import { traceless } from './traceless.svelte';
 import { api, ApiError, get } from './api';
 import { keepAwake } from './awake';
 import { unanswered } from './connection.svelte';
@@ -150,7 +151,7 @@ export async function placeFor(v: SavedVideo): Promise<number> {
 export function keepPlace(id: number, position: number, duration: number) {
   const watched = position >= duration * WATCHED;
   const was = savedAs(id);
-  if (!was || !(duration > 0)) return;
+  if (!was || !(duration > 0) || traceless()) return;
   const at = new Date().toISOString();
   update(who(), id, { place: position, duration, watched: was.watched || watched, ...(watched && { over: at }), at, told: false });
   void tellPlaces();

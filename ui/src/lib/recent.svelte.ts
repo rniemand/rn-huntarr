@@ -1,5 +1,6 @@
 // UI-40: Recently played, the last 50 songs that started playing, newest first (a song played again moves to the top).
 // Kept in this browser; as a preference (UI-24) it follows the user to their other browsers.
+import { traceless } from './traceless.svelte';
 import type { QueueItem } from './player.svelte';
 
 const key = 'rn-huntarr.recent';
@@ -17,6 +18,7 @@ function read(): Played[] {
 export const recent = $state({ list: read() });
 
 export function played(q: QueueItem) {
+  if (traceless()) return;
   const { key: _, ...item } = q;
   const other = (p: Played) => p.item.instanceId !== item.instanceId || p.item.trackFileId !== item.trackFileId;
   recent.list = [{ item, at: new Date().toISOString() }, ...recent.list.filter(other)].slice(0, max);

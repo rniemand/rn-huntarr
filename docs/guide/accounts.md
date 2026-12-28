@@ -56,6 +56,8 @@ under **Configuration → Users**, in one of two ways:
   When it's over, **Ask for more** sends you a message. Give 15 or 30 minutes right from the message (iPhones and iPads show no buttons), or 15, 30 or 60 under **Users**, for that day only. They can also ask in the last 5 minutes, before the video stops.
 - **Your colour and picture:** pick them on the Account page. They show beside your name, so others see at a glance who it is.
 - **Larger text:** **Text size** on the Account page, for the device you are on.
+- **Your data:** **Download** on the Account page gives your history, thumbs, lists, playlists and liked songs as one file. **Read in a file** adds them, here or on another RnHuntarr.
+- **Without a trace** on the Account page: what plays in that browser isn't kept, for 12 hours. Accounts with an age limit or screen time don't have it.
 - **Switch account:** on a shared tablet or TV, change to another account from the bottom of the side panel, without signing out. Add each one there once, with its password. An admin's account always asks for the password, and so does leaving a child's account (one with an age limit or screen time). Anyone who uses the device can open the others. Signing out signs out all of them.
 - **Shared by everyone:** three video conversions at once, your upload speed, and the OpenSubtitles.com daily allowance.
 - Removing someone also deletes their likes, playlists and progress.

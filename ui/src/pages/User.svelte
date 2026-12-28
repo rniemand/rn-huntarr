@@ -15,11 +15,13 @@
   import { newsFor } from '../lib/whatsNew';
   import { accounts, loadAccounts } from '../lib/accounts.svelte';
   import { colours, pictures } from '../lib/looks';
+  import AccountData from '../components/media/AccountData.svelte';
   import ShowThumbs from '../components/media/ShowThumbs.svelte';
   import { savedTextSize, setTextSize, textSizes } from '../lib/textSize';
   import Who from '../components/Who.svelte';
   import RemoteToggle from '../components/RemoteToggle.svelte';
   import InstallApp from '../components/InstallApp.svelte';
+  import { canTraceless, setTraceless, traceless } from '../lib/traceless.svelte';
   import PushToggle from '../components/media/PushToggle.svelte';
 
   // AUTH-04: change username, change password, 2FA on/off. UI-12: Account / Two-factor tabs; each change in a static modal.
@@ -204,6 +206,15 @@
           <select aria-label="Text size" bind:value={textSize} onchange={() => setTextSize(textSize)}>{#each textSizes as [v, name] (v)}<option value={v}>{name}</option>{/each}</select>
         </div>
       </section>
+      {#if canTraceless()}
+        <section class="card rows">
+          <div class="row"><!-- WATCH-67 -->
+            <div><strong>Without a trace</strong><span class="muted small">What plays in this browser isn't kept: not in your history, not where you were, not in what is suggested to you. For when someone else uses your account. It goes off by itself after 12 hours.</span></div>
+            <button type="button" aria-pressed={traceless()} aria-label={`Without a trace: ${traceless() ? 'turn off' : 'turn on'}`} onclick={() => setTraceless(!traceless())}>{traceless() ? 'Turn off' : 'Turn on'}</button>
+          </div>
+        </section>
+      {/if}
+      <section class="card rows"><AccountData /></section><!-- USERS-45 -->
       <section class="card"><ShowThumbs /></section><!-- MEDIA-93 -->
       <section class="card rows"><RemoteToggle /></section>
       <InstallApp always /><!-- UI-83 -->
@@ -354,6 +365,7 @@
   .row { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 1rem 0; }
   .row + .row { border-top: 1px solid var(--border); }
   .row > div { display: flex; flex-direction: column; gap: 0.2rem; }
+  .row > button { flex: none; }
   .preview { font-size: 1.4rem; margin: 0; }
   .looks { display: flex; flex-wrap: wrap; gap: 0.25rem; border: 0; margin: 0; padding: 0; }
   .looks label { position: relative; display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: var(--radius-sm); font-size: 1.25rem; cursor: pointer; }

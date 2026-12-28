@@ -194,10 +194,10 @@ public static class Inbox
             ? new(of is null ? artist.ArtistName : $"{of.Title} by {artist.ArtistName}", null, $"/media/music/{i.Id}/{artist.Id}{(of is null ? "" : $"/{of.Id}")}", true) : null;
     }
 
-    private static Func<int?, bool> Sees(NamedTitle title, int? age) => limit => title.Music || AgeLimit.Allows(limit, title.Rating, age);
+    internal static Func<int?, bool> Sees(NamedTitle title, int? age) => limit => title.Music || AgeLimit.Allows(limit, title.Rating, age);
 
     /// <param name="sees">Whether an account with this age limit may.</param>
-    private static async Task<List<AccountName>> Others(HuntarrDb db, HttpContext ctx, Func<int?, bool> sees, CancellationToken ct)
+    internal static async Task<List<AccountName>> Others(HuntarrDb db, HttpContext ctx, Func<int?, bool> sees, CancellationToken ct)
     {
         var me = LikeEndpoints.UserId(ctx);
         return [.. (await db.Users.AsNoTracking().Where(u => u.Id != me).Select(u => new { u.Id, u.Username, Limit = u.Role == UserRole.User ? u.MaxAge : null }).ToListAsync(ct))

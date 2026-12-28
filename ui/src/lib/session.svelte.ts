@@ -17,6 +17,7 @@ interface ModeResponse {
   must_change_password: boolean;
   other_accounts: boolean;
   screen_time: boolean;
+  limited: boolean;
   created_at: string | null;
 }
 
@@ -31,6 +32,7 @@ export const session = $state({
   otherAccounts: false, // USERS-06: known to admins and during setup
   createdAt: null as string | null, // UPD-03
   screenTime: false, // USERS-38: this account has one
+  limited: false, // WATCH-67: it has an age limit or screen time
   /** True while the setup wizard runs past the account step, so it isn't redirected away. */
   wizard: false,
 });
@@ -45,6 +47,7 @@ export async function refreshSession() {
   session.mustChangePassword = m.must_change_password;
   session.otherAccounts = m.other_accounts;
   session.screenTime = m.screen_time;
+  session.limited = m.limited;
   session.createdAt = m.created_at;
   session.ready = true;
   if (!m.authenticated) setBadge(0); // NOTIFY-24: not the last account's

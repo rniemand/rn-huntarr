@@ -1,8 +1,8 @@
 import { expect, test } from 'vitest';
-import { afterFilm, near, notHere, about, first, firstUp, genreLinks, isFact, keep, lastSeen, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
+import { showLeft, takes, toWatch, afterFilm, near, notHere, about, first, firstUp, genreLinks, isFact, keep, lastSeen, lasts, readFilter, search, sorted, upNext, upTo, writeFilter, type Filter, type MediaCard, type MediaHome, type MediaTitle } from './media';
 
 const title = (name: string, more: Partial<MediaTitle> = {}): MediaTitle => ({ kind: 'movie', instance_id: 'i', instance_name: null, id: 1, title: name, year: 2000,
-  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, place: 0, here: true, ...more });
+  added: null, rating: null, genres: [], poster: null, watched: false, unwatched: 0, position: 0, duration: 0, listed: null, started: false, codec: null, uhd: null, runtime: 0, place: 0, here: true, hidden: false, ...more });
 const names = (list: MediaTitle[]) => list.map((t) => t.title);
 
 test('sorts by title with accents among their letters, and by a value with ties and missing ones after', () => {
@@ -136,4 +136,17 @@ test('tells the last watched episodes before the one to go on with, after two we
   expect(ids({ ...seen([1, 3], '2026-06-01'), ...seen([4], '2026-06-20') })).toEqual([]); // not long ago
   expect(ids({ 5: { watched: false, updated_at: '2026-06-01T00:00:00Z' } })).toEqual([]);
   expect(lastSeen(episodes, undefined, seen([1], '2026-06-01'), now)).toEqual([]);
+});
+
+test('says how much of a show or list is left, and when it is done at the pace of the last two weeks', () => {
+  const day = 24 * 3600_000;
+  const now = Date.UTC(2026, 11, 28);
+  const episodes = Array.from({ length: 12 }, (_, i) => ({ id: i, season_number: i ? 1 : 0, runtime: i === 11 ? 0 : 60 }));
+  const seen = (ago: number) => ({ watched: true, position: 0, updated_at: new Date(now - ago * day).toISOString() });
+  const halfway = { watched: false, position: 1800 };
+  expect(showLeft(episodes, { 1: seen(6), 2: seen(3), 3: seen(1), 4: halfway }, 30, now)).toEqual({ episodes: 8, minutes: 30 + 6 * 60 + 30, done: new Date(now + 16 * day).toISOString() }); // 3 in 6 days
+  expect(showLeft(episodes, { 1: seen(1), 2: seen(1), 3: seen(1) }, 30, now).done).toBeNull(); // marked in one go
+  expect(showLeft(episodes, { 1: seen(40), 2: seen(39), 3: seen(38) }, 30, now).done).toBeNull();
+  expect([takes(47), takes(150), takes(540)]).toEqual(['47 min', '2 h 30 min', 'about 9 hours']);
+  expect(toWatch([title('Seen', { runtime: 90, watched: true }), title('Halfway', { runtime: 100, position: 3000 }), title('Show', { kind: 'show', runtime: 30, unwatched: 4 }), title('Gone', { runtime: 90, here: false })])).toBe(170);
 });

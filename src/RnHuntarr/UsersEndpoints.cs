@@ -211,6 +211,7 @@ public static class UsersEndpoints
     {
         await db.NamedListItems.Where(i => db.NamedLists.Any(l => l.Id == i.ListId && l.UserId == id)).ExecuteDeleteAsync(); // what is on a list has no user of its own
         await db.ProblemMessages.Where(m => db.ProblemReports.Any(p => p.Id == m.ReportId && p.UserId == id)).ExecuteDeleteAsync(); // what others say about its reports
+        await db.MovieNightGuests.Where(g => db.MovieNights.Any(n => n.Id == g.NightId && n.UserId == id)).ExecuteDeleteAsync(); // who else was asked
         await Invitations.NoLink(db, id);
         var sql = db.GetService<ISqlGenerationHelper>();
         foreach (var type in db.Model.GetEntityTypes())

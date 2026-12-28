@@ -27,7 +27,7 @@ public static class CastEndpoints
     /// <param name="Over">Though it plays something else.</param>
     /// <param name="Session">A video's stream, opened for a TV just before (WATCH-58).</param>
     /// <param name="Position">Null: where the account was in the video.</param>
-    public sealed record StartBody(string Device, Guid? Session = null, CastWants? Wants = null, List<CastSong>? Songs = null, string Repeat = "off", double? Position = null, bool Over = false);
+    public sealed record StartBody(string Device, Guid? Session = null, CastWants? Wants = null, List<CastSong>? Songs = null, string Repeat = "off", double? Position = null, bool Over = false, bool Private = false); // Private: WATCH-67
     public sealed record TracksBody(string? Subtitle, int? AudioTrack);
     public sealed record SharedBody(string Id, bool Shared);
     public sealed record QueueBody(List<CastSong> Songs, string Repeat = "off");
@@ -119,7 +119,7 @@ public static class CastEndpoints
             }
             var user = Auth.Account(ctx) ?? await db.Users.AsNoTracking().SingleAsync(u => u.Id == id, ct);
             var url = await db.GeneralSettings.Select(g => g.CastUrl).SingleAsync(ct);
-            var started = await caster.Start(user, device, video, body.Wants ?? new(), body.Songs ?? [], body.Repeat, Math.Max(0, body.Position ?? video?.Position ?? 0), body.Over, here => Reach(url, ctx, here), ct);
+            var started = await caster.Start(user, device, video, body.Wants ?? new(), body.Songs ?? [], body.Repeat, Math.Max(0, body.Position ?? video?.Position ?? 0), body.Over, here => Reach(url, ctx, here), ct, body.Private && !Accounts.Limited(user));
             return started.Busy is { } busy ? Results.Json(new { error = $"{device.Name} plays something already: {busy}.", busy }, statusCode: StatusCodes.Status409Conflict)
                 : started.Error is { } error ? Error(502, error) : Results.Ok(started.Cast);
         });

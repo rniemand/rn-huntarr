@@ -1,0 +1,91 @@
+<script lang="ts">
+  import { api, message, post } from '../../lib/api';
+  import * as icons from '../../lib/icons';
+  import { loadNights, nights, whenOf, type Night } from '../../lib/nights.svelte';
+  import { poller } from '../../lib/poll';
+  import { navigate } from '../../lib/router.svelte';
+  import { toast } from '../../lib/toast.svelte';
+  import IconButton from '../../components/IconButton.svelte';
+  import LoadError from '../../components/LoadError.svelte';
+  import Modal from '../../components/Modal.svelte';
+  import Who from '../../components/Who.svelte';
+  import MediaHeader from '../../components/media/MediaHeader.svelte';
+
+  // MEDIA-99: what is planned to watch together: answer, start or call it off. A message opens it with ?night=, which comes first.
+  const asked = Number(new URLSearchParams(location.search).get('night'));
+  let error = $state('');
+  let busy = $state(0);
+  let off = $state.raw<Night | null>(null);
+  $effect(() => poller(() => loadNights().then(() => (error = ''), (e) => { if (!nights.list) error = message(e); throw e; }), 30_000).start());
+  const list = $derived([...(nights.list ?? [])].sort((a, b) => Number(b.id === asked) - Number(a.id === asked)));
+  const answers = (n: Night) => n.guests.map((g) => ({ ...g, says: g.coming === null ? 'no answer yet' : g.coming ? 'comes' : "can't come" }));
+  async function run(n: Night, what: () => Promise<unknown>) {
+    busy = n.id;
+    try {
+      await what();
+    } catch (e) {
+      toast(message(e), false);
+      await loadNights().catch(() => {});
+    } finally {
+      busy = 0;
+    }
+  }
+  const answer = (n: Night, coming: boolean) => run(n, async () => {
+    await post(`/api/media/nights/${n.id}/answer`, { coming });
+    await loadNights();
+    toast(coming ? `You're in. You get a reminder ten minutes before.` : `${n.host} knows you can't come.`);
+  });
+  const start = (n: Night) => run(n, async () => navigate((await post<{ url: string }>(`/api/media/nights/${n.id}/start`)).url));
+  const callOff = (n: Night) => run(n, async () => {
+    await api('DELETE', `/api/media/nights/${n.id}`);
+    off = null;
+    await loadNights();
+    toast(`Called off ${n.title}. Who would come gets a message.`);
+  });
+</script>
+
+<MediaHeader>
+  <h1>Movie nights</h1>
+  {#if error}
+    <LoadError text={error} retry={loadNights} />
+  {:else if !nights.list}
+    <div class="skeleton" role="status" aria-label="Loading"></div>
+  {:else}
+    {#if asked && !list.some((n) => n.id === asked)}<p class="note">That one is over, or was called off.</p>{/if}
+    {#each list as n (n.id)}
+      <section class="card">
+        <div class="what">
+          <h2><a href={`/media/${n.kind}/${n.instance_id}/${n.item_id}`}>{n.title}</a></h2>
+          <p><strong>{whenOf(n.at)}</strong> · {n.mine ? 'planned by you' : `planned by ${n.host}`}</p>
+          {#if n.note}<p>“{n.note}”</p>{/if}
+          <ul>{#each answers(n) as g (g.name)}<li><Who name={g.name} /> <span class="muted small">{g.says}</span></li>{/each}</ul>
+        </div>
+        <div class="buttons">
+          {#if n.open && (n.mine || n.coming !== false)}<IconButton labelled tone="primary" icon={icons.play} busy={busy === n.id} onclick={() => start(n)} text="Watch together" label={`Watch ${n.title} together now`} />{/if}
+          {#if n.mine}<button type="button" class="danger" disabled={busy === n.id} aria-label={`Call off ${n.title}`} onclick={() => (off = n)}>Call it off</button>
+          {:else}
+            <button type="button" class:primary={n.coming === null && !n.open} aria-pressed={n.coming === true} disabled={busy === n.id || n.coming === true} onclick={() => answer(n, true)}>{n.coming ? "You're coming" : "I'm coming"}</button>
+            <button type="button" aria-pressed={n.coming === false} disabled={busy === n.id || n.coming === false} onclick={() => answer(n, false)}>{n.coming === false ? "You can't come" : "I can't"}</button>
+          {/if}
+        </div>
+      </section>
+    {:else}
+      <p class="muted">Nothing planned. On a movie's or show's page, press More, then Plan a night, to invite others to watch it together.</p>
+    {/each}
+  {/if}
+</MediaHeader>
+
+<Modal bind:open={() => off !== null, (v) => { if (!v) off = null; }} title="Call it off">
+  <p>Call off <strong>{off?.title}</strong>, {off && whenOf(off.at)}? Everyone who didn't say no gets a message.</p>
+  <div class="actions"><button type="button" onclick={() => (off = null)}>Keep it</button> <button type="button" class="danger" disabled={busy !== 0} onclick={() => off && callOff(off)}>Call it off</button></div>
+</Modal>
+
+<style>
+  section { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; margin-bottom: 1rem; max-width: 60rem; }
+  .what { min-width: 0; overflow-wrap: anywhere; }
+  h2, p { margin: 0 0 0.35rem; }
+  h2 a { color: inherit; }
+  ul { display: flex; flex-wrap: wrap; gap: 0.35rem 1.25rem; list-style: none; margin: 0.5rem 0 0; padding: 0; }
+  .buttons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+  .actions { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 1rem; }
+</style>

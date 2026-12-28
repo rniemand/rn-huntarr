@@ -54,6 +54,7 @@
     MediaMessages: () => import('./pages/media/MediaMessages.svelte'), // NOTIFY-23
     MediaDownloads: () => import('./pages/media/MediaDownloads.svelte'), // MEDIA-74
     MediaPick: () => import('./pages/media/MediaPick.svelte'), // MEDIA-77
+    MediaNights: () => import('./pages/media/MediaNights.svelte'), // MEDIA-99
     MediaMoments: () => import('./pages/media/MediaMoments.svelte'), // WATCH-65
     MediaYear: () => import('./pages/media/MediaYear.svelte'), // WATCH-65
     MediaListen: () => import('./pages/media/MediaListen.svelte'), // PLAY-47
@@ -280,6 +281,8 @@
       {@render page(lazy.MediaPick)}
     {:else if route.path === '/media/year'}
       {@render page(lazy.MediaYear)}
+    {:else if route.path === '/media/nights'}
+      {@render page(lazy.MediaNights)}
     {:else if route.path === '/media/moments'}
       {@render page(lazy.MediaMoments)}
     {:else if route.path === '/media/listen'}

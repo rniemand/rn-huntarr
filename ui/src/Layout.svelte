@@ -26,6 +26,7 @@
   import { inbox, loadUnread, readAbout } from './lib/inbox.svelte';
   import GlobalSearch from './components/GlobalSearch.svelte';
   import SongMenu from './components/SongMenu.svelte';
+  import TracelessSign from './components/TracelessSign.svelte';
   import ConnectionBanner from './components/ConnectionBanner.svelte';
   import { downloadAlerts, watchDownloads } from './lib/downloadAlerts.svelte';
   import PlayerBar from './components/PlayerBar.svelte';
@@ -352,6 +353,7 @@
 
   <main class="content" tabindex="-1" bind:this={content} inert={menuOpen && narrow.current} style:--topbar-height={`${topbarHeight}px`}>
     <ConnectionBanner />
+    <TracelessSign />
     <PlayerBar />
     <CastBar />
     <WhatsNew />
