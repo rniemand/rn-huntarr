@@ -8,7 +8,8 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { api, message, post, put } from '../../lib/api';
-  import { lists, loadLists, nextOnList, sharing } from '../../lib/lists.svelte';
+  import { listRulesText, newListRules } from '../../lib/autoList';
+  import { lists, loadLists, nextOnList } from '../../lib/lists.svelte';
   import * as icons from '../../lib/icons';
   import { decadeOf, isLength, isRated, keep, lengths, type MediaTitle, pictures, ratings, readFilter, seens, sorted, sorts, writeFilter } from '../../lib/media';
   import { byName } from '../../lib/spoken';
@@ -21,6 +22,8 @@
   import LoadError from '../../components/LoadError.svelte';
   import { shareBody, shareOf, shareReady } from '../../lib/sharing';
   import ShareWith from '../../components/ShareWith.svelte';
+  import Whose from '../../components/Whose.svelte';
+  import ListRulesFields from '../../components/media/ListRulesFields.svelte';
   import Modal from '../../components/Modal.svelte';
   import MediaBulk from '../../components/media/MediaBulk.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
@@ -120,14 +123,16 @@
   let act = $state<'new' | 'change' | 'delete' | null>(null);
   let name = $state('');
   let share = $state(shareOf());
+  let fills = $state(false); // MEDIA-94
+  let rules = $state(newListRules());
   let busy = $state(false);
-  const start = (what: 'new' | 'change' | 'delete') => ([act, name, share] = [what, what === 'new' ? '' : named!.name, what === 'new' ? shareOf() : shareOf(named!.shared, named!.shared_with)]);
+  const start = (what: 'new' | 'change' | 'delete') => ([fills, rules, act, name, share] = [what !== 'new' && !!named!.rules, (what !== 'new' && named!.rules && { ...named!.rules }) || newListRules(), what, what === 'new' ? '' : named!.name, what === 'new' ? shareOf() : shareOf(named!.shared, named!.shared_with)]);
   async function submit(e: SubmitEvent) {
     e.preventDefault();
     busy = true;
     try {
-      const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, ...shareBody(share) }) : null;
-      if (act === 'change') await put(`/api/media/lists/${list}`, { name, ...shareBody(share) });
+      const made = act === 'new' ? await post<{ id: number }>('/api/media/lists', { name, ...shareBody(share), ...(fills && { rules }) }) : null;
+      if (act === 'change') await put(`/api/media/lists/${list}`, { name, ...shareBody(share), ...(fills && { rules }) });
       if (act === 'delete') {
         const [path, was] = [`/api/media/lists/${list}`, named!.name];
         await api('DELETE', path);
@@ -169,7 +174,7 @@
         {@render choose('Sound', 'Any sound', sounds, sound, (v) => (sound = v), languageName)}
         {@render choose('Subtitles', 'Any subtitles', subbed, subtitles, (v) => (subtitles = v), languageName)}
         <select aria-label={`Sort ${noun}`} bind:value={sort}>
-          <option value="">{kind === 'list' ? (ordered ? 'Own order' : 'Newest on the list') : 'A–Z'}</option>
+          <option value="">{kind === 'list' ? (named?.rules ? 'By its rules' : ordered ? 'Own order' : 'Newest on the list') : 'A–Z'}</option>
           {#each Object.entries(sorts).filter(([k]) => kind === 'list' || k !== 'title') as [k, [label]] (k)}<option value={k}>{label}</option>{/each}
         </select>
         <select aria-label={kind === 'movie' ? 'Length' : 'Length, of a show an episode\'s'} disabled={!long.length} bind:value={length}>
@@ -191,7 +196,7 @@
         </div>
         {#if kind === 'list'}
           <IconButton labelled tone="primary" icon={icons.play} text="Play" label={`Play ${heading}: starts with the first title you haven't watched, and goes on with the next`} busy={starting} disabled={!all.some((t) => t.here)} onclick={playList} />
-          {#if all.length > 1}<button type="button" onclick={() => (ordering = true)}>Order…</button>{/if}
+          {#if all.length > 1 && !named?.rules}<button type="button" onclick={() => (ordering = true)}>Order…</button>{/if}
         {/if}
         <IconButton labelled icon={icons.dice} text="Surprise me" label={`Surprise me: open one of these ${noun} at random`} disabled={!playable.length} onclick={surprise} />
         {#if kind !== 'list'}<IconButton labelled sameTab icon={icons.pickTogether} href={`/media/pick?kind=${kind}`} text="Pick together" label={`Pick one of the ${noun} with others, each on their own device`} />{/if}<!-- MEDIA-77 -->
@@ -203,11 +208,12 @@
   {#if kind === 'list' && lists.list}
     <nav class="lists" aria-label="Lists">
       <a href="/media/list" aria-current={list ? undefined : 'page'}>My List</a>
-      {#each lists.list as l (l.id)}<a href={`/media/list/${l.id}`} aria-current={l.id === list ? 'page' : undefined}>{l.name}{#if sharing(l)}{' '}<span class="muted small">{sharing(l)}</span>{/if}</a>{/each}
+      {#each lists.list as l (l.id)}<a href={`/media/list/${l.id}`} aria-current={l.id === list ? 'page' : undefined}>{l.name}<Whose of={l} /></a>{/each}
       <button type="button" class="link" onclick={() => start('new')}>New list</button>
       {#if named && !named.owner}<button type="button" class="link" onclick={() => start('change')}>Change</button> <button type="button" class="link danger" onclick={() => start('delete')}>Delete</button>{/if}
     </nav>
   {/if}
+  {#if named?.rules}<p class="muted small">Fills itself: {listRulesText(named.rules)}</p>{/if}
   <MediaUnreachable list={data?.unreachable} />
 
   {#if error}
@@ -216,6 +222,8 @@
     <div class="skeleton" role="status" aria-label="Loading"></div>
   {:else if list && !named}
     <p class="muted">This list is gone, or isn't shared any more.</p>
+  {:else if list && named?.rules && !all.length}
+    <p class="muted">Nothing fits its rules now.</p>
   {:else if list && !all.length}
     <p class="muted">Nothing here yet. Press Lists on a movie's or show's page to add it.</p>
   {:else if !all.length && kind === 'list'}
@@ -240,7 +248,9 @@
       <p>Delete the list <strong>{name}</strong>{share.to === 'me' ? '' : ', also for those it is shared with'}? The movies and shows on it stay in the library.</p>
     {:else}
       <label>Name <input bind:value={name} maxlength="60" required placeholder="Film night" /></label>
-      <ShareWith bind:share can="add to it and take from it" />
+      {#if act === 'new'}<label class="check"><input type="checkbox" bind:checked={fills} /> Fill it by itself, by rules</label>{/if}
+      {#if fills}<ListRulesFields bind:rules />{/if}
+      <ShareWith bind:share can={fills ? 'see it and play it' : 'add to it and take from it'} />
     {/if}
     <div class="actions"><button type="button" onclick={() => (act = null)}>Cancel</button> <button class={act === 'delete' ? 'danger' : 'primary'} disabled={busy || !name.trim() || !shareReady(share)}>{act === 'delete' ? 'Delete' : act === 'new' ? 'Make' : 'Save'}</button></div>
   </form>

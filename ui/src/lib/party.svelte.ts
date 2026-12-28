@@ -182,6 +182,9 @@ export class Party {
     this.look();
   };
 
+  /** WATCH-66: it comes back with the room's news, as the others' do. */
+  react = (what: string) => post(`/api/watch-together/${this.heard?.state.code}/react`, { member: this.member, what });
+
   leave() {
     this.member = ''; // nothing more is told
     this.events.close();

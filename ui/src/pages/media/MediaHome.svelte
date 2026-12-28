@@ -20,6 +20,7 @@
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
   import HomeRows from '../../components/media/HomeRows.svelte';
   import { rows } from '../../lib/homeRows.svelte';
+  import { isSeason, yearOf } from '../../lib/year';
   import WideCard from '../../components/media/WideCard.svelte';
   import Story from '../../components/media/Story.svelte';
   import PosterTile from '../../components/PosterTile.svelte';
@@ -44,6 +45,11 @@
   let screen = $state<ScreenTime | null>(null);
   $effect(() => (session.screenTime ? poller(() => get<ScreenTime>('/api/media/screen-time').then((s) => (screen = s)), 60_000).start() : undefined));
   const time = (seconds: number) => { const m = Math.ceil(seconds / 60); return [m >= 60 && `${Math.floor(m / 60)} h`, m % 60 && `${m % 60} min`].filter(Boolean).join(' '); };
+
+  // MEDIA-95
+  const yearNow = yearOf(new Date());
+  const yearKey = 'rn-huntarr.year-seen'; // follows the account (UI-24)
+  let telling = $state(isSeason(new Date()) && localStorage.getItem(yearKey) !== String(yearNow));
 
   let rooms = $state.raw<RoomState[]>([]); // WATCH-45
   $effect(() => poller(() => get<RoomState[]>('/api/watch-together').then((r) => (rooms = r)), 30_000).start());
@@ -146,6 +152,8 @@
     <p class="together"><span><strong>{names(p.members.map((m) => m.name))}</strong> {p.members.length > 1 ? 'are' : 'is'} choosing a {p.kind} to watch</span>
       <IconButton labelled sameTab icon={icons.pickTogether} href={`/media/pick?code=${p.code}`} label={`Choose with ${names(p.members.map((m) => m.name))}`} text="Join in" /></p>
   {/each}
+  {#if telling && data}<p class="together"><span>Your <strong>{yearNow}</strong> in movies, shows and music</span>
+    <span><IconButton labelled sameTab icon={icons.star} href={`/media/year?year=${yearNow}`} label={`Look back at your ${yearNow}`} text="Look back" /> <button type="button" class="link" onclick={() => { telling = false; localStorage.setItem(yearKey, String(yearNow)); }}>Hide</button></span></p>{/if}<!-- MEDIA-95 -->
   {#if error}
     <LoadError text={error} />
   {:else if !data}

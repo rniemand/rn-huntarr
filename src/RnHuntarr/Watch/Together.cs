@@ -15,7 +15,12 @@ public sealed class Together(TimeProvider clock)
     public sealed record Title(string App, Guid InstanceId, int ItemId, string Name);
     public sealed record MemberOut(string Name, bool Waiting);
     /// <summary>What every player follows. Position: seconds, at the moment it was sent; Version: goes up with each change.</summary>
-    public sealed record State(string Code, long Version, string App, Guid InstanceId, int ItemId, string Title, bool Paused, bool Running, double Position, List<MemberOut> Members);
+    public sealed record State(string Code, long Version, string App, Guid InstanceId, int ItemId, string Title, bool Paused, bool Running, double Position, List<MemberOut> Members, List<Reaction> Reactions);
+    /// <summary>WATCH-66: Id: goes up with each, so a player shows it once; What: one of <see cref="Kinds"/>.</summary>
+    public sealed record Reaction(long Id, string Name, string What);
+    public static readonly IReadOnlySet<string> Kinds = new HashSet<string> { "heart", "laugh", "wow", "sad", "scared", "clap", "fire", "sleepy" };
+    private static readonly TimeSpan Shown = TimeSpan.FromSeconds(5);
+    private const int MaxShown = 20;
 
     private sealed class Member(string name, DateTimeOffset now)
     {
@@ -32,7 +37,8 @@ public sealed class Together(TimeProvider clock)
         private double _position;
         private DateTimeOffset _at;
         private bool _paused, _running;
-        private long _version = 1;
+        private long _version = 1, _reacted;
+        private readonly List<(Reaction What, DateTimeOffset At)> _reactions = [];
         private DateTimeOffset? _empty;
         public string Code { get; }
 
@@ -58,7 +64,8 @@ public sealed class Together(TimeProvider clock)
             lock (_gate)
             {
                 Settle();
-                return new(Code, _version, _title.App, _title.InstanceId, _title.ItemId, _title.Name, _paused, _running, Math.Round(_position, 3), [.. _members.Values.Select(m => new MemberOut(m.Name, m.Since is not null))]);
+                return new(Code, _version, _title.App, _title.InstanceId, _title.ItemId, _title.Name, _paused, _running, Math.Round(_position, 3), [.. _members.Values.Select(m => new MemberOut(m.Name, m.Since is not null))],
+                    [.. _reactions.Where(r => _at - r.At < Shown).Select(r => r.What)]);
             }
         }
 
@@ -99,6 +106,20 @@ public sealed class Together(TimeProvider clock)
                 if (paused is { } stop) _paused = stop;
                 if (waiting is { } w) m.Since = w ? m.Since ?? _clock.GetUtcNow() : null;
                 Settle(changed: true);
+            }
+        }
+
+        /// <summary>WATCH-66. The clock goes on as it was.</summary>
+        public void React(Guid member, string what)
+        {
+            lock (_gate)
+            {
+                if (!_members.TryGetValue(member, out var m)) return;
+                Settle();
+                _reactions.RemoveAll(r => _at - r.At >= Shown);
+                if (_reactions.Count >= MaxShown) return; // enough to look at
+                _reactions.Add((new(++_reacted, m.Name, what), _at));
+                _version++;
             }
         }
 

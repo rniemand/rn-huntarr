@@ -12,6 +12,7 @@
   import LoadError from '../../components/LoadError.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import Modal from '../../components/Modal.svelte';
+  import Who from '../../components/Who.svelte';
 
   // PROB-02..04: a user's reports with their answers; for an admin everyone's, with the way to each title's files.
   const admin = session.role === 'admin';
@@ -88,7 +89,7 @@
           <div class="what">
             <a class="title" href={page(p)}>{nameOf(p)}</a>
             <span>{kindText(p.kind)}{#if p.note}: “{p.note}”{/if}</span>
-            <span class="muted small">{[admin && p.username, onDay(p.created_at)].filter(Boolean).join(' · ')}</span>
+            <span class="muted small">{#if admin}<Who name={p.username} /> · {/if}{onDay(p.created_at)}</span>
             {#if isOpen(p)}<span class="badge warn">{p.replacing ? 'Another release is looked for' : 'Open'}</span>{:else}<span class="badge good">Solved {onDay(p.solved_at!)}</span>{/if}
             {#if p.answer}<span class="small">“{p.answer}”</span>{/if}
           </div>
@@ -109,7 +110,7 @@
             <div class="talk">
               {#if p.messages.length}
                 <ol aria-label={`Messages about ${nameOf(p)}`}>
-                  {#each p.messages as m, i (i)}<li class:mine={m.mine}><span class="muted small">{m.mine ? 'You' : m.username} · {onDay(m.at)}{#if !m.mine && written.has(p.id) && i === p.messages.length - 1}{' '}<span class="badge good">New</span>{/if}</span><span>{m.text}</span></li>{/each}
+                  {#each p.messages as m, i (i)}<li class:mine={m.mine}><span class="muted small">{#if m.mine}You{:else}<Who name={m.username} />{/if} · {onDay(m.at)}{#if !m.mine && written.has(p.id) && i === p.messages.length - 1}{' '}<span class="badge good">New</span>{/if}</span><span>{m.text}</span></li>{/each}
                 </ol>
               {/if}
               {#if writing === p.id}

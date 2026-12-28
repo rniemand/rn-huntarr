@@ -10,6 +10,7 @@
   import { session } from '../lib/session.svelte';
   import { languageKey, languageName, languages, savedLanguage } from '../lib/subtitles.svelte';
   import { chapterAt, chapterName, cueLooks, cueSizes, lowerHeight, sleeps, type AudioTrack, type Chapter, type CueLook, type CueSize, type Sleep, type Spoken, type Subtitle } from '../lib/watch';
+  import { reactions } from '../lib/reactions';
   import { canNight, nightKey, takeSound } from '../lib/night';
   import EpisodeMenu from './EpisodeMenu.svelte';
   import TogetherMenu from './TogetherMenu.svelte';
@@ -383,6 +384,9 @@
   </header>
   {#if !failed}
     <div class="bottom">
+      {#if party}<div class="react" role="group" aria-label="Send a reaction to everyone watching"><!-- WATCH-66 -->
+        {#each Object.entries(reactions) as [what, [sign, name]] (what)}<button type="button" aria-label={name} title={name} disabled={!party.heard} onclick={() => party.react(what).catch(() => {})}>{sign}</button>{/each}
+      </div>{/if}
       <div class="track" role="presentation" onpointermove={over} onpointerleave={() => (hover = null)}>
         <div class="rail" aria-hidden="true">
           {#each loaded as [from, to] (from)}<span class="loaded" style:left={part(from)} style:right={`calc(100% - ${part(to)})`}></span>{/each}
@@ -515,6 +519,9 @@
   h1 .muted { font-weight: 400; }
   .bottom { background: linear-gradient(transparent, rgb(0 0 0 / 0.8));
     padding: 2rem calc(0.9rem + env(safe-area-inset-right)) calc(0.6rem + env(safe-area-inset-bottom)) calc(0.9rem + env(safe-area-inset-left)); }
+  .react { display: flex; justify-content: center; gap: 0.15rem; }
+  .react button { width: 2.75rem; min-height: 2.75rem; padding: 0; border: none; background: none; font-size: 1.5rem; line-height: 1; }
+  .react button:hover { background: rgb(255 255 255 / 0.15); }
   .buttons { display: flex; align-items: center; gap: 0.35rem; }
   .over :global(.icon-btn) { width: 2.75rem; height: 2.75rem; border-color: transparent; background: transparent; }
   .over :global(.icon-btn .icon) { width: 1.4rem; height: 1.4rem; }

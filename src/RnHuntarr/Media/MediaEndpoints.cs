@@ -24,6 +24,8 @@ public sealed record MediaTitles(List<MediaTitle> Titles, List<MediaUnreachable>
 /// Liked: it has this user's thumb up (MEDIA-40).
 public sealed record MediaBecause(string Title, List<MediaTitle> Titles, bool Liked = false);
 public sealed record ThumbBody(bool? Up);
+/// <summary>MEDIA-93: Others: who else gave it a thumb up and lets the others see that.</summary>
+public sealed record TitleThumb(bool? Up, List<string> Others);
 /// <summary>MEDIA-43: what this user gave a thumb up and down, the last first.</summary>
 public sealed record MediaThumbs(List<MediaTitle> Up, List<MediaTitle> Down, List<MediaUnreachable> Unreachable);
 /// <summary>NOTIFY-18: a show this user follows, also one with nothing downloaded yet.</summary>
@@ -594,7 +596,9 @@ public static class MediaEndpoints
         app.MapGet("/api/media/{id:guid}/rating/{itemId:int}", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            return new ThumbBody(await db.TitleRatings.Where(r => r.UserId == user && r.InstanceId == id && r.ItemId == itemId).Select(r => (bool?)r.Up).SingleOrDefaultAsync(ct));
+            var here = db.TitleRatings.Where(r => r.InstanceId == id && r.ItemId == itemId);
+            return new TitleThumb(await here.Where(r => r.UserId == user).Select(r => (bool?)r.Up).SingleOrDefaultAsync(ct),
+                [.. (await here.Where(r => r.UserId != user && r.Up).Join(db.Users.Where(u => u.ShowsThumbs), r => r.UserId, u => u.Id, (_, u) => u.Username).ToListAsync(ct)).Order(StringComparer.OrdinalIgnoreCase)]);
         });
         app.MapPut("/api/media/{id:guid}/rating/{itemId:int}", async (Guid id, int itemId, ThumbBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {

@@ -14,6 +14,7 @@ public static class TogetherEndpoints
     public sealed record StartBody(Guid InstanceId, int ItemId, double Position = 0, bool Paused = false);
     /// <summary>Member: this player's, from its events. Move: go to this title with everyone; else what is said is about this title.</summary>
     public sealed record ChangeBody(Guid Member, Guid InstanceId, int ItemId, bool? Paused = null, double? Position = null, bool? Waiting = null, bool Move = false);
+    public sealed record ReactBody(Guid Member, string? What);
     private static readonly TimeSpan Poll = TimeSpan.FromMilliseconds(200), KeepAlive = TimeSpan.FromSeconds(15);
 
     public static void MapTogetherEndpoints(this IEndpointRouteBuilder app)
@@ -39,6 +40,14 @@ public static class TogetherEndpoints
             }
             else room.Change(body.Member, body.InstanceId, body.ItemId, body.Paused, body.Position, body.Waiting);
             return Results.Ok(room.Now());
+        });
+
+        app.MapPost("/api/watch-together/{code}/react", (string code, ReactBody body, Together rooms) =>
+        {
+            if (rooms.Find(code) is not { } room || !room.Has(body.Member)) return Gone();
+            if (body.What is null || !Together.Kinds.Contains(body.What)) return Results.BadRequest(new { error = "Unknown reaction." });
+            room.React(body.Member, body.What);
+            return Results.NoContent();
         });
 
         app.MapGet("/api/watch-together/{code}/events", async (string code, HttpContext http, Together rooms, TimeProvider clock, IHostApplicationLifetime lifetime, IOptions<JsonOptions> json) =>

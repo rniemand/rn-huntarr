@@ -1,11 +1,12 @@
 <script lang="ts">
   import { api, message, post } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { isOn, lists, loadLists, sharing } from '../../lib/lists.svelte';
+  import { isOn, lists, loadLists } from '../../lib/lists.svelte';
   import { toast } from '../../lib/toast.svelte';
   import { shareBody, shareOf, shareReady } from '../../lib/sharing';
   import IconButton from '../IconButton.svelte';
   import ShareWith from '../ShareWith.svelte';
+  import Whose from '../Whose.svelte';
   import Modal from '../Modal.svelte';
 
   // MEDIA-47: the lists with a name: which of them a movie or show is on
@@ -16,7 +17,8 @@
   let share = $state(shareOf());
   const failed = (e: unknown) => toast(message(e), false);
   loadLists().catch(() => {}); // for the count; opening them says what is wrong
-  const on = $derived((lists.list ?? []).filter((l) => isOn(l, id, Number(itemId))).length);
+  const mine = $derived((lists.list ?? []).filter((l) => !l.rules)); // MEDIA-94: the others fill themselves
+  const on = $derived(mine.filter((l) => isOn(l, id, Number(itemId))).length);
   async function change(what: () => Promise<unknown>) {
     busy = true;
     try {
@@ -41,10 +43,10 @@
   {#if !lists.list}
     <p role="status"><span class="spinner"></span> Loading…</p>
   {:else}
-    {#if lists.list.length}
+    {#if mine.length}
       <ul>
-        {#each lists.list as l (l.id)}
-          <li><label class="check"><input type="checkbox" disabled={busy} checked={isOn(l, id, Number(itemId))} onchange={(e) => change(() => put(l.id, e.currentTarget.checked))} /> {l.name}{#if sharing(l)}{' '}<span class="muted small">{sharing(l)}</span>{/if}</label></li>
+        {#each mine as l (l.id)}
+          <li><label class="check"><input type="checkbox" disabled={busy} checked={isOn(l, id, Number(itemId))} onchange={(e) => change(() => put(l.id, e.currentTarget.checked))} /> {l.name}<Whose of={l} /></label></li>
         {/each}
       </ul>
     {:else}

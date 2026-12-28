@@ -8,7 +8,7 @@ namespace RnHuntarr.Media;
 public sealed record Listened(Guid InstanceId, int ArtistId, int AlbumId, string Title, string? Artist, string? Cover, int Plays, double Seconds);
 public sealed record ListenedGenre(string Name, double Seconds);
 /// <summary>Months: the seconds of each, January first; Songs: how many different ones. Years: those with something, the last first.</summary>
-public sealed record ListeningYear(int Year, List<int> Years, double Seconds, int Plays, int Songs, double[] Months, List<Listened> Top, List<Listened> Artists, List<Listened> Albums, List<ListenedGenre> Genres);
+public sealed record ListeningYear(int Year, List<int> Years, double Seconds, int Plays, int Songs, double[] Months, List<Listened> Top, List<Listened> Artists, List<Listened> Albums, List<ListenedGenre> Genres, int Streak = 0);
 
 /// <summary>PLAY-39: what music an account played in a year.</summary>
 public static class Listening
@@ -65,6 +65,6 @@ public static class Listening
                 Top(s => (s.InstanceId, s.ArtistId), (s, n, t) => new(s.InstanceId, s.ArtistId, 0, s.Artist, null, art.GetValueOrDefault((s.InstanceId, false, s.ArtistId)), n, t)),
                 Top(s => (s.InstanceId, s.AlbumId), (s, n, t) => new(s.InstanceId, s.ArtistId, s.AlbumId, s.Album, s.Artist, art.GetValueOrDefault((s.InstanceId, true, s.AlbumId)), n, t)),
                 [.. known.SelectMany(h => h.Song.Genres.Split('|', StringSplitOptions.RemoveEmptyEntries).Distinct().Select(g => (Genre: g, h.Seconds))).GroupBy(g => g.Genre)
-                    .Select(g => new ListenedGenre(g.Key, g.Sum(x => x.Seconds))).OrderByDescending(g => g.Seconds).ThenBy(g => g.Name, StringComparer.Ordinal).Take(Most)]);
+                    .Select(g => new ListenedGenre(g.Key, g.Sum(x => x.Seconds))).OrderByDescending(g => g.Seconds).ThenBy(g => g.Name, StringComparer.Ordinal).Take(Most)], Viewing.Streak(rows.Select(d => d.Day)));
         });
 }

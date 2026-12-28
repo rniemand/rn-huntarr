@@ -15,6 +15,7 @@
   import { newsFor } from '../lib/whatsNew';
   import { accounts, loadAccounts } from '../lib/accounts.svelte';
   import { colours, pictures } from '../lib/looks';
+  import ShowThumbs from '../components/media/ShowThumbs.svelte';
   import { savedTextSize, setTextSize, textSizes } from '../lib/textSize';
   import Who from '../components/Who.svelte';
   import RemoteToggle from '../components/RemoteToggle.svelte';
@@ -203,6 +204,7 @@
           <select aria-label="Text size" bind:value={textSize} onchange={() => setTextSize(textSize)}>{#each textSizes as [v, name] (v)}<option value={v}>{name}</option>{/each}</select>
         </div>
       </section>
+      <section class="card"><ShowThumbs /></section><!-- MEDIA-93 -->
       <section class="card rows"><RemoteToggle /></section>
       <InstallApp always /><!-- UI-83 -->
       <PushToggle choices /><!-- REQ-17 -->

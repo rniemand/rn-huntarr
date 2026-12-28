@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Whose from '../components/Whose.svelte';
   import { get, post, message } from '../lib/api';
   import { toast } from '../lib/toast.svelte';
   import * as icons from '../lib/icons';
@@ -169,7 +170,7 @@
           ondragleave={() => { if (over === p.id) over = null; }}
           ondrop={(e) => drop(e, p)}>
           <a href={`/queues/${p.id}`} title={[songCount(p.track_count), sharing(p)].filter(Boolean).join(' · ')}>
-            <PlaylistCover covers={p.covers} icon={p.auto ? icons.autoPlaylist : icons.queue} /><span class="name">{p.name}{#if sharing(p)}{' '}<span class="muted small">{sharing(p)}</span>{/if}</span>
+            <PlaylistCover covers={p.covers} icon={p.auto ? icons.autoPlaylist : icons.queue} /><span class="name">{p.name}<Whose of={p} /></span>
             <span class="count muted"><Count n={p.track_count} /></span>
           </a>
           <span class="acts">

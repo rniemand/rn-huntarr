@@ -1645,6 +1645,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("name");
 
+                    b.Property<string>("Rules")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("rules");
+
                     b.Property<bool>("Shared")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("shared");
@@ -3059,6 +3064,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("security_stamp");
+
+                    b.Property<bool>("ShowsThumbs")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("shows_thumbs");
 
                     b.Property<long>("TotpLastStep")
                         .HasColumnType("bigint")

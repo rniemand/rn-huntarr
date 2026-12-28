@@ -39,7 +39,7 @@
   import { swipe, type Swipe } from '../lib/swipe';
   import { streamOf } from '../lib/offline.svelte';
   import { music, qualities, qualityName, setMusicQuality, type MusicQuality } from '../lib/quality.svelte';
-  import { blends, crossfades, levels, savedCrossfade, saveCrossfade, sleepLevel } from '../lib/crossfade';
+  import { blends, crossfades, learnStart, levels, sameAlbum, startCost, savedCrossfade, saveCrossfade, sleepLevel } from '../lib/crossfade';
   import { listening, listenWith } from '../lib/listen.svelte';
   import ListenTogether from './ListenTogether.svelte';
   import Count from './Count.svelte';
@@ -245,6 +245,7 @@
       time = audio.currentTime;
     }
     fadeOver();
+    runOn();
     if (player.room) listening.step();
     if (audio && Date.now() - savedAt > 5000) {
       savedAt = Date.now();
@@ -323,7 +324,7 @@
   let muted = $state(false);
   $effect(() => {
     if (!audio || farAudio) return; // a new element per song: it gets the volume too
-    audio.volume = level(track) * (fading ? levels(fadeLeft, fading.seconds).into : 1);
+    audio.volume = level(track) * (fading?.seconds ? levels(fadeLeft, fading.seconds).into : 1);
     audio.muted = muted;
   });
   $effect(() => localStorage.setItem(volumeKey, String(volume)));
@@ -348,6 +349,29 @@
     heard.key = '';
     finished();
   }
+  // PLAY-48: songs of one album run on: starting one takes a moment (about 80 ms, by device), which would be heard as a gap, so the next one is started that much before the end.
+  // shortcut: within some 10 ms, as browsers start a file no more exactly; mixing the songs ourselves (Web Audio) would be exact, but needs each song whole in memory and stops on a locked phone.
+  let runningOn: ReturnType<typeof setTimeout> | undefined;
+  function runOn() {
+    const [song, following] = [track, player.queue[player.index + 1]];
+    if (runningOn || !evenable || speaker || farAudio || player.room || !song || !audio || player.repeat === 'one' || sleep === 'end' || fading || !sameAlbum(song, following)) return;
+    const left = () => (duration - (audio?.currentTime ?? 0)) / rate;
+    if (!duration || left() > 0.6) return;
+    runningOn = setTimeout(() => {
+      runningOn = undefined;
+      const coming = elements[following.key];
+      if (track?.key !== song.key || player.queue[player.index + 1]?.key !== following.key || player.paused || sleep === 'end' || left() > 0.4 || (coming?.readyState ?? 0) < 3) return; // changed meanwhile: it starts after this one
+      [coming!.volume, coming!.muted] = [level(following), muted];
+      const end = performance.now() + left() * 1000;
+      coming!.play().catch(() => {}); // becoming the current one, it is tried again
+      setTimeout(() => { // where it is now says when it was first heard
+        if (track?.key === following.key && !coming!.paused) learnStart(performance.now() - (coming!.currentTime / rate) * 1000 - end);
+      }, 1000);
+      [fading, fadeLeft] = [{ song, to: following.key, seconds: 0 }, 0];
+      heard.key = '';
+      finished();
+    }, Math.max(0, left() * 1000 - startCost()));
+  }
   $effect(() => {
     if (!fading) return;
     const old = elements[fading.song.key];
@@ -355,6 +379,10 @@
     if (player.paused) return old.pause();
     if (old.paused) old.play().catch(() => (fading = null));
     const [song, seconds] = [fading.song, fading.seconds];
+    if (!seconds) { // PLAY-48: to its end, but not longer than the length was wrong
+      const t = setTimeout(() => (fading = null), 1000);
+      return () => clearTimeout(t);
+    }
     const step = () => {
       fadeLeft = old.ended ? 0 : (lengthOf(old) - old.currentTime) / rate;
       old.volume = untrack(() => level(song)) * levels(fadeLeft, seconds).out;

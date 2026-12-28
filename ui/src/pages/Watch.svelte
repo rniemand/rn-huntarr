@@ -7,6 +7,7 @@
   import { player } from '../lib/player.svelte';
   import { clock } from '../lib/scrub.svelte';
   import { Party } from '../lib/party.svelte';
+  import Reactions from '../components/Reactions.svelte';
   import { linkTo, names, type RoomState } from '../lib/together';
   import { isOnTv, watchTv } from '../lib/tv';
   import { castVideo } from '../lib/cast.svelte';
@@ -646,6 +647,7 @@
     {/key}
   </video>
   {#if onTv && !error}<p class="on-tv" role="status">Playing on the TV</p>{/if}
+  {#if party && !error}<Reactions {party} />{/if}<!-- WATCH-66 -->
   <div class="offers">
     {#if party && !error && (party.blocked || waitingFor)}
       <div class="resumed" role="status">{#if party.blocked}You are in. <button type="button" onclick={() => void video?.play().catch(() => {})}>Play along</button>{:else}<span class="pad">Waiting for {waitingFor}…</span>{/if}</div>

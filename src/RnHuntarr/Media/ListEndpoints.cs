@@ -7,14 +7,15 @@ using RnHuntarr.Watch;
 namespace RnHuntarr.Media;
 
 /// <summary>SharedWith (MEDIA-91): the accounts that see it; none: everyone; null: as it is.</summary>
-public sealed record ListBody(string? Name, bool Shared = false, List<int>? SharedWith = null);
+/// Rules (MEDIA-94): what it fills itself with, when it is made or changed; a list keeps its sort: one with rules stays one.
+public sealed record ListBody(string? Name, bool Shared = false, List<int>? SharedWith = null, ListRules? Rules = null);
 public sealed record ListItemOut(Guid InstanceId, int ItemId);
 /// <summary>Items: the whole list in its new order; none: the last added first again.</summary>
 public sealed record ListOrder(List<ListItemOut>? Items);
 /// <summary>MEDIA-68: what a list plays next: ItemId is a movie, or the episode a show goes on with.</summary>
 public sealed record NextOnList(ArrApp App, Guid InstanceId, int ItemId, string Title, string? Detail);
 /// <summary>Owner: whose shared list it is; null for your own. Items: in the order they were put in (MEDIA-68), else the last added first. Ordered: they were.</summary>
-public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items, bool Ordered = false, List<int>? SharedWith = null);
+public sealed record NamedListOut(long Id, string Name, bool Shared, string? Owner, List<ListItemOut> Items, bool Ordered = false, List<int>? SharedWith = null, ListRules? Rules = null);
 
 /// <summary>MEDIA-47: lists with a name, next to My List. Only its owner changes a list itself; what is on a shared one, everyone does.</summary>
 public static class ListEndpoints
@@ -24,25 +25,30 @@ public static class ListEndpoints
     public static void MapListEndpoints(this IEndpointRouteBuilder app)
     {
         MapOrder(app);
-        app.MapGet("/api/media/lists", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        app.MapGet("/api/media/lists", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
             var lists = await db.NamedLists.AsNoTracking().Where(Seen(user)).ToListAsync(ct);
             var (ids, owners) = (lists.Select(l => l.Id).ToList(), lists.Select(l => l.UserId).Distinct().ToList());
             var items = (await db.NamedListItems.AsNoTracking().Where(i => ids.Contains(i.ListId)).OrderBy(i => i.Place).ThenByDescending(i => i.Id).ToListAsync(ct)).ToLookup(i => i.ListId);
             var names = await db.Users.Where(u => owners.Contains(u.Id)).ToDictionaryAsync(u => u.Id, u => u.Username, ct);
+            // MEDIA-94: for whoever asks: what they watched, and may see
+            var rules = lists.Where(l => l.Rules.Length > 0).ToDictionary(l => l.Id, l => AutoList.Read(l.Rules)!);
+            var titles = rules.Count > 0 ? (await MediaEndpoints.Titles(ctx, db, arr, cache, false, ct)).Titles : [];
             return lists.OrderBy(l => l.UserId != user).ThenBy(l => l.Name, StringComparer.OrdinalIgnoreCase)
-                .Select(l => new NamedListOut(l.Id, l.Name, l.Shared, l.UserId == user ? null : names.GetValueOrDefault(l.UserId, "?"), [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))], items[l.Id].Any(i => i.Place > 0), l.UserId == user ? Data.SharedWith.Read(l.SharedWith) : null)).ToList();
+                .Select(l => new NamedListOut(l.Id, l.Name, l.Shared, l.UserId == user ? null : names.GetValueOrDefault(l.UserId, "?"),
+                    rules.TryGetValue(l.Id, out var r) ? [.. AutoList.Pick(titles, r).Select(t => new ListItemOut(t.InstanceId, t.Id))] : [.. items[l.Id].Select(i => new ListItemOut(i.InstanceId, i.ItemId))], items[l.Id].Any(i => i.Place > 0), l.UserId == user ? Data.SharedWith.Read(l.SharedWith) : null, r)).ToList();
         });
 
         app.MapPost("/api/media/lists", async (ListBody body, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
             if (Name(body) is not { } name) return BadName();
+            if (body.Rules is { } rules && AutoList.Problem(rules) is { } bad) return BadRules(bad);
             var (with, wrong) = Data.SharedWith.Set(db, user, "", body.SharedWith);
             if (wrong is not null) return BadShare(wrong);
             if (await db.NamedLists.CountAsync(l => l.UserId == user, ct) >= MaxLists) return Full($"You have {MaxLists} lists, which is the most.");
-            var list = new NamedList { UserId = user, Name = name, Shared = body.Shared, SharedWith = with, CreatedAt = clock.GetUtcNow().UtcDateTime };
+            var list = new NamedList { UserId = user, Name = name, Shared = body.Shared, SharedWith = with, Rules = AutoList.Write(body.Rules), CreatedAt = clock.GetUtcNow().UtcDateTime };
             db.NamedLists.Add(list);
             await db.SaveChangesAsync(ct);
             return Results.Ok(new { list.Id });
@@ -51,10 +57,12 @@ public static class ListEndpoints
         {
             var user = LikeEndpoints.UserId(ctx);
             if (Name(body) is not { } name) return BadName();
-            if (await db.NamedLists.AsNoTracking().Where(l => l.Id == listId && l.UserId == user).Select(l => l.SharedWith).SingleOrDefaultAsync(ct) is not { } now) return Gone();
-            var (with, wrong) = Data.SharedWith.Set(db, user, now, body.SharedWith);
+            if (await db.NamedLists.AsNoTracking().Where(l => l.Id == listId && l.UserId == user).Select(l => new { l.SharedWith, l.Rules }).SingleOrDefaultAsync(ct) is not { } now) return Gone();
+            if (body.Rules is { } rules && AutoList.Problem(rules) is { } bad) return BadRules(bad);
+            var filled = now.Rules.Length > 0 && body.Rules is not null ? AutoList.Write(body.Rules) : now.Rules;
+            var (with, wrong) = Data.SharedWith.Set(db, user, now.SharedWith, body.SharedWith);
             if (wrong is not null) return BadShare(wrong);
-            return await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteUpdateAsync(u => u.SetProperty(l => l.Name, name).SetProperty(l => l.Shared, body.Shared).SetProperty(l => l.SharedWith, with), ct) > 0 ? Results.NoContent() : Gone();
+            return await db.NamedLists.Where(l => l.Id == listId && l.UserId == user).ExecuteUpdateAsync(u => u.SetProperty(l => l.Name, name).SetProperty(l => l.Shared, body.Shared).SetProperty(l => l.SharedWith, with).SetProperty(l => l.Rules, filled), ct) > 0 ? Results.NoContent() : Gone();
         });
         app.MapDelete("/api/media/lists/{listId:long}", async (long listId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
@@ -78,7 +86,8 @@ public static class ListEndpoints
         app.MapPut("/api/media/{id:guid}/lists/{listId:long}/{itemId:int}", async (Guid id, long listId, int itemId, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, TitleAges ages, TimeProvider clock, CancellationToken ct) =>
         {
             if (!await db.Instances.AnyAsync(i => i.Id == id && i.DeletedAt == null && (i.App == ArrApp.Sonarr || i.App == ArrApp.Radarr), ct)) return Results.NotFound();
-            if (!await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
+            if (await Open(db, ctx, listId).Select(l => l.Rules).SingleOrDefaultAsync(ct) is not { } rules) return Gone();
+            if (rules.Length > 0) return Full("This list fills itself.");
             var item = db.NamedListItems.AsNoTracking().Where(i => i.ListId == listId && i.InstanceId == id && i.ItemId == itemId);
             if (await item.AnyAsync(ct)) return Results.NoContent();
             if (await db.NamedListItems.CountAsync(i => i.ListId == listId, ct) >= MaxItems) return Full($"This list has {MaxItems} titles, which is the most.");
@@ -123,7 +132,7 @@ public static class ListEndpoints
         app.MapPut("/api/media/lists/{listId:long}/order", async (long listId, ListOrder body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            if (listId != 0 && !await Open(db, ctx, listId).AnyAsync(ct)) return Gone();
+            if (listId != 0 && !await Open(db, ctx, listId).AnyAsync(l => l.Rules == "", ct)) return Gone();
             var places = (body.Items ?? []).Select((x, n) => (Key: (x.InstanceId, x.ItemId), n)).DistinctBy(x => x.Key).ToDictionary(x => x.Key, x => x.n + 1);
             // one that was added meanwhile comes after the rest
             int Place(Guid instance, int item) => places.Count == 0 ? 0 : places.GetValueOrDefault((instance, item), places.Count + 1);
@@ -144,8 +153,12 @@ public static class ListEndpoints
     {
         var (db, arr, cache) = (ctx.RequestServices.GetRequiredService<HuntarrDb>(), ctx.RequestServices.GetRequiredService<ArrClientFactory>(), ctx.RequestServices.GetRequiredService<ArrCache>());
         var user = LikeEndpoints.UserId(ctx);
-        if (listId != 0 && !await Open(db, ctx, listId).AnyAsync(ct)) return null;
-        var items = await (listId == 0 ? db.MediaList.Where(l => l.UserId == user).OrderBy(l => l.Place).ThenByDescending(l => l.Id).Select(l => new ListItemOut(l.InstanceId, l.ItemId))
+        var kept = listId == 0 ? "" : await Open(db, ctx, listId).Select(l => l.Rules).SingleOrDefaultAsync(ct);
+        if (kept is null) return null;
+        (Guid, int)? after = instanceId is { } at && itemId is { } last ? (at, last) : null;
+        var items = AutoList.Read(kept) is { } rules
+            ? AutoList.Pick((await MediaEndpoints.Titles(ctx, db, arr, cache, false, ct)).Titles, rules, after).ConvertAll(t => new ListItemOut(t.InstanceId, t.Id))
+            : await (listId == 0 ? db.MediaList.Where(l => l.UserId == user).OrderBy(l => l.Place).ThenByDescending(l => l.Id).Select(l => new ListItemOut(l.InstanceId, l.ItemId))
             : db.NamedListItems.Where(i => i.ListId == listId).OrderBy(i => i.Place).ThenByDescending(i => i.Id).Select(i => new ListItemOut(i.InstanceId, i.ItemId))).ToListAsync(ct);
         if (itemId is not null) items = [.. items.SkipWhile(x => (x.InstanceId, x.ItemId) != (instanceId, itemId)).Skip(1)];
         if (items.Count == 0) return null;
@@ -196,6 +209,7 @@ public static class ListEndpoints
     private static string? Name(ListBody body) => body.Name?.Trim() is { Length: > 0 and <= MaxName } name ? name : null;
     private static IResult BadName() => Results.ValidationProblem(new Dictionary<string, string[]> { ["name"] = [$"From 1 to {MaxName} characters."] });
     private static IResult BadShare(string error) => Results.ValidationProblem(new Dictionary<string, string[]> { ["shared_with"] = [error] });
+    private static IResult BadRules(string error) => Results.ValidationProblem(new Dictionary<string, string[]> { ["rules"] = [error] });
     private static IResult Full(string error) => Results.Json(new { error }, statusCode: StatusCodes.Status409Conflict);
     private static IResult Gone() => Results.Json(new { error = "This list is gone, or isn't yours." }, statusCode: StatusCodes.Status404NotFound);
 }

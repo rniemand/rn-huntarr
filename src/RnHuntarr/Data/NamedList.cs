@@ -9,6 +9,8 @@ public sealed class NamedList
     public bool Shared { get; set; }
     /// <summary>MEDIA-91: the accounts it is shared with (<see cref="SharedWith"/>); empty: all.</summary>
     public string SharedWith { get; set; } = "";
+    /// <summary>MEDIA-94: what it fills itself with, as JSON (<see cref="Media.ListRules"/>); empty: with what is put on it.</summary>
+    public string Rules { get; set; } = "";
     public DateTime CreatedAt { get; set; }
 }
 

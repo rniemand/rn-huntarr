@@ -9,6 +9,8 @@ public sealed record UserDto(string Username, bool TwoFactorEnabled);
 
 /// <summary>USERS-44.</summary>
 public sealed record Look(string? Colour, string? Icon);
+/// <summary>MEDIA-93.</summary>
+public sealed record ThumbsShown(bool Shown);
 public sealed record AccountLook(int Id, string Username, string Colour, string Icon);
 
 public sealed record UsernameChange(string? Username, string? Password);
@@ -68,6 +70,18 @@ public static partial class UserEndpoints
             // the UI knows the names; one it doesn't have shows as none
             if (!LookName().IsMatch(colour) || !LookName().IsMatch(icon)) return Results.ValidationProblem(new Dictionary<string, string[]> { ["look"] = ["Pick a colour and a picture from the list."] });
             await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.Colour, colour).SetProperty(u => u.Icon, icon), ct);
+            return Results.NoContent();
+        });
+
+        user.MapGet("/thumbs", async (HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var me = LikeEndpoints.UserId(ctx);
+            return new ThumbsShown(await db.Users.Where(u => u.Id == me).Select(u => u.ShowsThumbs).SingleAsync(ct));
+        });
+        user.MapPut("/thumbs", async (ThumbsShown body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        {
+            var me = LikeEndpoints.UserId(ctx);
+            await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.ShowsThumbs, body.Shown), ct);
             return Results.NoContent();
         });
 

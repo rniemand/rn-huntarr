@@ -20,6 +20,7 @@
   import PushToggle from '../../components/media/PushToggle.svelte';
   import Modal from '../../components/Modal.svelte';
   import Suggestions from '../../components/media/Suggestions.svelte';
+  import Who from '../../components/Who.svelte';
 
   // REQ-02..04: a user finds a movie or show and asks for it; an admin sees what everyone asked for, and answers.
   const admin = session.role === 'admin';
@@ -278,7 +279,8 @@
           {#if r.poster}<img class:square={r.mbid} src={r.poster} alt="" loading="lazy" />{:else}<span class="blank" class:square={r.mbid}></span>{/if}
           <div class="what">
             {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
-            <span class="muted small">{[kindNames[r.kind], seasonText(r.seasons), r.rest && 'the missing episodes', admin && [...new Set(all.map((x) => x.username))].join(', '), onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
+            <span class="muted small">{[kindNames[r.kind], seasonText(r.seasons), r.rest && 'the missing episodes', onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
+            {#if admin}<span class="small whose">{#each new Set(all.map((x) => x.username)) as name (name)}<Who {name} />{/each}</span>{/if}
             <span class="badge {tone}">{text}</span>
             {#each all.filter((x) => x.note) as x (x.id)}<span class="small">{all.length > 1 ? `${x.username}: ` : ''}“{x.note}”</span>{/each}
             {#if r.progress !== null && !r.ready}<progress value={r.progress} aria-label={`Download of ${named(r)}`}></progress>{/if}
@@ -365,6 +367,7 @@
 </Modal>
 
 <style>
+  .whose { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; }
   form { flex-flow: row wrap; gap: 0.5rem; max-width: 50rem; margin-bottom: 1rem; }
   form input:not([type=checkbox]) { flex: 1; min-width: 12rem; }
   .approve { flex-flow: column; margin: 0; }

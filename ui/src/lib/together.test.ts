@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { expected, follow, jumped, linkTo, names, type Heard } from './together';
 
-const heard = (running: boolean, position = 100): Heard => ({ at: 10, state: { code: 'abc', version: 1, app: 'radarr', instance_id: 'i', item_id: 1, title: 'Dune', paused: !running, running, position, members: [] } });
+const heard = (running: boolean, position = 100): Heard => ({ at: 10, state: { code: 'abc', version: 1, app: 'radarr', instance_id: 'i', item_id: 1, title: 'Dune', paused: !running, running, position, members: [], reactions: [] } });
 
 describe('watching together (WATCH-45)', () => {
   it("knows the room's place", () => {

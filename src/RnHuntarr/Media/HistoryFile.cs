@@ -8,15 +8,18 @@ namespace RnHuntarr.Media;
 /// <summary>MEDIA-90: something watched, as another service's export says it. Season: null for a movie. At: UTC.</summary>
 public sealed record WatchedElsewhere(string Title, int Year, int? TmdbId, int? TvdbId, int? Season, int Episode, DateTime At);
 
-/// <summary>MEDIA-90: reads what was watched out of Trakt's (JSON) or Letterboxd's (CSV) export, whole as its zip or one of its files.</summary>
+/// <summary>MEDIA-96: a movie, or a show, on another service's watchlist.</summary>
+public sealed record WantedElsewhere(bool Show, string Title, int Year, int? TmdbId, int? TvdbId);
+
+/// <summary>MEDIA-90, 96: reads what was watched, and what is on the watchlist, out of Trakt's (JSON) or Letterboxd's (CSV) export, whole as its zip or one of its files.</summary>
 public static class HistoryFile
 {
     private const long MaxUnpacked = 200L * 1024 * 1024; // a small zip can hold any amount
 
     /// <summary>Throws <see cref="FormatException"/> with what to tell the user.</summary>
-    public static List<WatchedElsewhere> Read(byte[] file, string? name, TimeZoneInfo zone)
+    public static (List<WatchedElsewhere> Watched, List<WantedElsewhere> Wanted) Read(byte[] file, string? name, TimeZoneInfo zone)
     {
-        var (found, diary) = (new List<WatchedElsewhere>(), new List<WatchedElsewhere>());
+        var (found, diary, wanted) = (new List<WatchedElsewhere>(), new List<WatchedElsewhere>(), new List<WantedElsewhere>());
         try
         {
             if (file.AsSpan().StartsWith("PK"u8))
@@ -25,26 +28,57 @@ public static class HistoryFile
                 var left = MaxUnpacked;
                 foreach (var entry in zip.Entries)
                 {
-                    var csv = entry.FullName is "diary.csv" or "watched.csv"; // the same names in "deleted" and "orphaned" aren't watched
+                    var csv = entry.FullName is "diary.csv" or "watched.csv" or "watchlist.csv"; // the same names in "deleted" and "orphaned" don't count
                     if (!csv && !entry.FullName.EndsWith(".json", StringComparison.OrdinalIgnoreCase)) continue;
                     using var from = entry.Open();
                     using var to = new MemoryStream();
                     var buffer = new byte[81920];
                     for (int n; (n = from.Read(buffer)) > 0; to.Write(buffer, 0, n))
                         if ((left -= n) < 0) throw new FormatException("This file holds too much to read at once. Send the files in it one at a time.");
-                    if (csv) Csv(to.ToArray(), entry.FullName == "diary.csv" ? diary : found, zone);
+                    if (IsWatchlist(entry.Name)) Wanted(to.ToArray(), csv, wanted, zone);
+                    else if (csv) Csv(to.ToArray(), entry.FullName == "diary.csv" ? diary : found, zone);
                     else Json(to.ToArray(), found);
                 }
             }
-            else if (Text(file).TrimStart() is ['[' or '{', ..]) Json(file, found);
-            else if (name?.Contains("watchlist", StringComparison.OrdinalIgnoreCase) == true) throw new FormatException("This is a list of what to watch, not of what was watched. Pick diary.csv or watched.csv.");
-            else Csv(file, found, zone);
+            else
+            {
+                var json = Text(file).TrimStart() is ['[' or '{', ..];
+                if (IsWatchlist(name)) Wanted(file, !json, wanted, zone);
+                else if (json) Json(file, found);
+                else Csv(file, found, zone);
+            }
         }
         catch (Exception e) when (e is JsonException or InvalidDataException or NotSupportedException) { throw new FormatException("This file can't be read. It may be damaged."); }
         // the diary knows the day; watched.csv only when it was added there
         var dated = diary.Select(d => (d.Title, d.Year)).ToHashSet();
-        return [.. diary, .. found.Where(f => f.TmdbId is not null || f.TvdbId is not null || !dated.Contains((f.Title, f.Year)))];
+        return ([.. diary, .. found.Where(f => f.TmdbId is not null || f.TvdbId is not null || !dated.Contains((f.Title, f.Year)))], [.. wanted.Distinct()]);
     }
+
+    private static bool IsWatchlist(string? name) => name?.Contains("watchlist", StringComparison.OrdinalIgnoreCase) == true;
+
+    /// <summary>The same rows as what was watched, but of titles to watch: Trakt's say when each was listed, and can name a season or episode, which counts as its show.</summary>
+    private static void Wanted(byte[] file, bool csv, List<WantedElsewhere> wanted, TimeZoneInfo zone)
+    {
+        if (csv)
+        {
+            var rows = new List<WatchedElsewhere>();
+            Csv(file, rows, zone);
+            wanted.AddRange(rows.Select(r => new WantedElsewhere(false, r.Title, r.Year, null, null)));
+            return;
+        }
+        using var doc = JsonDocument.Parse(Text(file));
+        if (doc.RootElement.ValueKind != JsonValueKind.Array) return;
+        foreach (var row in doc.RootElement.EnumerateArray())
+            if (row.ValueKind == JsonValueKind.Object && (Object(row, "movie") ?? Object(row, "show")) is { } title)
+            {
+                var ids = Object(title, "ids");
+                wanted.Add(new(Object(row, "movie") is null, Name(title), Number(title, "year") ?? 0, ids is { } i ? Number(i, "tmdb") : null, ids is { } j ? Number(j, "tvdb") : null));
+            }
+    }
+
+    private static string Name(JsonElement title) => title.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "?";
+    private static JsonElement? Object(JsonElement of, string name) => of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v : null;
+    private static int? Number(JsonElement of, string name) => of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
 
     private static string Text(byte[] file) => Encoding.UTF8.GetString(file).TrimStart('\uFEFF');
 
@@ -70,12 +104,10 @@ public static class HistoryFile
         void Add(JsonElement title, int? season, int episode, DateTime at)
         {
             var ids = Object(title, "ids");
-            found.Add(new(title.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String ? t.GetString()! : "?", Number(title, "year") ?? 0,
+            found.Add(new(Name(title), Number(title, "year") ?? 0,
                 ids is { } i ? Number(i, "tmdb") : null, ids is { } j ? Number(j, "tvdb") : null, season, episode, at));
         }
-        static JsonElement? Object(JsonElement of, string name) => of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v : null;
         static IEnumerable<JsonElement> List(JsonElement of, string name) => of.ValueKind == JsonValueKind.Object && of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Array ? v.EnumerateArray() : [];
-        static int? Number(JsonElement of, string name) => of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var n) ? n : null;
         static DateTime? At(JsonElement of, string name) => of.ValueKind == JsonValueKind.Object && of.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String && v.TryGetDateTimeOffset(out var at) ? at.UtcDateTime : null;
     }
 

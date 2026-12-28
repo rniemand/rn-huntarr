@@ -56,6 +56,8 @@ public sealed class User
     /// <summary>USERS-44: how others know it at a glance: names the UI has a colour and a picture for; empty: its first letter.</summary>
     public string Colour { get; set; } = "";
     public string Icon { get; set; } = "";
+    /// <summary>MEDIA-93: the others see on a title's page that this account gave it a thumb up.</summary>
+    public bool ShowsThumbs { get; set; }
 
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }

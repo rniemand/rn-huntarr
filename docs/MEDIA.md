@@ -96,7 +96,7 @@ In `docs/SPEC.md`, §30.
 | `GET, POST /api/media/{id}/watched-with/{item}` | MEDIA-87: who can be told that they watched it too, and telling `{users}`. |
 | `POST /api/messages/{message}/reply {what}` | MEDIA-89: answers a recommendation, once. |
 | `GET, POST /api/media/moments`, `DELETE …/{id}`, `POST …/{id}/restore` | WATCH-65. |
-| `POST /api/media/history/import?name=&save=` | MEDIA-90: the export as body; without `save=true` it only says what it would do. |
+| `POST /api/media/history/import?name=&save=&list=` | MEDIA-90: the export as body; without `save=true` it only says what it would do; `list=true` also puts its watchlist on My List (MEDIA-96). |
 | `GET /api/media/requests/suggestions?kind=` | REQ-21. |
 | `/api/media/lists`, `/api/media/{instance}/lists/{list_id}/{item_id}` | MEDIA-47. |
 | `PUT, DELETE /api/media/{instance}/continue/{item_id}` | MEDIA-06's remove, and its Undo: a movie's or a show's id. |

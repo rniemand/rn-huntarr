@@ -1584,6 +1584,11 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("name");
 
+                    b.Property<string>("Rules")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("rules");
+
                     b.Property<bool>("Shared")
                         .HasColumnType("INTEGER")
                         .HasColumnName("shared");
@@ -2930,6 +2935,10 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("security_stamp");
+
+                    b.Property<bool>("ShowsThumbs")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("shows_thumbs");
 
                     b.Property<long>("TotpLastStep")
                         .HasColumnType("INTEGER")

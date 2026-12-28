@@ -1,7 +1,9 @@
+import type { Reaction } from './reactions';
+
 // WATCH-45: the player follows the room's clock. What it should do is worked out here, apart from the browser.
 export interface RoomState {
   code: string; version: number; app: 'sonarr' | 'radarr'; instance_id: string; item_id: number; title: string;
-  paused: boolean; running: boolean; position: number; members: { name: string; waiting: boolean }[];
+  paused: boolean; running: boolean; position: number; members: { name: string; waiting: boolean }[]; reactions: Reaction[];
 }
 /** What was heard last; at: when, in seconds of this browser's own clock. */
 export interface Heard { state: RoomState; at: number }

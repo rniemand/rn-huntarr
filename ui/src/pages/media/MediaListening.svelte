@@ -34,9 +34,10 @@
 
 <MediaHeader>
   <div class="page-head"><h1>Your listening</h1>
+    <div class="tools">{#if data?.years.length}<a href={`/media/year?year=${data.year}`}>Your {data.year}</a>{/if}
     {#if data && data.years.length > 1}
       <select aria-label="Year" value={data.year} onchange={(e) => load(Number(e.currentTarget.value))}>{#each data.years as y (y)}<option value={y}>{y}</option>{/each}</select>
-    {/if}
+    {/if}</div>
   </div>
   {#if error}
     <LoadError text={error} retry={() => load()} />

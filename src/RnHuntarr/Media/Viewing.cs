@@ -7,8 +7,8 @@ namespace RnHuntarr.Media;
 /// <summary>MEDIA-41: a movie or show and how long it was watched; Episodes: how many different ones, 0 for a movie.</summary>
 public sealed record ViewingTitle(string Kind, Guid InstanceId, int Id, string Title, string? Poster, double Seconds, int Episodes);
 public sealed record ViewingGenre(string Name, double Seconds);
-/// <summary>Months: the seconds of each, January first; Movies and Episodes: how many different ones were watched. Years: those with something, the last first.</summary>
-public sealed record ViewingYear(int Year, List<int> Years, double Seconds, int Movies, int Episodes, double[] Months, List<ViewingTitle> Titles, List<ViewingGenre> Genres, List<MediaUnreachable> Unreachable);
+/// <summary>Streak: MEDIA-95: the most days in a row with something. Months: the seconds of each, January first; Movies and Episodes: how many different ones were watched. Years: those with something, the last first.</summary>
+public sealed record ViewingYear(int Year, List<int> Years, double Seconds, int Movies, int Episodes, double[] Months, List<ViewingTitle> Titles, List<ViewingGenre> Genres, List<MediaUnreachable> Unreachable, int Streak = 0);
 
 /// <summary>MEDIA-41: what an account watched in a year.</summary>
 public static class Viewing
@@ -20,6 +20,18 @@ public static class Viewing
     /// <summary>How long was watched between two saved places: what went by on the clock, but no more than the video moved on, so a pause and a skip count for nothing extra.</summary>
     public static double Between(double before, DateTime at, double after, DateTime now) =>
         (now - at).TotalSeconds is > 0 and <= Silence and var passed && after > before ? Math.Min(passed, after - before) : 0;
+
+    /// <summary>MEDIA-95: the most days in a row.</summary>
+    public static int Streak(IEnumerable<DateOnly> days)
+    {
+        var (most, run, last) = (0, 0, -2);
+        foreach (var day in days.Select(d => d.DayNumber).Distinct().Order())
+        {
+            run = day == last + 1 ? run + 1 : 1;
+            (most, last) = (Math.Max(most, run), day);
+        }
+        return most;
+    }
 
     /// <summary>What was timed, and of what never was (from before MEDIA-41, or watched in Plex) its length or place, on the day it was last watched. Marked by hand: neither.</summary>
     public static List<WatchedTime> All(IEnumerable<WatchedTime> timed, IEnumerable<WatchProgress> progress, IEnumerable<PastViewing> past, TimeZoneInfo zone)
@@ -73,7 +85,7 @@ public static class Viewing
                 [.. titles.Select(t => t.Title).OrderByDescending(t => t.Seconds).Take(Most)],
                 [.. titles.SelectMany(t => t.Genres.Distinct().Select(g => (Genre: g, t.Title.Seconds))).GroupBy(g => g.Genre).Select(g => new ViewingGenre(g.Key, g.Sum(x => x.Seconds)))
                     .OrderByDescending(g => g.Seconds).ThenBy(g => g.Name, StringComparer.Ordinal).Take(Most)],
-                MediaEndpoints.Unreachable(ctx.Response, read));
+                MediaEndpoints.Unreachable(ctx.Response, read), Streak(these.Select(t => t.Day)));
 
             static int Different(IEnumerable<WatchedTime> rows) => rows.Select(t => (t.InstanceId, t.ItemId)).Distinct().Count();
         });

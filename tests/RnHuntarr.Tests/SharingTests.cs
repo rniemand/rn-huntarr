@@ -162,18 +162,19 @@ public sealed class SharingTests : IAsyncLifetime
             ("watched.csv", "Date,Name,Year,Letterboxd URI\n2024-02-03,\"Me, \"\"You\"\"\",2012,https://x\n2023-05-06,Up,2009,https://y"),
             ("watchlist.csv", "Date,Name,Year,Letterboxd URI\n2023-05-06,Alien,1979,https://z"),
             ("deleted/diary.csv", "Date,Name,Year,Letterboxd URI,Rating,Rewatch,Tags,Watched Date\n2024-02-03,Coco,2017,https://x,4,,,2024-02-01")), "export.zip", utc);
-        Assert.Equal([("Me, \"You\"", 2012, new DateTime(2024, 2, 1, 12, 0, 0)), ("Up", 2009, new DateTime(2023, 5, 6, 12, 0, 0))], letterboxd.Select(w => (w.Title, w.Year, w.At)));
+        Assert.Equal([("Me, \"You\"", 2012, new DateTime(2024, 2, 1, 12, 0, 0)), ("Up", 2009, new DateTime(2023, 5, 6, 12, 0, 0))], letterboxd.Watched.Select(w => (w.Title, w.Year, w.At)));
 
         var trakt = HistoryFile.Read(Encoding.UTF8.GetBytes("""
             [{"watched_at": "2024-01-02T20:00:00.000Z", "type": "movie", "movie": {"title": "Up", "year": 2009, "ids": {"tmdb": 14160}}},
              {"last_watched_at": "2024-01-03T20:00:00Z", "show": {"title": "Bluey", "ids": {"tvdb": 353546}}, "seasons": [{"number": 1, "episodes": [{"number": 2, "last_watched_at": "2024-01-03T20:00:00Z"}]}]},
              {"rated_at": "2024-01-02T20:00:00Z", "rating": 8, "movie": {"title": "Alien", "ids": {"tmdb": 348}}}, 5, {"movie": 3}]
             """), "history.json", utc);
-        Assert.Equal([("Up", 14160, null, null, 0), ("Bluey", null, 353546, 1, 2)], trakt.Select(w => (w.Title, w.TmdbId, w.TvdbId, w.Season, w.Episode)));
-        Assert.Equal((new DateTime(2024, 1, 2, 20, 0, 0), DateTimeKind.Utc), (trakt[0].At, trakt[0].At.Kind));
+        Assert.Equal([("Up", 14160, null, null, 0), ("Bluey", null, 353546, 1, 2)], trakt.Watched.Select(w => (w.Title, w.TmdbId, w.TvdbId, w.Season, w.Episode)));
+        Assert.Equal((new DateTime(2024, 1, 2, 20, 0, 0), DateTimeKind.Utc), (trakt.Watched[0].At, trakt.Watched[0].At.Kind));
 
         foreach (var bad in new byte[][] { [], "hello"u8.ToArray(), "PK broken"u8.ToArray(), "[{"u8.ToArray() }) Assert.Throws<FormatException>(() => HistoryFile.Read(bad, "x", utc));
-        Assert.Throws<FormatException>(() => HistoryFile.Read("Date,Name,Year\n2023-05-06,Alien,1979"u8.ToArray(), "watchlist.csv", utc));
+        Assert.Equal([new(false, "Alien", 1979, null, null)], letterboxd.Wanted); // MEDIA-96
+        Assert.Single(HistoryFile.Read("Date,Name,Year\n2023-05-06,Alien,1979"u8.ToArray(), "watchlist.csv", utc).Wanted);
     }
 
     [Fact]

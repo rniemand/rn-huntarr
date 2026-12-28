@@ -11,7 +11,7 @@ public static partial class UserAccess
 
     public static readonly IReadOnlySet<string> OpenToUsers = new HashSet<string>
     {
-        "GET /api/user", "GET /api/accounts", "PUT /api/user/look", "PUT /api/user/username", ChangePassword, "POST /api/user/2fa/setup", "POST /api/user/2fa/verify", "POST /api/user/2fa/disable",
+        "GET /api/user", "GET /api/accounts", "PUT /api/user/look", "GET /api/user/thumbs", "PUT /api/user/thumbs", "PUT /api/user/username", ChangePassword, "POST /api/user/2fa/setup", "POST /api/user/2fa/verify", "POST /api/user/2fa/disable",
         "GET /api/user/sessions", "DELETE /api/user/sessions", "DELETE /api/user/sessions/{sessionId}", "GET /api/user/passkeys", "POST /api/user/passkeys", "POST /api/user/passkeys/challenge", "DELETE /api/user/passkeys/{passkeyId}", "GET /api/user/tv/{code}", "POST /api/user/tv/{code}", // AUTH-08, 09
         "GET /api/prefs", "PUT /api/prefs",
         "GET /api/search", "GET /api/songs", $"GET {I}/cover/{{**path}}",
@@ -47,7 +47,7 @@ public static partial class UserAccess
         "GET /api/phone-videos", "DELETE /api/phone-videos/{videoId}", $"POST {I}/videofiles/{{fileId}}/phone", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}", $"GET {I}/videofiles/{{fileId}}/phone/{{videoId}}/subtitles", // MEDIA-74
         "GET /api/media/picks", "POST /api/media/picks", "POST /api/media/picks/{code}/join", "GET /api/media/picks/{code}", "POST /api/media/picks/{code}/vote", "POST /api/media/picks/{code}/again", "POST /api/media/picks/{code}/watch", "DELETE /api/media/picks/{code}/members/{member}", // MEDIA-77
         "GET /api/media/invite/{what}/{code}", "POST /api/media/invite/{what}/{code}", // MEDIA-83
-        "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "GET /api/watch-together/{code}/events",
+        "GET /api/watch-together", "POST /api/watch-together", "POST /api/watch-together/{code}", "POST /api/watch-together/{code}/react", "GET /api/watch-together/{code}/events",
         "GET /api/media/moments", "POST /api/media/moments", "DELETE /api/media/moments/{momentId}", "POST /api/media/moments/{momentId}/restore", // WATCH-65
         "POST /api/media/history/import", // MEDIA-90
         "GET /api/listen-together", "POST /api/listen-together", "POST /api/listen-together/{code}", "GET /api/listen-together/{code}/events", // PLAY-47

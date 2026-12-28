@@ -1,9 +1,10 @@
 // MEDIA-47: lists with a name, next to My List: this account's and those others share.
 import { get } from './api';
+import type { ListRules } from './autoList';
 import { sharingText } from './sharing';
 
-/** owner: whose shared list it is; null for your own. items: in its own order when it has one (MEDIA-68), else the last added first. */
-export interface NamedList { id: number; name: string; shared: boolean; shared_with: number[] | null; owner: string | null; ordered: boolean; items: { instance_id: string; item_id: number }[] }
+/** rules: MEDIA-94: it fills itself. owner: whose shared list it is; null for your own. items: in its own order when it has one (MEDIA-68), else the last added first. */
+export interface NamedList { id: number; name: string; shared: boolean; shared_with: number[] | null; owner: string | null; ordered: boolean; rules: ListRules | null; items: { instance_id: string; item_id: number }[] }
 export const lists = $state<{ list: NamedList[] | null }>({ list: null });
 export const loadLists = async () => void (lists.list = await get<NamedList[]>('/api/media/lists'));
 /** MEDIA-68: what a list plays after this title (its movie or show), or first; null: there is nothing left to watch. list: 0 is My List. */

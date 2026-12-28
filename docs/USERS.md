@@ -81,7 +81,7 @@ All below `/api`; `{i}` is `instances/{id}`.
 | For | Endpoints |
 |-----|-----------|
 | Preferences | `GET, PUT prefs` |
-| Names and looks | `GET accounts`, `PUT user/look` |
+| Names and looks | `GET accounts`, `PUT user/look`, `GET, PUT user/thumbs` |
 | Listening together | `GET, POST listen-together`, `POST listen-together/{code}`, `GET listen-together/{code}/events` |
 | Moments and history from elsewhere | `GET, POST media/moments`, `DELETE media/moments/{moment}`, `POST media/moments/{moment}/restore`, `POST media/history/import` |
 | Their sign-in | `GET auth/accounts`, `POST auth/switch`; `GET, DELETE user/sessions`, `DELETE user/sessions/{session}`; `GET, POST user/passkeys`, `POST user/passkeys/challenge`, `DELETE user/passkeys/{passkey}`; `GET, POST user/tv/{code}` |

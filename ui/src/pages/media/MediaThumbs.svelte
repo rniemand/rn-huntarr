@@ -6,6 +6,7 @@
   import Count from '../../components/Count.svelte';
   import IconButton from '../../components/IconButton.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import ShowThumbs from '../../components/media/ShowThumbs.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
   import MediaUnreachable from '../../components/media/MediaUnreachable.svelte';
 
@@ -48,6 +49,7 @@
 
 <MediaHeader>
   <h1>Your thumbs</h1>
+  <ShowThumbs />
   <MediaUnreachable list={data?.unreachable} />
   {#if error}
     <LoadError text={error} retry={load} />

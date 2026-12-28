@@ -2,6 +2,12 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.323', date: '2026-12-28', title: 'Your year', text: 'What you watched and heard this year, with your favourites, and a picture of it to share.', link: ['/media/year', 'Look back'] },
+  { version: '0.2.323', date: '2026-12-28', title: 'Lists that fill themselves', text: 'Say what you like, such as short comedies you haven’t watched, and the list keeps itself up to date.', link: ['/media/list', 'Lists'] },
+  { version: '0.2.323', date: '2026-12-28', title: 'React while watching together', text: 'Tap a face above the controls and it floats over everyone’s picture.' },
+  { version: '0.2.323', date: '2026-12-28', title: 'Who liked it?', text: 'A title’s page shows who else here liked it. Choose on the Account page whether others see your thumbs.', link: ['/user', 'Account'] },
+  { version: '0.2.323', date: '2026-12-28', title: 'Your watchlist comes along', text: 'Import on the History page also puts your Trakt or Letterboxd watchlist on My List, and lets you ask for what isn’t here.', link: ['/media/history', 'History'] },
+  { version: '0.2.323', date: '2026-12-28', title: 'Albums without gaps', text: 'Songs of one album now run on into each other. Not on iPhones and iPads.' },
   { version: '0.2.322', date: '2026-12-28', title: 'Listen together', text: 'Hear the same music as others, in step, each on your own device. Everyone can add songs. It is in the player’s ⋮ menu.', link: ['/media/listen', 'Listen together'] },
   { version: '0.2.322', date: '2026-12-28', title: 'Bring your history along', text: 'Import on the History page takes your export from Trakt or Letterboxd and marks what you watched as watched.', link: ['/media/history', 'Watch history'] },
   { version: '0.2.322', date: '2026-12-28', title: 'Save a moment', text: 'Press R in the player, or More on a phone, to keep that place with a note. Find it again on the title’s page or under History.', link: ['/media/moments', 'Your moments'] },
