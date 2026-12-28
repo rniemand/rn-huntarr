@@ -53,7 +53,7 @@ public sealed record MediaArtists(List<MediaArtist> Artists, List<MediaUnreachab
 /// <summary>MEDIA-36: Added: when Lidarr got to know it.</summary>
 public sealed record MediaAlbumCard(Guid InstanceId, string? InstanceName, int Id, string Title, int ArtistId, string Artist, string? Cover, DateTimeOffset? Added);
 public sealed record MediaAlbums(List<MediaAlbumCard> Added, List<MediaAlbumCard> Recent, List<MediaAlbumCard> Most, List<MediaUnreachable> Unreachable);
-public sealed record MediaArtistPage(int Id, string Name, string? Overview, string? Poster, List<MediaArtistAlbum> Albums);
+public sealed record MediaArtistPage(int Id, string Name, string? Overview, string? Poster, List<MediaArtistAlbum> Albums, List<string> Genres);
 public sealed record MediaArtistAlbum(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, int Songs);
 public sealed record MediaAlbumPage(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, int ArtistId, string Artist, List<MediaSong> Songs);
 public sealed record MediaSong(int Id, int FileId, int Disc, string? Number, string? Title, int Duration);
@@ -531,7 +531,7 @@ public static class MediaEndpoints
                 var a = artist.Result.Value;
                 return Results.Ok(new MediaArtistPage(a.Id, a.ArtistName, a.Overview, SearchIndex.Cover(id, a.Images, "poster"),
                     [.. albums.Result.Value.Where(x => x.Statistics?.TrackFileCount > 0).OrderByDescending(x => x.ReleaseDate).ThenBy(x => x.Title, StringComparer.OrdinalIgnoreCase)
-                        .Select(x => new MediaArtistAlbum(x.Id, x.Title, x.AlbumType, x.ReleaseDate, SearchIndex.Cover(id, x.Images, "cover"), x.Statistics!.TrackFileCount))]));
+                        .Select(x => new MediaArtistAlbum(x.Id, x.Title, x.AlbumType, x.ReleaseDate, SearchIndex.Cover(id, x.Images, "cover"), x.Statistics!.TrackFileCount))], a.Genres ?? []));
             }, item: "artist"));
 
         // USERS-28: its files say whose album it is, so it and the artist come from what the artist's page keeps.

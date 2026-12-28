@@ -442,6 +442,12 @@ dialog.modal .close { min-height: 0; background: none; border: none; font-size: 
   table.stack td.full { flex-basis: 100%; }
   table.stack td[data-label]::before { content: attr(data-label) ' '; color: var(--muted); }
   table.stack td:has(> label.check) { display: flex; align-items: center; gap: 0.35rem; }
+  /* .headed keeps the headings, which sort and select; a row's tick box is beside its title, its buttons come last */
+  table.stack.headed thead { display: block; }
+  table.stack.headed th { padding: 0; border: none; width: auto; }
+  table.stack.headed th[aria-label]:empty { display: none; }
+  table.stack.headed td:is(.act, .tick) ~ td.primary { flex: 1 1 calc(100% - 3rem); }
+  table.stack.headed td:is(.play, .row-actions, .row-action) { order: 1; flex-basis: 100%; text-align: left; }
 }
 @media (min-width: 601px) { .sab td.name { word-break: break-word; min-width: 12rem; } .sab td.progress { min-width: 9rem; } } /* stacked below (MOB-10) */
 .sab details summary { cursor: pointer; color: var(--muted); }

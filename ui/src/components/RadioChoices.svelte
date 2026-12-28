@@ -5,19 +5,19 @@
   import LoadError from './LoadError.svelte';
 
   // PLAY-33: the radios to start from a song: its artist's, and one per genre Lidarr gives it. Says what went wrong itself: the
-  // pop-out player shows it too, and toasts are in the main window.
-  let { track, onstart }: { track: QueueItem; onstart: () => void } = $props();
+  // pop-out player shows it too, and toasts are in the main window. from: as startRadio's; known: an artist's own genres, without a song.
+  let { track, from, known, onstart }: { track: Pick<QueueItem, 'instanceId' | 'artistId' | 'artist' | 'trackId'>; from?: QueueItem | null; known?: string[]; onstart: () => void } = $props();
 
-  const url = $derived(track.trackId != null ? `/api/instances/${track.instanceId}/songs/${track.trackId}/genres` : null);
+  const url = $derived(!known && track.trackId != null ? `/api/instances/${track.instanceId}/songs/${track.trackId}/genres` : null);
   let tries = $state(0);
-  const genres = $derived.by(() => { void tries; return url ? get<string[]>(url) : Promise.resolve([]); });
+  const genres = $derived.by(() => { void tries; return url ? get<string[]>(url) : Promise.resolve(known ?? []); });
   let busy = $state(false);
   let error = $state('');
 
   async function start(name: string, filter: Pick<Picked, 'genre' | 'artistId' | 'what'>) {
     [busy, error] = [true, ''];
     try {
-      if (await startRadio({ instanceId: track.instanceId, ...filter }, name)) onstart();
+      if (await startRadio({ instanceId: track.instanceId, ...filter }, name, from)) onstart();
       else error = `No songs found for ${name} radio. RnHuntarr may still be recording this Lidarr's songs.`;
     } catch (e) {
       error = message(e);
@@ -39,7 +39,7 @@
     <li class="muted small" role="status">Loading the genres…</li>
   {:then names}
     {#each names as name (name)}{@render choice(icons.genre, name, 'Genre', () => start(name, { genre: name, what: `${name} songs` }))}{:else}
-      <li class="muted small">No genres are known for this song.</li>
+      <li class="muted small">No genres are known for this {known ? 'artist' : 'song'}.</li>
     {/each}
   {:catch e}
     <li><LoadError small text={message(e)} retry={() => { tries++; }} /></li>

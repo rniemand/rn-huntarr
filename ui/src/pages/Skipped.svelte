@@ -46,7 +46,7 @@
       <span class="muted small" role="status">{query.trim() ? `${formatCount(shown.length)} of ` : ''}{formatCount(rows.length)} {rows.length === 1 ? kind.slice(0, -1) : kind}</span>
     </div>
     <div class="card table-wrap">
-      <table>
+      <table class="stack headed">
         <thead><tr>
           {#each columns as [c, label] (c)}
             <th aria-sort={sort !== c ? 'none' : desc ? 'descending' : 'ascending'}><button type="button" class="link" onclick={() => sortBy(c)}>{label}</button></th>
@@ -55,9 +55,9 @@
         <tbody>
           {#each shown as r (r.key)}
             <tr>
-              <td><a href={r.href}>{r.name || (albums ? 'Album' : 'Artist')}</a></td>
+              <td class="primary"><a href={r.href}>{r.name || (albums ? 'Album' : 'Artist')}</a></td>
               {#if albums}<td><a href={r.artistHref}>{r.artist}</a></td>{/if}
-              <td class="muted">{date(r.at)}</td>
+              <td class="muted" data-label="Skipped">{date(r.at)}</td>
               <td class="row-actions">
                 <IconButton plain icon={icons.clear} text="Remove" label={`Stop skipping ${r.name}`} onclick={r.remove} />
               </td>

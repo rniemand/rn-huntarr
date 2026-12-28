@@ -27,7 +27,7 @@ export interface ArtistAlbum { id: number; title: string; type: string | null; r
 /** MEDIA-36 */
 export interface AlbumCard { instance_id: string; instance_name: string | null; id: number; title: string; artist_id: number; artist: string; cover: string | null; added: string | null }
 export interface MediaAlbums { added: AlbumCard[]; recent: AlbumCard[]; most: AlbumCard[]; unreachable: Unreachable[] }
-export interface ArtistPage { id: number; name: string; overview: string | null; poster: string | null; albums: ArtistAlbum[] }
+export interface ArtistPage { id: number; name: string; overview: string | null; poster: string | null; albums: ArtistAlbum[]; genres: string[] }
 export interface MediaSong { id: number; file_id: number; disc: number; number: string | null; title: string | null; duration: number } // ms
 export interface AlbumPage extends Omit<ArtistAlbum, 'songs'> { artist_id: number; artist: string; songs: MediaSong[] }
 

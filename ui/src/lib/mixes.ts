@@ -5,7 +5,9 @@ import { shufflePlay, toItem, type SavedTrack } from './savedTracks';
 import { toast } from './toast.svelte';
 
 export interface MixCard { key: string; name: string; about: string; songs: number; covers: string[] }
-export interface ArtistMore { played: SavedTrack[]; similar: MediaArtist[] }
+export interface ArtistMore { played: SavedTrack[]; similar: MediaArtist[]; missing: MissingAlbum[] }
+/** REQ-31: wanted: Lidarr looks for it already. */
+export interface MissingAlbum { id: number; title: string; type: string | null; release_date: string | null; cover: string | null; mbid: string; wanted: boolean; asked: boolean }
 
 /** A new pick each time. */
 export async function playMix(mix: MixCard) {

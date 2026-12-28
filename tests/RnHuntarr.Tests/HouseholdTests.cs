@@ -542,6 +542,10 @@ public sealed class HouseholdTests : IAsyncLifetime
                  {"id": 3, "artistName": "Bach", "foreignArtistId": "24f1766e-9635-4d58-a4d4-9413f9f98a4c", "genres": ["Classical"], "statistics": {"trackFileCount": 9}}]
                 """),
             "track" => Json("[" + string.Join(",", path.Split("trackIds=").Skip(1).Select(p => int.Parse(p.TrimEnd('&'))).Select(id => $$"""{"id": {{id}}, "title": "Song {{id}}", "albumId": 1, "artistId": 1, "hasFile": true, "trackFileId": {{id}} }""")) + "]"),
+            "album" => Json("""
+                [{"id": 1, "artistId": 1, "title": "Dummy", "albumType": "Album", "monitored": true, "foreignAlbumId": "76df3287-6cda-33eb-8e9a-044b5e15ffdd", "statistics": {"trackFileCount": 9}},
+                 {"id": 2, "artistId": 1, "title": "Third", "albumType": "Album", "monitored": false, "foreignAlbumId": "11111111-6cda-33eb-8e9a-044b5e15ffdd", "statistics": {"trackFileCount": 0}}]
+                """),
             var p when p.Contains("similar-artists") => Json(path.Contains("b9545342") ? "[]" : """[{"artist_mbid": "24F1766E-9635-4D58-A4D4-9413F9F98A4C", "name": "Bach", "score": 9}]"""),
             _ => Json("[]"),
         });
@@ -566,6 +570,7 @@ public sealed class HouseholdTests : IAsyncLifetime
         Assert.Equal(["unheard 24"], (await Send(_kid, "GET", "/api/media/mixes")).Body!.AsArray().Select(m => $"{m!["key"]} {m["songs"]}"));
 
         var more = (await Send(_anna, "GET", $"/api/media/{lidarr}/artists/1/more")).Body!;
+        Assert.Equal(("Third", false, false), Assert.Single(more["missing"]!.AsArray().Select(a => ((string)a!["title"]!, (bool)a["wanted"]!, (bool)a["asked"]!)))); // REQ-31
         Assert.Equal([2, 1], more["played"]!.AsArray().Select(t => (int)t!["track_id"]!));
         Assert.Equal("Bach", (string)Assert.Single(more["similar"]!.AsArray())!["name"]!);
         Assert.Equal("Portishead", (string)Assert.Single((await Send(_anna, "GET", $"/api/media/{lidarr}/artists/2/more")).Body!["similar"]!.AsArray(), a => (int)a!["id"]! == 1)!["name"]!);

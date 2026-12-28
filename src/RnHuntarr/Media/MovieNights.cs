@@ -13,6 +13,7 @@ public sealed record NightGuest(string Name, bool? Coming);
 public sealed record NightOut(long Id, string Kind, Guid InstanceId, int ItemId, string Title, string Note, DateTimeOffset At, string Host, bool Mine, bool? Coming, List<NightGuest> Guests, bool Open);
 public sealed record NightBody(Guid InstanceId, int ItemId, DateTimeOffset At, List<int>? Users, string? Note);
 public sealed record NightAnswer(bool? Coming);
+public sealed record NightChange(DateTimeOffset At, string? Note);
 
 /// <summary>MEDIA-99: watching together, planned. The room (WATCH-45) is made when the first one presses Start; which it is, is kept in memory.</summary>
 public sealed class MovieNights(Together rooms, TimeProvider clock)
@@ -79,8 +80,7 @@ public sealed class MovieNights(Together rooms, TimeProvider clock)
             LibraryEndpoints.With(null, body.InstanceId, db, arr, ct, async (client, i) =>
             {
                 var (user, now, at, note) = (LikeEndpoints.UserId(ctx), clock.GetUtcNow().UtcDateTime, body.At.UtcDateTime, body.Note?.Trim() ?? "");
-                if (at < now - TimeSpan.FromMinutes(1) || at > now.AddDays(MaxDays)) return Bad("at", "Pick a day and time from now on, at most a year ahead.");
-                if (note.Length > MaxNote) return Bad("note", $"At most {MaxNote} characters.");
+                if (Wrong(at, note, now) is { } wrong) return wrong;
                 if (i.App == ArrApp.Lidarr || await Inbox.Title(ctx, cache, i, client, body.ItemId, false, ct) is not { } title) return Results.NotFound(); // its name comes from the *arr
                 var others = await Inbox.Others(db, ctx, Inbox.Sees(title, ages.Of(i.Id, body.ItemId)), ct);
                 var to = (body.Users ?? []).Distinct().Where(u => others.Exists(o => o.Id == u)).ToList();
@@ -112,6 +112,23 @@ public sealed class MovieNights(Together rooms, TimeProvider clock)
             return Results.NoContent();
         });
 
+        // Another time, or another note. Who said yes still comes, and is told; who said no is asked again, as it may suit them now.
+        app.MapPut("/api/media/nights/{nightId:long}", async (long nightId, NightChange body, HttpContext ctx, HuntarrDb db, WebPush push, TimeProvider clock, CancellationToken ct) =>
+        {
+            var (user, now, at, note) = (LikeEndpoints.UserId(ctx), clock.GetUtcNow().UtcDateTime, body.At.UtcDateTime, body.Note?.Trim() ?? "");
+            if (await db.MovieNights.SingleOrDefaultAsync(n => n.Id == nightId && n.UserId == user, ct) is not { } night || night.At <= now - Over) return Gone();
+            var moved = Math.Abs((at - night.At).TotalMinutes) >= 1; // the page's field has whole minutes
+            if (Wrong(moved ? at : now, note, now) is { } wrong) return wrong;
+            night.Note = note;
+            if (moved) (night.At, night.Reminded) = (at, at <= now + Remind);
+            await db.SaveChangesAsync(ct);
+            if (!moved) return Results.NoContent();
+            await db.MovieNightGuests.Where(g => g.NightId == nightId && g.Coming == false).ExecuteUpdateAsync(u => u.SetProperty(g => g.Coming, (bool?)null), CancellationToken.None);
+            var to = await db.MovieNightGuests.Where(g => g.NightId == nightId).Select(g => g.UserId).ToListAsync(CancellationToken.None);
+            await push.Tell(PushKinds.Recommended, to, $"{Name(ctx)} moved {night.Title}", $"Now {When(at, clock)}{(note.Length > 0 ? $". “{note}”" : "")}. Open this if you can't come, or now can.", Page(nightId), user);
+            return Results.NoContent();
+        });
+
         app.MapDelete("/api/media/nights/{nightId:long}", async (long nightId, HttpContext ctx, HuntarrDb db, WebPush push, TimeProvider clock, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
@@ -137,6 +154,9 @@ public sealed class MovieNights(Together rooms, TimeProvider clock)
         });
     }
 
+    private static IResult? Wrong(DateTime at, string note, DateTime now) =>
+        at < now - TimeSpan.FromMinutes(1) || at > now.AddDays(MaxDays) ? Bad("at", "Pick a day and time from now on, at most a year ahead.")
+        : note.Length > MaxNote ? Bad("note", $"At most {MaxNote} characters.") : null;
     private static string Name(HttpContext ctx) => ctx.User.Identity?.Name ?? "Someone";
     private static IResult Bad(string field, string error) => Results.ValidationProblem(new Dictionary<string, string[]> { [field] = [error] });
     private static IResult Error(int status, string error) => Results.Json(new { error }, statusCode: status);

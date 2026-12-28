@@ -56,7 +56,7 @@
 {:else}
   <SongBulk items={items.filter((i) => picker.ids.has(keyOf(i)))} onclear={() => picker.clear()} />
   <div class="card table-wrap">
-    <table>
+    <table class="stack headed">
       <thead><tr><th class="act"><input type="checkbox" checked={order.every((k) => picker.ids.has(k))} onclick={() => (picker.ids = pickPage(picker.ids, order))} aria-label="Select every song shown" /></th><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Played</th></tr></thead>
       <tbody>
         {#each songs as { at, item } (keyOf(item))}
@@ -73,12 +73,12 @@
                 <IconButton plain icon={icons.more} label={`More for ${item.title}`} onclick={(e) => openSongMenu(e, item)} />
               </span>
             </td>
-            <td>{item.title}</td>
+            <td class="primary">{item.title}</td>
             <td>{#if item.artistId != null}<a href={`/lidarr/${item.instanceId}/${item.artistId}`}>{item.artist}</a>{:else}{item.artist}{/if}</td>
             <td><a href={item.albumUrl}>{item.album}</a></td>
             <td class="rate">{#if item.trackId != null}<RatingStars {item} onerror={(text) => toast(text, false)} />{/if}</td>
-            <td class="muted">{#if item.trackId != null}<PlayCount {item} />{/if}</td>
-            <td class="muted">{when(at)}</td>
+            <td class="muted" data-label="Plays">{#if item.trackId != null}<PlayCount {item} />{/if}</td>
+            <td class="muted" data-label="Played">{when(at)}</td>
           </tr>
         {/each}
       </tbody>

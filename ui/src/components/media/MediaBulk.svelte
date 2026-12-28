@@ -6,6 +6,7 @@
   import * as icons from '../../lib/icons';
   import { keyOf, type MediaTitle } from '../../lib/media';
   import { pickPage } from '../../lib/pick';
+  import { isOn, lists, loadLists, type NamedList } from '../../lib/lists.svelte';
   import type { Picker } from '../../lib/pick.svelte';
   import { titles } from '../../lib/titles.svelte';
   import { toast } from '../../lib/toast.svelte';
@@ -13,9 +14,10 @@
   import Count from '../Count.svelte';
   import IconButton from '../IconButton.svelte';
   import Modal from '../Modal.svelte';
+  import Whose from '../Whose.svelte';
 
-  // MEDIA-30: the bar shown while selecting in My Media: marks the ticked titles, or puts them on My List, together.
-  let { picker, shown }: { picker: Picker<string>; shown: MediaTitle[] } = $props(); // shown: only these count as ticked
+  // MEDIA-30: the bar shown while selecting in My Media: marks the ticked titles, or puts them on My List or another one, together. list: the one shown.
+  let { picker, shown, list: here }: { picker: Picker<string>; shown: MediaTitle[]; list?: NamedList } = $props(); // shown: only these count as ticked
 
   const picked = $derived(shown.filter((t) => picker.ids.has(keyOf(t))));
   const count = (n: number) => `${formatCount(n)} title${n === 1 ? '' : 's'}`;
@@ -42,6 +44,27 @@
     const set = (t: MediaTitle, to: boolean) => api(to ? 'PUT' : 'DELETE', `/api/media/${t.instance_id}/list/${t.id}`);
     await batch.run(picked.filter((t) => !!t.listed !== on), (t) => set(t, on), count, on ? 'added to My List' : 'taken off My List', back((t) => set(t, !on)));
     await reread();
+  }
+
+  // MEDIA-47: the lists with a name, but for those that fill themselves
+  let choosing = $state(false);
+  const rereadLists = () => loadLists().catch((e) => toast(message(e), false));
+  async function onList(l: NamedList, on: boolean) {
+    choosing = false;
+    const was = l.items;
+    const set = (t: MediaTitle, to: boolean) => api(to ? 'PUT' : 'DELETE', `/api/media/${t.instance_id}/lists/${l.id}/${t.id}`);
+    const rows = picked.filter((t) => isOn(l, t.instance_id, t.id) !== on);
+    if (!rows.length) return toast(`${picked.length === 1 ? 'It is' : 'They are all'} on ${l.name} already.`);
+    await batch.run(rows, (t) => set(t, on), count, `${on ? 'put on' : 'taken off'} ${l.name}`, async (done) => {
+      try {
+        for (const t of [...done].reverse()) await set(t, !on);
+        if (!on && l.ordered) await put(`/api/media/lists/${l.id}/order`, { items: was }); // each in its place again
+      } catch (e) {
+        toast(message(e), false);
+      }
+      await rereadLists();
+    });
+    await rereadLists();
   }
 
   let asking = $state<boolean | null>(null); // what to mark as; asked about shows, as on a show's page (MEDIA-13)
@@ -83,10 +106,22 @@
       <IconButton labelled icon={icons.reset} text="Not watched" label="Mark the selected titles as not watched" disabled={!picked.length} onclick={() => ask(false)} />
       <IconButton labelled icon={icons.playlistAdd} text="Add to My List" label="Add the selected titles to My List" disabled={!picked.some((t) => !t.listed)} onclick={() => list(true)} />
       <IconButton labelled icon={icons.clear} text="Off My List" label="Take the selected titles off My List" disabled={!picked.some((t) => t.listed)} onclick={() => list(false)} />
+      <IconButton labelled icon={icons.playlist} text="Put on a list…" label="Put the selected titles on a list with a name" disabled={!picked.length} onclick={() => { choosing = true; void rereadLists(); }} />
+      {#if here && !here.rules}<IconButton labelled icon={icons.clear} text="Off this list" label={`Take the selected titles off ${here.name}`} disabled={!picked.length} onclick={() => onList(here, false)} />{/if}
       <button type="button" class="link small" onclick={() => picker.toggle()}>Done</button>
     {/if}
   </div>
 {/if}
+
+<Modal bind:open={choosing} title={`Put ${count(picked.length)} on a list`}>
+  {#if !lists.list}<p role="status"><span class="spinner"></span> Loading…</p>
+  {:else}
+    <div class="lists">
+      {#each lists.list.filter((l) => !l.rules && l.id !== here?.id) as l (l.id)}<button type="button" onclick={() => onList(l, true)}>{l.name}<Whose of={l} /></button>
+      {:else}<p class="muted">{here ? 'There is no other list.' : 'No lists yet.'} Make one with <a href="/media/list">New list</a> on My List.</p>{/each}
+    </div>
+  {/if}
+</Modal>
 
 <Modal bind:open={() => asking !== null, (v) => { if (!v) asking = null; }} title={`Mark as ${asking ? 'watched' : 'not watched'}`}>
   <p>Mark {count(picked.length)} as {asking ? 'watched' : 'not watched'}? For {shows === 1 ? 'the show' : `the ${formatCount(shows)} shows`} that is every {asking ? 'downloaded ' : ''}episode. Where you were in each is forgotten.</p>

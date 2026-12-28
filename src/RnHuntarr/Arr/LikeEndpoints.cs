@@ -16,6 +16,10 @@ public sealed record LikeIn(string? Title, string? Artist, string? Album, int Ar
 public sealed record LikedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
     List<ArrImage>? AlbumImages, DateTime LikedAt);
 public sealed record LikedSongs(List<LikedSong> Tracks, List<string> Errors);
+/// <summary>LIKE-04: a disliked song with what playing it needs now (as a LikedSong).</summary>
+public sealed record DislikedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
+    List<ArrImage>? AlbumImages, DateTime DislikedAt);
+public sealed record DislikedSongs(List<DislikedSong> Tracks, List<string> Errors);
 /// <summary>RATE-03: a rated song with what playing it needs now (as a LikedSong).</summary>
 public sealed record RatedSong(Guid InstanceId, int TrackId, int TrackFileId, string Title, string Artist, string Album, int ArtistId, int AlbumId,
     List<ArrImage>? AlbumImages, int Rating, DateTime RatedAt);
@@ -55,6 +59,14 @@ public static class LikeEndpoints
         Heard(Day(now), 1);
     }
 
+    /// <summary>The likes, the newest first, each with its track as it is now (null: its Lidarr is gone).</summary>
+    internal static async Task<(List<LikedTrack> Likes, List<ResolvedTrack?> Found, List<string> Errors)> Liked(int user, HuntarrDb db, ArrClientFactory arr, CancellationToken ct)
+    {
+        var likes = await db.LikedTracks.AsNoTracking().Where(l => l.UserId == user).OrderByDescending(l => l.LikedAt).ThenByDescending(l => l.Id).ToListAsync(ct);
+        var (found, errors) = await TrackLookup.Resolve(likes.Select(l => new TrackRef(l.InstanceId, l.TrackId, l.ArtistId, l.AlbumId, l.Title, l.Artist, l.Album)).ToList(), db, arr, ct);
+        return (likes, found, errors);
+    }
+
     public static void MapLikeEndpoints(this WebApplication app)
     {
         // Every like on a Lidarr instance that still exists, newest first.
@@ -69,10 +81,7 @@ public static class LikeEndpoints
         // LIKE-02: the Liked songs playlist: every like, newest first, with its current track file and album cover (TrackLookup).
         app.MapGet("/api/likes/tracks", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
         {
-            var user = UserId(ctx);
-            var likes = await db.LikedTracks.AsNoTracking().Where(l => l.UserId == user).OrderByDescending(l => l.LikedAt).ThenByDescending(l => l.Id).ToListAsync(ct);
-            var (found, errors) = await TrackLookup.Resolve(likes.Select(l => new TrackRef(l.InstanceId, l.TrackId, l.ArtistId, l.AlbumId, l.Title, l.Artist, l.Album)).ToList(),
-                db, arr, ct);
+            var (likes, found, errors) = await Liked(UserId(ctx), db, arr, ct);
             return Results.Ok(new LikedSongs(likes.Zip(found).Where(x => x.Second is not null).Select(x =>
             {
                 var t = x.Second!;
@@ -108,6 +117,19 @@ public static class LikeEndpoints
             return db.DislikedTracks.AsNoTracking()
                 .Where(d => d.UserId == user && db.Instances.Any(i => i.Id == d.InstanceId && i.DeletedAt == null))
                 .OrderByDescending(d => d.DislikedAt).ThenByDescending(d => d.Id).ToList();
+        });
+
+        // The same for the Disliked songs page, with what playing them needs now, as Liked songs have it.
+        app.MapGet("/api/dislikes/tracks", async (HttpContext ctx, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+        {
+            var user = UserId(ctx);
+            var dislikes = await db.DislikedTracks.AsNoTracking().Where(d => d.UserId == user).OrderByDescending(d => d.DislikedAt).ThenByDescending(d => d.Id).ToListAsync(ct);
+            var (found, errors) = await TrackLookup.Resolve(dislikes.Select(d => new TrackRef(d.InstanceId, d.TrackId, d.ArtistId, d.AlbumId, d.Title, d.Artist, d.Album)).ToList(), db, arr, ct);
+            return Results.Ok(new DislikedSongs([.. dislikes.Zip(found).Where(x => x.Second is not null).Select(x =>
+            {
+                var t = x.Second!;
+                return new DislikedSong(t.InstanceId, t.TrackId, t.TrackFileId, t.Title, t.Artist, t.Album, t.ArtistId, t.AlbumId, t.AlbumImages, x.First.DislikedAt);
+            })], errors));
         });
 
         // Idempotent, like a like; disliking undoes a like.

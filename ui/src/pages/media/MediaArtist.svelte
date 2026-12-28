@@ -16,6 +16,9 @@
   import IconButton from '../../components/IconButton.svelte';
   import LibraryHead from '../../components/LibraryHead.svelte';
   import LoadError from '../../components/LoadError.svelte';
+  import MissingAlbums from '../../components/media/MissingAlbums.svelte';
+  import Modal from '../../components/Modal.svelte';
+  import RadioChoices from '../../components/RadioChoices.svelte';
   import MediaRow from '../../components/media/MediaRow.svelte';
   import PlayCount from '../../components/PlayCount.svelte';
   import FollowButton from '../../components/media/FollowButton.svelte';
@@ -55,6 +58,7 @@
 
   const allSongs = () => artistSongs(id, artistId, artist!.name, artist!.albums);
   let busy = $state(false);
+  let radio = $state(false); // PLAY-33
   async function play(shuffle: boolean, add = false) {
     busy = true;
     try {
@@ -97,6 +101,7 @@
           <IconButton labelled icon={icons.shuffle} text="Shuffle" label={`Shuffle all of ${name}'s songs`} disabled={busy} onclick={() => play(true)} />
           <!-- QUEUE-20 -->
           <IconButton labelled icon={icons.queue} text="Queue all" label={`Add all of ${name}'s songs to the queue`} disabled={busy} onclick={() => play(false, true)} />
+          <IconButton labelled icon={icons.radio} text="Radio" label={`Start a radio of ${name}, or of one of its genres`} onclick={() => (radio = true)} />
           <AddToPlaylist labelled text="Add to playlist" label={`Add all of ${name}'s songs to a playlist`} songs={async () => (await allSongs()).map((s) => toSaved(s)!)} />
         {/if}
         <FollowButton music {id} itemId={artistId} title={name} />
@@ -107,6 +112,10 @@
       {/snippet}
     </LibraryHead>
     <FromOthers url={`/media/music/${id}/${artistId}`} />
+    <Modal bind:open={radio} title="Start a radio">
+      <p class="muted small">Random songs, one after another. They replace the queue.</p>
+      <RadioChoices track={{ instanceId: id, artistId: Number(artistId), artist: name }} from={null} known={artist.genres} onstart={() => (radio = false)} />
+    </Modal>
     {#if more?.played.length}
       <h2>Your most played</h2>
       <ol class="played">
@@ -138,12 +147,18 @@
     {:else}
       <p class="muted">Nothing of {name} is downloaded.</p>
     {/if}
-    {#if more}<MediaRow title="Similar artists" list={more.similar} key={(a) => String(a.id)} card={singer} />{/if}
+    {#if more}
+      <div class="others">
+        <MissingAlbums {id} {artistId} artist={name} albums={more.missing} />
+        <MediaRow title="Similar artists" list={more.similar} key={(a) => String(a.id)} card={singer} />
+      </div>
+    {/if}
   {/if}
 </MediaHeader>
 
 <style>
   .facts { margin: 0; }
+  .others { margin-top: 1.75rem; }
   .played { list-style: none; margin: 0 0 1.5rem; padding: 0; columns: 24rem 2; column-gap: 2rem; }
   .played li { display: flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0; break-inside: avoid; border-bottom: 1px solid var(--border); }
   .played .current strong { color: var(--accent); }

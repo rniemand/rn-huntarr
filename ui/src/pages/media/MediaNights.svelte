@@ -1,7 +1,7 @@
 <script lang="ts">
-  import { api, message, post } from '../../lib/api';
+  import { api, message, post, put } from '../../lib/api';
   import * as icons from '../../lib/icons';
-  import { loadNights, nights, whenOf, type Night } from '../../lib/nights.svelte';
+  import { loadNights, localInput, nights, whenOf, type Night } from '../../lib/nights.svelte';
   import { poller } from '../../lib/poll';
   import { navigate } from '../../lib/router.svelte';
   import { toast } from '../../lib/toast.svelte';
@@ -11,7 +11,7 @@
   import Who from '../../components/Who.svelte';
   import MediaHeader from '../../components/media/MediaHeader.svelte';
 
-  // MEDIA-99: what is planned to watch together: answer, start or call it off. A message opens it with ?night=, which comes first.
+  // MEDIA-99: what is planned to watch together: answer, start, change or call it off. A message opens it with ?night=, which comes first.
   const asked = Number(new URLSearchParams(location.search).get('night'));
   let error = $state('');
   let busy = $state(0);
@@ -36,6 +36,20 @@
     toast(coming ? `You're in. You get a reminder ten minutes before.` : `${n.host} knows you can't come.`);
   });
   const start = (n: Night) => run(n, async () => navigate((await post<{ url: string }>(`/api/media/nights/${n.id}/start`)).url));
+  let changing = $state.raw<Night | null>(null);
+  let [at, least, note] = $state(['', '', '']);
+  function change(n: Night) {
+    const now = localInput(new Date());
+    [changing, at, note] = [n, localInput(new Date(n.at)), n.note];
+    least = at < now ? at : now; // one that has begun can have another note
+  }
+  const save = (n: Night) => run(n, async () => {
+    const moved = at !== localInput(new Date(n.at));
+    await put(`/api/media/nights/${n.id}`, { at: moved ? new Date(at).toISOString() : n.at, note });
+    changing = null;
+    await loadNights();
+    toast(moved ? `Moved ${n.title}: ${whenOf(new Date(at).toISOString())}. Everyone you invited gets a message.` : 'Changed the note.');
+  });
   const callOff = (n: Night) => run(n, async () => {
     await api('DELETE', `/api/media/nights/${n.id}`);
     off = null;
@@ -62,7 +76,8 @@
         </div>
         <div class="buttons">
           {#if n.open && (n.mine || n.coming !== false)}<IconButton labelled tone="primary" icon={icons.play} busy={busy === n.id} onclick={() => start(n)} text="Watch together" label={`Watch ${n.title} together now`} />{/if}
-          {#if n.mine}<button type="button" class="danger" disabled={busy === n.id} aria-label={`Call off ${n.title}`} onclick={() => (off = n)}>Call it off</button>
+          {#if n.mine}<button type="button" disabled={busy === n.id} aria-label={`Change ${n.title}`} onclick={() => change(n)}>Change</button>
+            <button type="button" class="danger" disabled={busy === n.id} aria-label={`Call off ${n.title}`} onclick={() => (off = n)}>Call it off</button>
           {:else}
             <button type="button" class:primary={n.coming === null && !n.open} aria-pressed={n.coming === true} disabled={busy === n.id || n.coming === true} onclick={() => answer(n, true)}>{n.coming ? "You're coming" : "I'm coming"}</button>
             <button type="button" aria-pressed={n.coming === false} disabled={busy === n.id || n.coming === false} onclick={() => answer(n, false)}>{n.coming === false ? "You can't come" : "I can't"}</button>
@@ -78,6 +93,15 @@
 <Modal bind:open={() => off !== null, (v) => { if (!v) off = null; }} title="Call it off">
   <p>Call off <strong>{off?.title}</strong>, {off && whenOf(off.at)}? Everyone who didn't say no gets a message.</p>
   <div class="actions"><button type="button" onclick={() => (off = null)}>Keep it</button> <button type="button" class="danger" disabled={busy !== 0} onclick={() => off && callOff(off)}>Call it off</button></div>
+</Modal>
+
+<Modal bind:open={() => changing !== null, (v) => { if (!v) changing = null; }} title={`Change ${changing?.title ?? ''}`}>
+  <form onsubmit={(e) => { e.preventDefault(); if (changing) void save(changing); }}>
+    <label>When <input type="datetime-local" bind:value={at} min={least} required /></label>
+    <label>Note <input bind:value={note} maxlength="200" placeholder="I bring popcorn (optional)" /></label>
+    <p class="muted small">With another time, everyone you invited gets a message. Who comes, still comes; who couldn't is asked again.</p>
+    <div class="actions"><button type="button" onclick={() => (changing = null)}>Cancel</button> <button class="primary" disabled={busy !== 0 || !at}>Save</button></div>
+  </form>
 </Modal>
 
 <style>

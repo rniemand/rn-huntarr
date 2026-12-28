@@ -31,6 +31,8 @@
   import SongSearch from './SongSearch.svelte';
   import Count from './Count.svelte';
   import { formatCount } from '../lib/count';
+  import { session } from '../lib/session.svelte';
+  import type { WakeUp } from '../lib/wakeUps';
 
 
   // QUEUE-04: one playlist in My Songs' main panel: its songs in a searchable, sortable, paged table. Every change (drag to
@@ -192,17 +194,22 @@
   }
 
   let deleting = $state(false);
+  let wakes = $state(''); // CAST-17: the times that start it
+  function askDelete() {
+    [deleting, wakes] = [true, ''];
+    if (session.mode === 'login') get<{ list: WakeUp[] }>('/api/wake-ups').then(({ list }) => (wakes = list.filter((w) => w.enabled && w.playlist_id === id).map((w) => w.at.slice(0, 5)).join(', '))).catch(() => {});
+  }
   async function deletePlaylist() {
     busy = true;
-    const gone = { name: savedName, tracks: rules ? [] : (rows ?? []).map((r) => savedOf(r.song)), ...(rules && { rules: $state.snapshot(rules) }), ...shareBody(share) };
+    const [was, gone] = [id, savedName]; // id is the page's, which is left by the time of an Undo
     try {
       await api('DELETE', `/api/saved-queues/${id}`);
       deleting = false;
-      // QUEUE-18: Undo makes it again; the page may have been left by then
-      toast(`Deleted “${gone.name}”.`, true, { label: 'Undo', run: async () => {
+      // QUEUE-18: the page may have been left by then
+      toast(`Deleted “${gone}”.`, true, { label: 'Undo', run: async () => {
         try {
-          await post('/api/saved-queues', gone);
-          toast(`“${gone.name}” is back.`);
+          const { name: back } = await post<{ name: string }>(`/api/saved-queues/${was}/restore`);
+          toast(`“${back}” is back.`);
         } catch (e) {
           toast(message(e), false);
         }
@@ -309,7 +316,7 @@
     {#if !owner}
       {#if albums.length}<button type="button" disabled={busy} onclick={() => (covering = true)}>Cover</button>{/if}
       <button type="button" aria-pressed={share.to !== 'me'} disabled={busy} onclick={() => (sharing = { ...share, users: [...share.users] })}>{sharingText({ shared: share.to !== 'me', shared_with: share.to === 'some' ? share.users : [] }) || 'Share'}</button>
-      <button type="button" class="danger" disabled={busy} onclick={() => (deleting = true)}>Delete playlist</button>
+      <button type="button" class="danger" disabled={busy} onclick={askDelete}>Delete playlist</button>
     {/if}
   </form>
   {#each errors as e (e)}<LoadError small text={e} retry={load} />{/each}
@@ -439,6 +446,7 @@
 
 <Modal bind:open={deleting} title="Delete playlist">
   <p>Delete <strong>{savedName}</strong> ({songCount(rows?.length ?? 0)}){share.to === 'me' ? '' : ', also for those it is shared with'}?</p>
+  {#if wakes}<p>You wake up to it at {wakes}. Without it, no music starts then.</p>{/if}
   <div class="actions">
     <button type="button" onclick={() => (deleting = false)}>Cancel</button>
     <button type="button" class="danger" disabled={busy} onclick={deletePlaylist}>Delete</button>

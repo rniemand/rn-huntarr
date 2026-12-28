@@ -12,7 +12,7 @@
 - **Home:** carry on where you left off, what aired in the last two weeks, what's coming in the next two, what's new, your list, and titles like those you watched.
 - **Finished it elsewhere?** The tick on a card in Continue watching marks it as watched; a show moves on to its next episode.
 - **Movies and Shows:** everything you've downloaded as posters, with search, sorting and filters for genre, watched or in progress, 4K, HDR, length, video format, and the language of the sound or subtitles.
-- **Select** several movies or shows to mark them as watched, or put them on My List, in one go.
+- **Select** several movies or shows to mark them as watched, or put them on My List or another list, in one go.
 - **Music:** every artist with something downloaded, and the albums you played last, play most, and got last.
 - **Collections:** film series you have two or more films of, in order, and the films you don't have, to ask for.
 - **Search** at the top finds movies, shows, artists, albums and songs.
@@ -26,7 +26,7 @@
 - **Watch again** on a show's page starts it over from the first episode; the dates stay in your history. A movie just plays again.
 - **Carry on here:** Home shows what your account plays on another device. Press it, and it goes on on this one from the same second. Music does the same.
 - **Share**, under **More** on a title's page, sends its link; whoever opens it needs an account here.
-- **Plan a night**, under **More** on a title's page: pick a day and time and invite others. They say whether they come, everyone gets a reminder ten minutes before, and **Watch together** plays it for all of you in step. It is in the calendar too.
+- **Plan a night**, under **More** on a title's page: pick a day and time and invite others. They say whether they come, everyone gets a reminder ten minutes before, and **Watch together** plays it for all of you in step. **Change** moves it and tells everyone. It is in the calendar too.
 - **Your viewing** (from History) adds up your hours, titles and genres by year. Figures from before v0.2.291 are rough.
 - **Your year** (from Your viewing, or Home in December and January) looks back at what you watched and heard, and makes a picture of it to share.
 - **Play through a list:** **Play** on a list goes from one title to the next. **Order…** sets which comes first.

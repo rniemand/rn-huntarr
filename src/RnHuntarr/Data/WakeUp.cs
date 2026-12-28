@@ -5,7 +5,7 @@ public sealed class WakeUp
 {
     public long Id { get; set; }
     public int UserId { get; set; }
-    public long PlaylistId { get; set; } // a SavedQueue, the account's or shared with it
+    public long PlaylistId { get; set; } // a SavedQueue, the account's or shared with it; 0: its liked songs
     public string DeviceId { get; set; } = "";
     public string DeviceName { get; set; } = "";
     public TimeOnly At { get; set; } // in the server's time

@@ -91,6 +91,7 @@
     sort = column;
     page = 1;
   }
+  const sinceText = $derived(tab === 'unplayed' ? 'Added' : tab === 'kept' || tab === 'leaving' ? 'Last played or added' : 'Last played');
   const ariaSort = (column: string) => (sort !== column ? 'none' : desc ? 'descending' : 'ascending');
 
   // Only what the tab and filters show counts as ticked, so nothing out of sight is deleted.
@@ -221,14 +222,14 @@
       </div>
     {/if}
     <div class="card table-wrap">
-      <table class="small">
+      <table class="small stack headed">
         <thead>
           <tr>
             <th class="tick"><input type="checkbox" checked={paged.length > 0 && paged.every((t) => picked.has(keyOf(t)))} onclick={() => (picked = pickPage(picked, paged.map(keyOf)))}
               aria-label="Select the titles on this page" /></th>
             <th aria-sort={ariaSort('title')}><button type="button" class="link" onclick={() => sortBy('title')}>Title</button></th>
             <th class="num" aria-sort={ariaSort('size')}><button type="button" class="link" onclick={() => sortBy('size')}>Size</button></th>
-            <th aria-sort={ariaSort('since')}><button type="button" class="link" onclick={() => sortBy('since')}>{tab === 'unplayed' ? 'Added' : tab === 'kept' || tab === 'leaving' ? 'Last played or added' : 'Last played'}</button></th>
+            <th aria-sort={ariaSort('since')}><button type="button" class="link" onclick={() => sortBy('since')}>{sinceText}</button></th>
             <th aria-label="Actions"></th>
           </tr>
         </thead>
@@ -236,12 +237,12 @@
           {#each paged as t (keyOf(t))}
             <tr>
               <td class="tick"><input type="checkbox" checked={picked.has(keyOf(t))} onclick={(e) => pick(keyOf(t), e)} aria-label={`Select ${t.title}`} /></td>
-              <td class="title"><a href={open(t)}>{t.title}</a>{t.year ? ` (${t.year})` : ''}
+              <td class="title primary"><a href={open(t)}>{t.title}</a>{t.year ? ` (${t.year})` : ''}
                 <span class="muted">{[t.kind === 'movie' ? 'Movie' : `Show, ${formatCount(t.files)} episode${t.files === 1 ? '' : 's'}`, t.instance_name].filter(Boolean).join(' · ')}</span>
                 {#if t.continuing}<span class="badge warn">New episodes coming</span>{/if}
                 {#if t.leaves_on}<span class="badge warn">Deleted on {onDay(t.leaves_on)}</span>{:else if t.kept_by}<span class="badge">Kept by {t.kept_by}</span>{/if}</td>
               <td class="num">{bytes(t.size)}</td>
-              <td class="muted">{date(t.since)}</td>
+              <td class="muted" data-label={sinceText}>{date(t.since)}</td>
               <td class="row-action">
                 <IconButton icon={t.kept ? icons.restore : icons.keep} text={t.kept ? 'Suggest again' : 'Keep'} label={t.kept ? `Suggest ${t.title} again` : `Keep ${t.title}: don't suggest it again`}
                   busy={keeping === keyOf(t)} disabled={!!keeping || !!batch.progress} onclick={() => keep([t], !t.kept)} />
@@ -301,6 +302,6 @@
   .days { display: flex; flex-direction: column; gap: 0.3rem; }
   .tick { width: 1%; }
   .title { min-width: 11rem; overflow-wrap: anywhere; }
-  .title .muted { display: block; }
+  .title .muted { display: block; font-weight: 400; }
   .names { margin: 0; padding-left: 1.2rem; max-height: 14rem; overflow-y: auto; overflow-wrap: anywhere; }
 </style>

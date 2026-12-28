@@ -163,6 +163,25 @@ public sealed class NightsAndPlayersTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Moving_a_movie_night_asks_again_who_said_no_and_tells_everybody()
+    {
+        var at = _clock.GetUtcNow().AddDays(1);
+        var url = $"/api/media/nights/{(long)(await Send(_anna, "POST", "/api/media/nights", new { instance_id = _radarr, item_id = 2, at, users = new[] { _ids["kid"], _ids[TestApp.Username] } })).Body!["id"]!}";
+        await Send(_kid, "POST", $"{url}/answer", new { coming = true });
+        await Send(_admin, "POST", $"{url}/answer", new { coming = false });
+        async Task<string> Guests() => string.Join(",", (await Send(_anna, "GET", "/api/media/nights")).Body![0]!["guests"]!.AsArray().Select(g => $"{g!["name"]}:{g["coming"]?.ToJsonString()}"));
+        async Task<int> Told() { var n = 0; await Db(async db => n = await db.InboxMessages.CountAsync(m => m.Title == "anna moved Up (2009)")); return n; }
+
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", url, new { at, note = "Bring popcorn" })).Status);
+        Assert.Equal(("kid:true,tester:false", 0), (await Guests(), await Told())); // only the note
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_kid, "PUT", url, new { at, note = "" })).Status);
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(_anna, "PUT", url, new { at = at.AddDays(-3), note = "" })).Status);
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "PUT", url, new { at = at.AddHours(2), note = "Later" })).Status);
+        Assert.Equal(("kid:true,tester:", 2), (await Guests(), await Told()));
+        await Db(async db => Assert.Equal((at.AddHours(2).UtcDateTime, "Later"), await db.MovieNights.Select(n => new ValueTuple<DateTime, string>(n.At, n.Note)).SingleAsync()));
+    }
+
+    [Fact]
     public async Task Calling_off_a_movie_night_tells_who_would_come()
     {
         var id = (long)(await Send(_anna, "POST", "/api/media/nights", new { instance_id = _sonarr, item_id = 7, at = _clock.GetUtcNow().AddDays(1), users = new[] { _ids["kid"] } })).Body!["id"]!;

@@ -126,7 +126,7 @@
     </div>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
-      <table>
+      <table class="stack headed">
         <thead><tr><th class="act" aria-label="Drag"></th><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th>{#each songColumns as [c, label] (c)}<th aria-sort={sorting.aria(c)}><button type="button" class="link" onclick={() => sorting.by(c)}>{label}</button></th>{/each}<th>Liked</th></tr></thead>
         <tbody>
           {#each paged.rows as { song, item } (`${song.instance_id}:${song.track_id}`)}
@@ -149,12 +149,12 @@
                   <IconButton plain icon={icons.more} label={`More for ${item.title}`} onclick={(e) => openSongMenu(e, item)} />
                 </span>
               </td>
-              <td>{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
+              <td class="primary">{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
               <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
               <td><a href={item.albumUrl}>{song.album}</a></td>
               <td class="rate"><RatingStars {item} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
-              <td class="muted"><PlayCount {item} /></td>
-              <td class="muted">{date(song.liked_at)}</td>
+              <td class="muted" data-label="Plays"><PlayCount {item} /></td>
+              <td class="muted" data-label="Liked">{date(song.liked_at)}</td>
             </tr>
           {:else}
             <tr><td colspan="9" class="muted">No liked songs match. <button type="button" class="link" onclick={() => { filter = 'all'; query = ''; }}>Show all</button></td></tr>
@@ -174,6 +174,7 @@
   tr[draggable='true'] { cursor: grab; }
   tr.dragged { opacity: 0.5; }
   @media (hover: none) and (pointer: coarse) { .grip, th[aria-label='Drag'] { display: none; } } /* touch can't drag rows */
+  @media (max-width: 600px) { table.stack .grip { display: none; } }
   .track-actions { display: inline-flex; }
   .spacer { display: inline-block; width: 3.2rem; } /* play and play next */
   .count { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; }

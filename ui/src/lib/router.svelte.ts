@@ -71,14 +71,14 @@ window.addEventListener('popstate', () => {
   restoreScroll(scrolled.get(entry) ?? 0);
 });
 
-/** Same-origin <a href="/..."> clicks navigate in place instead of reloading the page. */
+/** Same-origin <a href="/..."> clicks navigate in place instead of reloading the page; also to another view of the open page (REQ-12). */
 export function interceptLinks(event: MouseEvent) {
   if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   const link = (event.target as Element).closest('a');
   const href = link?.getAttribute('href');
   if (!link || !href?.startsWith('/') || link.target) return;
   event.preventDefault();
-  navigate(href);
+  openView(href);
 }
 
 /** UI-33: bumped by a load error's Try again: the page is built again, so it loads its data again (the player stays). */

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { songMenu, closeSongMenu } from '../lib/songMenu.svelte';
-  import { playNow, playNext, enqueue, entry } from '../lib/player.svelte';
+  import { playNow, playNext, enqueue, entry, type QueueItem } from '../lib/player.svelte';
   import { toSaved } from '../lib/savedTracks';
   import { route, navigate } from '../lib/router.svelte';
   import { toast } from '../lib/toast.svelte';
@@ -10,10 +10,13 @@
   import { canSave, isSaved, removeSongs, saveSongs } from '../lib/offline.svelte';
   import LikeButton from './LikeButton.svelte';
   import AddToPlaylist from './AddToPlaylist.svelte';
+  import Modal from './Modal.svelte';
+  import RadioChoices from './RadioChoices.svelte';
 
   // UI-31: the song menu, mounted once in the layout: Play, Play next, Add to queue, Add to playlist, like and rate, and
   // the song's album and artist pages. It closes on a pick, Escape, a click elsewhere, scrolling or leaving the page.
   const item = $derived(songMenu.item);
+  let radio = $state.raw<QueueItem | null>(null); // PLAY-33: the song it starts from
   let menu = $state<HTMLDivElement>();
   let adder = $state<AddToPlaylist>();
   let adding = $state<ReturnType<typeof toSaved>>(null);
@@ -66,6 +69,7 @@
     <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => { playNext([entry(s)]); toast(`${s.title} plays next.`); })}>Play next</button>
     <button type="button" role="menuitem" disabled={!playable} onclick={() => act((s) => { enqueue([entry(s)]); toast(`Added ${s.title} to the queue.`); })}>Add to queue</button>
     {#if item.trackId != null}
+      <button type="button" role="menuitem" onclick={() => act((s) => (radio = s))}>Start a radio…</button>
       <button type="button" role="menuitem" onclick={() => act((s) => { adding = toSaved(s); queueMicrotask(() => adder?.show()); })}>Add to playlist…</button>
       <div class="rate"><LikeButton {item} onerror={(t) => toast(t, false)} /><RatingStars {item} onerror={(t) => toast(t, false)} /></div>
     {/if}
@@ -86,6 +90,13 @@
     {/if}
   </div>
 {/if}
+
+<Modal bind:open={() => radio !== null, (v) => { if (!v) radio = null; }} title="Start a radio">
+  {#if radio}
+    <p class="muted small">Random songs, one after another{radio.trackFileId > 0 ? `, starting with “${radio.title}”` : ''}. They replace the queue.</p>
+    <RadioChoices track={radio} from={radio.trackFileId > 0 ? radio : null} onstart={() => (radio = null)} />
+  {/if}
+</Modal>
 
 <AddToPlaylist bind:this={adder} button={false} songs={() => (adding ? [adding] : [])} />
 

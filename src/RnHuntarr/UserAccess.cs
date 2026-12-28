@@ -19,12 +19,12 @@ public static partial class UserAccess
         "GET /api/media/sources", "GET /api/media/titles", "GET /api/media/codecs", "GET /api/media/languages", "GET /api/media/{id}/coming/{itemId}", "GET /api/media/home", "GET /api/media/because", "GET /api/media/collections", "GET /api/media/people", "GET /api/media/people/{personId}", "GET /api/media/history", "DELETE /api/media/history", "DELETE /api/media/{id}/history", "GET /api/media/{id}/more/{itemId}",
         "GET /api/media/{id}/rating/{itemId}", "PUT /api/media/{id}/rating/{itemId}", "DELETE /api/media/{id}/rating/{itemId}", "GET /api/media/viewing", "GET /api/media/listening", "GET /api/media/ratings",
         "PUT /api/media/{id}/hidden/{itemId}", "DELETE /api/media/{id}/hidden/{itemId}", // MEDIA-97
-        "GET /api/media/nights", "POST /api/media/nights", "DELETE /api/media/nights/{nightId}", "POST /api/media/nights/{nightId}/answer", "POST /api/media/nights/{nightId}/start", // MEDIA-99
+        "GET /api/media/nights", "POST /api/media/nights", "PUT /api/media/nights/{nightId}", "DELETE /api/media/nights/{nightId}", "POST /api/media/nights/{nightId}/answer", "POST /api/media/nights/{nightId}/start", // MEDIA-99
         "GET /api/players", "PUT /api/players/{playerId}", "DELETE /api/players/{playerId}", "POST /api/players/{playerId}/take", "POST /api/players/{playerId}/give", // PLAY-49
         "GET /api/media/data", "POST /api/media/data", // USERS-45
         "GET /api/user/pin", "PUT /api/user/pin", // AUTH-15
         "GET /api/guests", "POST /api/guests", "DELETE /api/guests", "POST /api/guests/take", // PLAY-51
-        "GET /api/wake-ups", "POST /api/wake-ups", "PUT /api/wake-ups/{wakeUpId}", "DELETE /api/wake-ups/{wakeUpId}", "POST /api/wake-ups/{wakeUpId}/try", // CAST-17
+        "GET /api/wake-ups", "POST /api/wake-ups", "PUT /api/wake-ups/{wakeUpId}", "DELETE /api/wake-ups/{wakeUpId}", "POST /api/wake-ups/{wakeUpId}/try", "POST /api/wake-ups/{wakeUpId}/restore", // CAST-17
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",
         "GET /api/media/screen-time", "POST /api/media/screen-time/ask", // USERS-38, 40
         "GET /api/media/lines", // MEDIA-78
@@ -65,13 +65,13 @@ public static partial class UserAccess
         $"GET {I}/shuffle", $"GET {I}/song-filters", $"GET {I}/songs/{{trackId}}/genres", $"POST {I}/lyrics/{{trackId}}/lookup",
         // songs lists
         "GET /api/likes", "GET /api/likes/tracks", $"PUT {I}/likes/{{trackId}}", $"DELETE {I}/likes/{{trackId}}",
-        "GET /api/dislikes", $"PUT {I}/dislikes/{{trackId}}", $"DELETE {I}/dislikes/{{trackId}}",
+        "GET /api/dislikes", "GET /api/dislikes/tracks", $"PUT {I}/dislikes/{{trackId}}", $"DELETE {I}/dislikes/{{trackId}}",
         "GET /api/ratings", "GET /api/ratings/tracks", $"PUT {I}/ratings/{{trackId}}", $"DELETE {I}/ratings/{{trackId}}",
         "GET /api/plays", $"POST {I}/plays/{{trackId}}",
         "GET /api/skipped-artists", $"PUT {I}/skipped-artists/{{artistId}}", $"DELETE {I}/skipped-artists/{{artistId}}",
         "GET /api/skipped-albums", $"PUT {I}/skipped-albums/{{albumId}}", $"DELETE {I}/skipped-albums/{{albumId}}",
         "GET /api/saved-queues", "GET /api/saved-queues/{id}", "POST /api/saved-queues", "PUT /api/saved-queues/{id}",
-        "POST /api/saved-queues/{id}/tracks", "DELETE /api/saved-queues/{id}", "GET /api/saved-queues/{id}/m3u", "PUT /api/saved-queues/{id}/cover", "POST /api/saved-queues/m3u",
+        "POST /api/saved-queues/{id}/tracks", "DELETE /api/saved-queues/{id}", "POST /api/saved-queues/{id}/restore", "GET /api/saved-queues/{id}/m3u", "PUT /api/saved-queues/{id}/cover", "POST /api/saved-queues/m3u",
     };
 
     /// <summary>USERS-18: the one endpoint for an account that must change its password.</summary>

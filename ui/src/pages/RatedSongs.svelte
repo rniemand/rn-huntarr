@@ -94,7 +94,7 @@
     <p class="muted small count"><span>{query.trim() ? `${formatCount(shown.length)} of ${formatCount(songs.length)}` : formatCount(songs.length)} {songs.length === 1 ? 'song' : 'songs'}</span> <input type="search" class="small" placeholder="Search title, artist or album" aria-label="Search top rated songs" bind:value={query} /></p>
     <SongBulk items={pickedItems} onclear={() => (picked = new Set())} />
     <div class="card table-wrap">
-      <table>
+      <table class="stack headed">
         <thead><tr><th class="act"><input type="checkbox" checked={allPicked} onclick={pickAll} aria-label="Select the songs on this page" /></th><th class="play" aria-label="Play"></th>{#each songColumns as [c, label] (c)}<th aria-sort={sorting.aria(c)}><button type="button" class="link" onclick={() => sorting.by(c)}>{label}</button></th>{/each}<th>Rated</th></tr></thead>
         <tbody>
           {#each paged.rows as { song, item } (`${song.instance_id}:${song.track_id}`)}
@@ -115,12 +115,12 @@
                   <IconButton plain icon={icons.more} label={`More for ${item.title}`} onclick={(e) => openSongMenu(e, item)} />
                 </span>
               </td>
-              <td>{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
+              <td class="primary">{item.title}{#if song.track_file_id === 0} <span class="badge bad">Can't play</span>{/if}</td>
               <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
               <td><a href={item.albumUrl}>{song.album}</a></td>
               <td class="rate"><RatingStars {item} onerror={(text) => toast(text, false)} /></td>
-              <td class="muted"><PlayCount {item} /></td>
-              <td class="muted">{date(song.rated_at)}</td>
+              <td class="muted" data-label="Plays"><PlayCount {item} /></td>
+              <td class="muted" data-label="Rated">{date(song.rated_at)}</td>
             </tr>
           {:else}
             <tr><td colspan="8" class="muted">No top rated song matches. <button type="button" class="link" onclick={() => (query = '')}>Clear the search</button></td></tr>

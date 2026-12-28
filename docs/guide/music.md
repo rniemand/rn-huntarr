@@ -17,8 +17,8 @@ lock screen and, in Chrome and Edge, as a small window that floats above other p
 - **Pick songs** by genre, artist or maximum length.
 - **Continuous play** keeps adding random songs, so the music never runs out. The button beside My Songs starts it.
 - **Made for you** on the Music page has mixes from what you play, like and rate. A click plays one, with other songs each time.
-- **An artist's page** shows the songs of theirs you play most, and similar artists you have.
-- **Radio** goes on from the current song with more by the same artist or in the same genre.
+- **An artist's page** shows the songs of theirs you play most, and similar artists you have. **Not here yet** has their albums you can ask for.
+- **Radio** goes on from the current song with more by the same artist or in the same genre. **Start a radio…** in a song's ⋮ menu begins with that song, and **Radio** on an artist's page with the artist.
 - **Skip an artist or album** so shuffle and continuous play leave it out.
 
 ## My Songs
@@ -70,7 +70,7 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 - **Without a trace** (in the ⋮ menu) keeps an evening of music out of your history and suggestions.
 - **On another device,** the queue goes on where you left it, also in a page that was open already: pause here, look there.
 - **Play on a TV or speaker** (in the ⋮ menu): pick a Chromecast, and the queue plays there, also after you close RnHuntarr. The player is its remote. How to add one that isn't found is under [Playing on a TV](video.md#playing-on-a-tv). In Safari there is AirPlay too; keep RnHuntarr open for that.
-- **Wake up to music** (in the ⋮ menu and under My Songs): a playlist starts on a Chromecast at a time you set, quietly, and gets louder. Press **Try it now** once to hear that it works. Don't rely on it alone when you can't be late: it needs RnHuntarr, your network and the speaker.
+- **Wake up to music** (in the ⋮ menu and under My Songs): a playlist, or your liked songs, starts on a Chromecast at a time you set, quietly, and gets louder. Press **Try it now** once to hear that it works. Don't rely on it alone when you can't be late: it needs RnHuntarr, your network and the speaker.
 - Clearing or replacing the queue can be undone.
 - Download a song or a whole album.
 - On a phone, swipe the player left or right to change songs.

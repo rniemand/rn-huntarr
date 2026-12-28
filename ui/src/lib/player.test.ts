@@ -57,6 +57,20 @@ test('a radio without songs leaves the queue alone', async () => {
   expect([files(), player.continuous]).toEqual([[1, 2], null]);
 });
 
+test('a radio starts from another song, or with none, also when nothing plays', async () => {
+  found = [4, 2, 5];
+  expect(await startRadio(radio, 'Seven', null)).toBe(true);
+  expect(files()).toEqual([4, 2, 5]);
+  player.index = 1;
+  await startRadio(radio, 'Seven', song(2)); // it plays already: it goes on
+  expect([files(), player.index]).toEqual([[2, 4, 5], 0]);
+  const playing = player.queue[0].key;
+  await startRadio(radio, 'Seven', song(9));
+  expect([files(), player.index, player.continuous]).toEqual([[9, 4, 2, 5], 0, 'x']);
+  toasts.at(-1)!.action!.run();
+  expect(player.queue[player.index].key).toBe(playing);
+});
+
 test('several songs leave the queue or move up at once, and the playing one stays', () => {
   playNow([1, 2, 3, 4, 5].map(song), 2);
   const keys = (...at: number[]) => new Set(at.map((i) => player.queue[i].key));

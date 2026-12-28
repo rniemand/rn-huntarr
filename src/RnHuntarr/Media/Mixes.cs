@@ -7,8 +7,10 @@ namespace RnHuntarr.Media;
 /// <summary>MEDIA-70: a mix made for this account. Covers: of a few of its songs' albums.</summary>
 public sealed record MixCard(string Key, string Name, string About, int Songs, List<string> Covers);
 public sealed record MixSongs(string Name, List<ResolvedTrack> Tracks, List<string> Errors);
-/// <summary>MEDIA-69: Played: this account's most played songs of the artist, the most played first; Similar: artists like it that are here.</summary>
-public sealed record MediaArtistMore(List<ResolvedTrack> Played, List<MediaArtist> Similar);
+/// <summary>MEDIA-69: Played: this account's most played songs of the artist, the most played first; Similar: artists like it that are here; Missing: the albums nothing is downloaded of.</summary>
+public sealed record MediaArtistMore(List<ResolvedTrack> Played, List<MediaArtist> Similar, List<MissingAlbum> Missing);
+/// <summary>REQ-31: Wanted: Lidarr looks for it; Asked: this account asked for it.</summary>
+public sealed record MissingAlbum(int Id, string Title, string? Type, DateTimeOffset? ReleaseDate, string? Cover, string Mbid, bool Wanted, bool Asked);
 
 /// <summary>MEDIA-69, 70: what the Music pages make of an account's plays, likes and ratings.</summary>
 public static class Mixes
@@ -77,8 +79,12 @@ public static class Mixes
                     similar = [.. others.Select(a => (Artist: a, Shared: (a.Genres ?? []).Intersect(genres, StringComparer.OrdinalIgnoreCase).Count())).Where(a => a.Shared >= 2)
                         .OrderByDescending(a => a.Shared).ThenBy(a => a.Artist.ArtistName, StringComparer.OrdinalIgnoreCase).Take(12).Select(a => a.Artist)];
                 var (tracks, _) = await TrackLookup.Resolve([.. most.Select(s => new TrackRef(s.InstanceId, s.TrackId, s.ArtistId, s.AlbumId, s.Title, s.Artist, s.Album))], db, arr, ct);
+                var asked = (await db.MediaRequests.Where(r => r.UserId == user && r.InstanceId == id && r.Approved != false && !r.Removed && r.Mbid != "").Select(r => r.Mbid).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var missing = (await LibraryEndpoints.ArtistAlbums(cache, i, client, artistId, false, ct)).Value.Where(a => a.Statistics is not { TrackFileCount: > 0 } && a.ForeignAlbumId is { Length: > 0 })
+                    .OrderByDescending(a => a.AlbumType == "Album").ThenByDescending(a => a.ReleaseDate)
+                    .Select(a => new MissingAlbum(a.Id, a.Title, a.AlbumType, a.ReleaseDate, SearchIndex.Cover(id, a.Images, "cover"), a.ForeignAlbumId!, a.Monitored, asked.Contains(a.ForeignAlbumId!)));
                 return Results.Ok(new MediaArtistMore([.. tracks.OfType<ResolvedTrack>().Where(t => t.TrackFileId > 0)],
-                    [.. similar.Select(a => new MediaArtist(id, null, a.Id, a.ArtistName, SearchIndex.Cover(id, a.Images, "poster"), a.Statistics!.TrackFileCount, a.Genres ?? []))]));
+                    [.. similar.Select(a => new MediaArtist(id, null, a.Id, a.ArtistName, SearchIndex.Cover(id, a.Images, "poster"), a.Statistics!.TrackFileCount, a.Genres ?? []))], [.. missing]));
             }, item: "artist"));
     }
 }

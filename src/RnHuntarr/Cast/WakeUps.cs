@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Media;
 using RnHuntarr.Notify;
 
 namespace RnHuntarr.Cast;
@@ -14,6 +15,7 @@ public sealed record WakeUpList(DateTime Now, List<WakeUpOut> List); // Now: the
 public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProvider clock, ILogger<WakeUps> log) : BackgroundService
 {
     public const int Most = 20;
+    private const long Liked = 0; // in place of a playlist
     /// <summary>How late it may still ring, as when RnHuntarr was just starting.</summary>
     public static readonly TimeSpan Late = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan Every = TimeSpan.FromSeconds(10);
@@ -78,9 +80,9 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         using var scope = scopes.CreateScope();
         var (services, db) = (scope.ServiceProvider, scope.ServiceProvider.GetRequiredService<HuntarrDb>());
         if (await db.Users.AsNoTracking().SingleOrDefaultAsync(u => u.Id == w.UserId, ct) is not { } user) return "The account is gone.";
-        if (await SavedQueueEndpoints.Songs(w.PlaylistId, Auth.For(user, services), ct) is not { } found) return "The playlist is gone.";
+        if (await Songs(w, user, services, ct) is not { } found) return "The playlist is gone.";
         var songs = found.Tracks.Where(t => t.TrackFileId > 0).Select(t => new CastSong(Guid.NewGuid().ToString("N"), t.InstanceId, t.TrackFileId, t.TrackId, t.Title, t.Artist, t.Album, SearchIndex.Cover(t.InstanceId, t.AlbumImages, "cover"))).ToArray();
-        if (songs.Length == 0) return found.Errors.Count > 0 ? string.Join(" ", found.Errors) : "The playlist has no songs that can be played.";
+        if (songs.Length == 0) return found.Errors.Count > 0 ? string.Join(" ", found.Errors) : w.PlaylistId == Liked ? "None of your liked songs can be played." : "The playlist has no songs that can be played.";
         if (w.Shuffle) Random.Shared.Shuffle(songs);
         var devices = services.GetRequiredService<CastDevices>();
         var device = (await CastEndpoints.Look(db, devices, false, ct)).Devices.Find(d => d.Id == w.DeviceId) ?? (await CastEndpoints.Look(db, devices, true, ct)).Devices.Find(d => d.Id == w.DeviceId);
@@ -93,6 +95,13 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         if (started.Cast is not { } cast) return started.Busy is { } busy ? $"It plays something already: {busy}." : started.Error;
         _ = Rise(new(user.Id), cast.Id, low, target);
         return null;
+    }
+
+    private static async Task<(List<ResolvedTrack> Tracks, List<string> Errors)?> Songs(WakeUp w, User user, IServiceProvider services, CancellationToken ct)
+    {
+        if (w.PlaylistId != Liked) return await SavedQueueEndpoints.Songs(w.PlaylistId, Auth.For(user, services), ct);
+        var (_, found, errors) = await LikeEndpoints.Liked(user.Id, services.GetRequiredService<HuntarrDb>(), services.GetRequiredService<ArrClientFactory>(), ct);
+        return ([.. found.OfType<ResolvedTrack>()], errors);
     }
 
     /// <summary>Turns it up bit by bit, until somebody sets the volume, or it is over.</summary>
@@ -121,14 +130,25 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
             var names = await SavedQueueEndpoints.Open(ctx, db).Select(q => new { q.Id, q.Name }).ToDictionaryAsync(q => q.Id, q => q.Name, ct);
             var local = clock.GetLocalNow().DateTime;
             return new WakeUpList(local, (await db.WakeUps.AsNoTracking().Where(w => w.UserId == user).ToListAsync(ct)).OrderBy(w => w.At)
-                .Select(w => new WakeUpOut(w.Id, w.PlaylistId, names.GetValueOrDefault(w.PlaylistId), w.DeviceId, w.DeviceName, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled, Next(w, local))).ToList());
+                .Select(w => new WakeUpOut(w.Id, w.PlaylistId, w.PlaylistId == Liked ? "Liked songs" : names.GetValueOrDefault(w.PlaylistId), w.DeviceId, w.DeviceName, w.At, w.Days, w.Volume, w.Shuffle, w.Enabled, Next(w, local))).ToList());
         });
         app.MapPost("/api/wake-ups", (WakeUpBody body, HttpContext ctx, CancellationToken ct) => Save(null, body, ctx, ct));
         app.MapPut("/api/wake-ups/{wakeUpId:long}", (long wakeUpId, WakeUpBody body, HttpContext ctx, CancellationToken ct) => Save(wakeUpId, body, ctx, ct));
-        app.MapDelete("/api/wake-ups/{wakeUpId:long}", async (long wakeUpId, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
+        app.MapDelete("/api/wake-ups/{wakeUpId:long}", async (long wakeUpId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
         {
             var user = LikeEndpoints.UserId(ctx);
-            return await db.WakeUps.Where(w => w.Id == wakeUpId && w.UserId == user).ExecuteDeleteAsync(ct) > 0 ? Results.NoContent() : Gone();
+            if (await db.WakeUps.AsNoTracking().SingleOrDefaultAsync(w => w.Id == wakeUpId && w.UserId == user, ct) is not { } w) return Gone();
+            if (await db.WakeUps.Where(x => x.Id == wakeUpId && x.UserId == user).ExecuteDeleteAsync(ct) == 0) return Gone();
+            removed.Keep(wakeUpId, w, user);
+            return Results.NoContent();
+        });
+        // as it was, also while its speaker is off
+        app.MapPost("/api/wake-ups/{wakeUpId:long}/restore", async (long wakeUpId, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
+        {
+            if (removed.Take<WakeUp>(wakeUpId, LikeEndpoints.UserId(ctx)) is not { } w) return Gone();
+            db.WakeUps.Add(w);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
         });
         app.MapPost("/api/wake-ups/{wakeUpId:long}/try", async (long wakeUpId, HttpContext ctx, HuntarrDb db, WakeUps wake, CancellationToken ct) =>
         {
@@ -146,7 +166,7 @@ public sealed class WakeUps(IServiceScopeFactory scopes, Caster caster, TimeProv
         if (w is null) return Gone();
         if (body.Days is < 0 or > 127) return Bad("days", "Pick days of the week, or none for once.");
         if (body.Volume is < 1 or > 100) return Bad("volume", "From 1 to 100.");
-        if (!await SavedQueueEndpoints.Open(ctx, db).AnyAsync(q => q.Id == body.PlaylistId, ct)) return Bad("playlist_id", "Pick a playlist.");
+        if (body.PlaylistId != Liked && !await SavedQueueEndpoints.Open(ctx, db).AnyAsync(q => q.Id == body.PlaylistId, ct)) return Bad("playlist_id", "Pick a playlist.");
         if (id is null && await db.WakeUps.CountAsync(x => x.UserId == user, ct) >= Most) return Results.Json(new { error = $"You have {Most}, which is the most." }, statusCode: StatusCodes.Status409Conflict);
         if (body.Device != w.DeviceId) // one that is off now stays as it was
         {

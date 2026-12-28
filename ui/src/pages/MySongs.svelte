@@ -127,7 +127,7 @@
 </div>
 <Elsewhere />
 
-<div class="songs">
+<div class="songs" class:choosing={path === '/queues'}>
   <aside class="card side" aria-label="Playlists">
     <button type="button" class="new" onclick={startNew}>
       <span class="icon" aria-hidden="true" style:mask-image={`url("${icons.add}")`}></span>New playlist
@@ -194,6 +194,7 @@
   </aside>
 
   <div class="card main">
+    {#if path !== '/queues'}<a class="back" href="/queues">‹ All lists</a>{/if}
     {#if path === '/liked'}
       <h2>Liked songs</h2>
       <LikedSongs />
@@ -260,15 +261,18 @@
 
 <style>
   .songs { display: grid; grid-template-columns: minmax(13rem, 17rem) minmax(0, 1fr); gap: 1rem; align-items: start; }
+  .back { display: none; }
   .side { padding: 0.5rem; position: sticky; top: calc(var(--topbar-height, 0px) + var(--player-height, 0px) + 0.5rem); }
   @media (max-width: 800px) {
     .songs { grid-template-columns: minmax(0, 1fr); }
-    .side { position: static; } /* above the list, not over it */
+    .side { position: static; }
+    .songs:not(.choosing) .side { display: none; } /* the list picked, or all of them: below them it is out of sight */
+    .main .back { display: inline-flex; align-items: center; min-height: 44px; }
   }
   .new { display: flex; align-items: center; justify-content: center; gap: 0.4rem; width: 100%; margin-bottom: 0.5rem; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
   li { display: flex; align-items: center; gap: 0.25rem; border-radius: var(--radius-sm); }
-  li:nth-child(7) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
+  li:nth-child(8) { margin-bottom: 0.35rem; padding-bottom: 0.35rem; border-bottom: 1px solid var(--border); border-radius: 0; } /* the fixed lists, then the playlists */
   .find { padding: 0.25rem 0.5rem; }
   .find input { width: 100%; }
   .none { padding: 0.35rem 0.5rem; }

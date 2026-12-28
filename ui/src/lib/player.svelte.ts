@@ -336,15 +336,21 @@ async function randomPicked(picked: Picked): Promise<QueueItem[]> {
 const randomFrom = (source: string, picked: Picked | null) => (source === LIKED ? randomLiked() : picked ? randomPicked(picked) : randomTracks(source, 1));
 
 /** PLAY-33: a radio: the song playing stays, random songs like `picked` replace the rest of the queue, and continuous play goes on
- *  with them. Repeat goes off: it would never get to them, or never past them. False: there are none. */
-export async function startRadio(picked: Picked, name: string): Promise<boolean> {
+ *  with them. Repeat goes off: it would never get to them, or never past them. False: there are none.
+ *  from: another song to begin with; null: none, only those. */
+export async function startRadio(picked: Picked, name: string, from?: QueueItem | null): Promise<boolean> {
   const items = await randomTracks(picked.instanceId, 25, picked);
   if (!items.length) return false;
   const playing = current();
-  if (!playing) return true; // the player was closed meanwhile
+  if (from === undefined && !playing) return true; // the player was closed meanwhile
+  const same = (a: QueueItem, b: QueueItem) => a.instanceId === b.instanceId && a.trackId === b.trackId;
+  const goesOn = !!playing && (from === undefined || !!from && same(playing, from));
+  const first = goesOn ? playing : from && entry(from);
   undoable(() => {
-    player.queue = [playing, ...items.filter((i) => i.instanceId !== playing.instanceId || i.trackId !== playing.trackId)];
-    [player.index, player.repeat, player.paused, player.ended, player.error] = [0, 'off', false, false, ''];
+    player.queue = first ? [first, ...items.filter((i) => !same(i, first))] : items;
+    if (goesOn) [player.index, player.paused, player.ended, player.error] = [0, false, false, ''];
+    else go(0);
+    player.repeat = 'off';
     setContinuous(picked.instanceId, picked);
   }, `Started ${name} radio.`);
   return true;

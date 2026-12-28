@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
+using RnHuntarr.Media;
 
 namespace RnHuntarr.Arr;
 
@@ -150,11 +151,8 @@ public static class SavedQueueEndpoints
             if (songs.Count == 0) return Results.Conflict(new { error = "None of the songs in this file are in your library, so no playlist was made." });
             var tracks = songs.DistinctBy(s => (s.InstanceId, s.TrackId)).Select(s => new SavedQueueTrackIn(s.InstanceId, s.TrackId, s.ArtistId, s.AlbumId, s.Title, s.Artist, s.Album)).ToList();
             var queue = new SavedQueue { UserId = LikeEndpoints.UserId(ctx), CreatedAt = clock.GetUtcNow().UtcDateTime };
-            var mine = (await Mine(ctx, db).Select(q => q.Name).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
             var wanted = new string([.. (string.IsNullOrWhiteSpace(called) ? name ?? "" : called).Where(c => !char.IsControl(c)).Take(90)]).Trim() is { Length: > 0 } w ? w : "Imported playlist";
-            var free = wanted;
-            for (var n = 2; mine.Contains(free); n++) free = $"{wanted} ({n})";
-            if (Apply(queue, new SavedQueueIn(free, tracks), db, clock) is { } problem) return problem;
+            if (Apply(queue, new SavedQueueIn(await Free(wanted, ctx, db, ct), tracks), db, clock) is { } problem) return problem;
             db.SavedQueues.Add(queue);
             await db.SaveChangesAsync(ct);
             return Results.Created($"/api/saved-queues/{queue.Id}", new { queue.Id, queue.Name, queue.TrackCount, Missing = missing });
@@ -175,8 +173,30 @@ public static class SavedQueueEndpoints
             return Results.NoContent();
         });
 
-        app.MapDelete("/api/saved-queues/{id:long}", (long id, HttpContext ctx, HuntarrDb db) =>
-            Mine(ctx, db).Where(q => q.Id == id).ExecuteDelete() > 0 ? Results.NoContent() : Results.NotFound());
+        app.MapDelete("/api/saved-queues/{id:long}", async (long id, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
+        {
+            if (await Mine(ctx, db).AsNoTracking().SingleOrDefaultAsync(q => q.Id == id, ct) is not { } queue || await Mine(ctx, db).Where(q => q.Id == id).ExecuteDeleteAsync(ct) == 0) return Results.NotFound();
+            removed.Keep(id, queue, queue.UserId);
+            return Results.NoContent();
+        });
+        // QUEUE-18: the same one, so what points at it (CAST-17, PLAY-44) has it again
+        app.MapPost("/api/saved-queues/{id:long}/restore", async (long id, HttpContext ctx, HuntarrDb db, RemovedRows removed, CancellationToken ct) =>
+        {
+            if (removed.Take<SavedQueue>(id, LikeEndpoints.UserId(ctx)) is not { } queue) return Results.Json(new { error = "This playlist can't be brought back any more." }, statusCode: StatusCodes.Status404NotFound);
+            queue.Name = await Free(queue.Name, ctx, db, ct);
+            db.SavedQueues.Add(queue);
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(new { queue.Name });
+        });
+    }
+
+    /// <summary>The name, or with a number after it when this account has one called that.</summary>
+    private static async Task<string> Free(string wanted, HttpContext ctx, HuntarrDb db, CancellationToken ct)
+    {
+        var mine = (await Mine(ctx, db).Select(q => q.Name).ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var free = wanted;
+        for (var n = 2; mine.Contains(free); n++) free = $"{wanted[..Math.Min(wanted.Length, 90)]} ({n})";
+        return free;
     }
 
     private static IQueryable<SavedQueue> Mine(HttpContext ctx, HuntarrDb db)

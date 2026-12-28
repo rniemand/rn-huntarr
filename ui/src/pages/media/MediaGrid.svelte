@@ -238,7 +238,7 @@
   {:else if !shown.length}
     <p class="muted">No {noun} match. <button type="button" class="link" onclick={() => { genre = picture = codec = seen = length = decade = rating = sound = subtitles = ''; }}>Clear the filters</button></p>
   {:else}
-    <MediaBulk {picker} {shown} />
+    <MediaBulk {picker} {shown} list={named} />
     <Scrubber names={lettered ? shown.map((t) => t.title) : []} {items} label={`Jump to ${noun} by letter`}>
       <MediaTiles titles={shown} kinds={kind === 'list'} bind:items {picker} />
     </Scrubber>

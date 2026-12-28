@@ -2,6 +2,11 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.327', date: '2026-12-28', title: 'Move a movie night', text: 'Change sets another time or note. Everyone you invited hears of it, and who couldn’t come is asked again.', link: ['/media/nights', 'Movie nights'] },
+  { version: '0.2.327', date: '2026-12-28', title: 'Radio from anywhere', text: 'Start one from a song’s ⋮ menu, or from an artist’s page.' },
+  { version: '0.2.327', date: '2026-12-28', title: 'Albums that aren’t here', text: 'An artist’s page shows them under Not here yet, and you can ask for one.' },
+  { version: '0.2.327', date: '2026-12-28', title: 'Fill a list in one go', text: 'Press Select, tick movies or shows, and put them all on one of your lists.', link: ['/media/movies', 'Movies'] },
+  { version: '0.2.327', date: '2026-12-28', title: 'Wake up to your liked songs', text: 'Pick them in place of a playlist.', link: ['/media/wake-up', 'Wake up to music'] },
   { version: '0.2.326', date: '2026-12-28', title: 'What after the last episode?', text: 'When you finish a show, the player says when it goes on, asks if you liked it, and has a few like it.' },
   { version: '0.2.326', date: '2026-12-28', title: 'Not found? Ask for it', text: 'When the search at the top finds nothing, you can ask for it right there. It finds your lists by name too.' },
   { version: '0.2.326', date: '2026-12-28', title: 'Changed your mind?', text: 'A request you declined has Approve anyway, for everyone who asked.', link: ['/media/requests', 'Requests'], admin: true },

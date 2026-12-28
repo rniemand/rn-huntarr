@@ -211,6 +211,24 @@ public sealed class GuestsAndWakeUpsTests : IAsyncLifetime
         Assert.Equal(new DateTime(2027, 1, 4, 23, 58, 0), WakeUps.Next(w, after));
     }
 
+    [Fact] // CAST-17, LIKE-04
+    public async Task Liked_songs_can_wake_you_up_and_disliked_ones_can_be_played()
+    {
+        await _anna.GetAsync("/api/cast/devices");
+        var made = await Send(_anna, "POST", "/api/wake-ups", new { playlist_id = 0, device = "tv-1", at = "07:00:00", days = 127, volume = 23, shuffle = false, enabled = true });
+        var url = $"/api/wake-ups/{(long)made.Body!["id"]!}/try";
+        Assert.Equal("Liked songs", (string)(await Send(_anna, "GET", "/api/wake-ups")).Body!["list"]![0]!["playlist"]!);
+        Assert.Contains("None of your liked songs", (string)(await Send(_anna, "POST", url)).Body!["error"]!);
+
+        var song = new { artist_id = 5, album_id = 51, title = "Roads", artist = "Portishead", album = "Dummy" };
+        await Send(_anna, "PUT", $"/api/instances/{_lidarr}/dislikes/91", song);
+        var disliked = Assert.Single((await Send(_anna, "GET", "/api/dislikes/tracks")).Body!["tracks"]!.AsArray())!;
+        Assert.True((string)disliked["title"]! == "Roads" && (int)disliked["track_file_id"]! > 0);
+        await Send(_anna, "PUT", $"/api/instances/{_lidarr}/likes/91", song);
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "POST", url)).Status);
+        await Until(async () => (string?)(await Send(_anna, "GET", "/api/cast")).Body!.AsArray().LastOrDefault()?["song"]?["title"] == "Roads");
+    }
+
     [Fact] // CAST-17
     public async Task A_playlist_starts_by_itself_quietly_and_gets_louder()
     {
@@ -226,6 +244,12 @@ public sealed class GuestsAndWakeUpsTests : IAsyncLifetime
         Assert.Equal(("Morning", "Lounge", "2026-12-28T07:00:00"), ((string)(await Mine())["playlist"]!, (string)(await Mine())["device_name"]!, (string)(await Mine())["next"]!));
         Assert.Empty((await Send(_admin, "GET", "/api/wake-ups")).Body!["list"]!.AsArray());
         Assert.Equal(HttpStatusCode.NotFound, (await Send(_admin, "DELETE", url)).Status);
+        var before = (await Mine()).ToJsonString();
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "DELETE", url)).Status);
+        Assert.Empty((await Send(_anna, "GET", "/api/wake-ups")).Body!["list"]!.AsArray());
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_admin, "POST", $"{url}/restore")).Status); // not the admin's to bring back
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(_anna, "POST", $"{url}/restore")).Status);
+        Assert.Equal(before, (await Mine()).ToJsonString());
 
         var wake = _app.Services.GetRequiredService<WakeUps>();
         await wake.Look(default);
@@ -256,6 +280,12 @@ public sealed class GuestsAndWakeUpsTests : IAsyncLifetime
         var told = "";
         await Until(async () => { await Db(async db => told = await db.InboxMessages.Where(m => m.UserId == _ids["anna"] && m.Kind == "wake_ups").Select(m => m.Title + ": " + m.Body).FirstOrDefaultAsync() ?? ""); return told.Length > 0; });
         Assert.EndsWith("on Lounge: The playlist is gone.", told);
+        // QUEUE-18: the same playlist again, though another has its name by now
+        await Send(_anna, "POST", "/api/saved-queues", new { name = "Morning", tracks = Array.Empty<object>() });
+        Assert.Equal(HttpStatusCode.NotFound, (await Send(_admin, "POST", $"/api/saved-queues/{playlist}/restore")).Status);
+        Assert.Equal("Morning (2)", (string)(await Send(_anna, "POST", $"/api/saved-queues/{playlist}/restore")).Body!["name"]!);
+        Assert.Equal("Morning (2)", (string)(await Mine())["playlist"]!);
+        Assert.Single((await Send(_anna, "GET", $"/api/saved-queues/{playlist}")).Body!["tracks"]!.AsArray());
         Assert.Equal(HttpStatusCode.NoContent, (await Send(_admin, "DELETE", $"/api/users/{_ids["anna"]}")).Status);
         await Db(async db => Assert.False(await db.WakeUps.AnyAsync()));
     }

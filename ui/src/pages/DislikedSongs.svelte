@@ -5,6 +5,8 @@
   import { date } from '../lib/library';
   import { dislike, undislike } from '../lib/likes.svelte';
   import { matches } from '../lib/library';
+  import { current, player, playNow } from '../lib/player.svelte';
+  import { toItem, type SavedTrack } from '../lib/savedTracks';
   import * as icons from '../lib/icons';
   import IconButton from '../components/IconButton.svelte';
   import RatingStars from '../components/RatingStars.svelte';
@@ -13,13 +15,20 @@
   import { Paged, listView } from '../lib/paged.svelte';
   import { formatCount } from '../lib/count';
 
-  // LIKE-03: the disliked songs, newest first, as saved (no Lidarr call); each can have its dislike removed.
-  interface Song { instance_id: string; track_id: number; title: string; artist: string; album: string; artist_id: number; album_id: number; disliked_at: string }
+  // LIKE-03: the disliked songs, newest first; each can be heard again and have its dislike removed.
+  interface Song extends SavedTrack { disliked_at: string }
 
   let songs = $state<Song[] | null>(null);
   let error = $state('');
 
-  get<Song[]>('/api/dislikes').then((s) => (songs = s)).catch((e) => (error = message(e)));
+  let errors = $state<string[]>([]);
+  const playingHere = (s: Song) => current()?.instanceId === s.instance_id && current()?.trackFileId === s.track_file_id;
+  function play(s: Song) {
+    if (playingHere(s)) player.paused = !player.paused;
+    else playNow([toItem(s)]); // only this one: the others are disliked too
+  }
+
+  get<{ tracks: Song[]; errors: string[] }>('/api/dislikes/tracks').then((r) => ([songs, errors] = [r.tracks, r.errors])).catch((e) => (error = message(e)));
 
   async function remove(song: Song) {
     try {
@@ -66,6 +75,7 @@
 {:else if songs.length === 0}
   <p class="muted">No disliked songs. Use the thumbs down in the player to skip a song and leave it out of Shuffle.</p>
 {:else}
+  {#each errors as e (e)}<LoadError small text={e} />{/each}
   <div class="tools">
     <input type="search" placeholder="Filter songs" aria-label="Filter disliked songs" bind:value={search} />
     <select aria-label="Sort disliked songs" bind:value={sort}>
@@ -75,23 +85,25 @@
   </div>
   <p class="muted small">{search.trim() ? `${formatCount(shown.length)} of ${formatCount(songs.length)}` : formatCount(songs.length)} {songs.length === 1 ? 'song' : 'songs'}, skipped by Shuffle and continuous play.</p>
   <div class="card table-wrap">
-    <table>
-      <thead><tr><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
+    <table class="stack">
+      <thead><tr><th class="play" aria-label="Play"></th><th>Title</th><th>Artist</th><th>Album</th><th>Rating</th><th>Plays</th><th>Disliked</th><th aria-label="Actions"></th></tr></thead>
       <tbody>
         {#each paged.rows as song (`${song.instance_id}:${song.track_id}`)}
-          <tr>
-            <td>{song.title || 'Track'}</td>
+          {@const on = playingHere(song) && !player.paused}
+          <tr class:current={playingHere(song)}>
+            <td class="play">{#if song.track_file_id > 0}<IconButton plain icon={on ? icons.pause : icons.play} label={`${on ? 'Pause' : 'Play'} ${song.title}`} onclick={() => play(song)} />{/if}</td>
+            <td class="primary">{song.title || 'Track'}{#if !song.track_file_id} <span class="badge bad">Can't play</span>{/if}</td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}`}>{song.artist}</a></td>
             <td><a href={`/lidarr/${song.instance_id}/${song.artist_id}/${song.album_id}`}>{song.album}</a></td>
             <td class="rate"><RatingStars item={{ instanceId: song.instance_id, trackId: song.track_id }} onerror={(text) => toast(text, false)} /></td><!-- RATE-01 -->
-            <td class="muted"><PlayCount item={{ instanceId: song.instance_id, trackId: song.track_id }} /></td>
-            <td class="muted">{date(song.disliked_at)}</td>
+            <td class="muted" data-label="Plays"><PlayCount item={{ instanceId: song.instance_id, trackId: song.track_id }} /></td>
+            <td class="muted" data-label="Disliked">{date(song.disliked_at)}</td>
             <td class="row-actions">
               <IconButton plain icon={icons.clear} text="Remove" label={`Remove the dislike from ${song.title}`} onclick={() => remove(song)} />
             </td>
           </tr>
         {:else}
-          <tr><td colspan="7" class="muted">No disliked song matches. <button type="button" class="link" onclick={() => (search = '')}>Clear the filter</button></td></tr>
+          <tr><td colspan="8" class="muted">No disliked song matches. <button type="button" class="link" onclick={() => (search = '')}>Clear the filter</button></td></tr>
         {/each}
       </tbody>
     </table>
@@ -101,6 +113,7 @@
 
 <style>
   .row-actions { white-space: nowrap; text-align: right; width: 1%; }
-  .rate { white-space: nowrap; width: 1%; }
+  .rate, .play { white-space: nowrap; width: 1%; }
+  @media (max-width: 600px) { table.stack td.play:not(:empty) ~ td.primary { flex: 1 1 calc(100% - 4rem); } }
   .tools { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
 </style>
