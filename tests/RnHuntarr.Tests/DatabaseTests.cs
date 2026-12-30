@@ -14,7 +14,6 @@ public sealed class DatabaseTests : IAsyncLifetime
     public void Fresh_start_creates_db_and_seeds_built_in_defaults()
     {
         var db = Db();
-        Assert.False(File.Exists(Path.Combine(_factory.ConfigDir, "rn-huntarr.db")));
         Assert.Empty(db.Database.GetPendingMigrations());
 
         Assert.Equivalent(new GeneralSettings(), db.GeneralSettings.Single());

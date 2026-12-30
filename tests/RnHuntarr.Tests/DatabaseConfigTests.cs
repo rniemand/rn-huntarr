@@ -107,7 +107,6 @@ public sealed class MariaDbStartupTests
         await using var second = new TestApp(settings: settings, configDir: dir);
         var again = second.Api(); // the account exists now: this signs in
         Assert.Equal(42, JsonNode.Parse(await again.GetStringAsync("/api/settings/general"))!["history_retention_days"]!.GetValue<int>());
-        Assert.Equal("mariadb", JsonNode.Parse(await again.GetStringAsync("/api/system/info"))!["database"]!.GetValue<string>());
     }
 
     [Fact] // DB-17

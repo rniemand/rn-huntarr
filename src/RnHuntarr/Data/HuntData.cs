@@ -1,7 +1,7 @@
 namespace RnHuntarr.Data;
 
-// All timestamps are UTC DateTime (HuntarrDb marks them UTC on read): SQLite compares them as text, which EF
-// can translate, unlike DateTimeOffset.
+// All timestamps are UTC DateTime (HuntarrDb marks them UTC on read): MariaDB has no column that keeps
+// an offset, and its provider stores a DateTimeOffset to the whole second.
 
 /// <summary>STATE-01: one row per item or group searched on an instance.</summary>
 public sealed class SearchedEntity

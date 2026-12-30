@@ -197,7 +197,7 @@ public sealed class MariaDbTests
     }
 
     [Fact]
-    public async Task Queries_behave_as_on_SQLite()
+    public async Task Queries_mean_what_the_app_expects()
     {
         await using var db = await MariaDb.Fresh("queries");
         var instance = Guid.NewGuid();
@@ -206,7 +206,7 @@ public sealed class MariaDbTests
         db.ArrCache.Add(new ArrCacheEntry { InstanceId = instance, Key = "movies", Json = new string('x', 5 * 1024 * 1024) });
         await db.SaveChangesAsync();
 
-        // D6: = is case-sensitive, like SQLite (paths).
+        // D6: = is case-sensitive (paths).
         Assert.Equal(1, await db.EncodeJobs.CountAsync(j => j.SourcePath == "/music/A/One.flac"));
         // EF 10 sends the list as JSON (JSON_TABLE on MariaDB).
         List<string> paths = ["/music/a/one.flac", "/nope"];

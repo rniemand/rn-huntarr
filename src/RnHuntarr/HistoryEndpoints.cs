@@ -125,7 +125,6 @@ public static class HistoryEndpoints
         if (search?.Trim().ToLowerInvariant() is { Length: > 0 } s)
         {
             var byName = names.Where(n => n.Value.Contains(s, StringComparison.OrdinalIgnoreCase)).Select(n => n.Key).ToList();
-            // shortcut: SQLite lower() folds ASCII only, so "É" won't match "é" in names; fine until someone asks.
             query = query.Where(h => h.DisplayName.ToLower().Contains(s) || h.EntityKey.ToLower().Contains(s) || byName.Contains(h.InstanceId));
         }
         return query;

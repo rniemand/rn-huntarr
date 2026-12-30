@@ -16,7 +16,7 @@
   interface Schedule { id: string; hour: number; minute: number; days: string[]; action: string; target: string; enabled: boolean; last_fired_on: string | null }
   interface Run { timestamp: string; id: string | null; action: string; target: string; status: 'success' | 'error' | 'skipped' | 'info'; message: string }
   interface Cap { instance_id: string; app: AppName; hourly_cap: number; cap_override: number | null }
-  interface SystemInfo { server_time: string; timezone: string; database: 'sqlite' | 'mariadb' }
+  interface SystemInfo { server_time: string; timezone: string }
 
   const dayShort = (d: string) => d[0].toUpperCase() + d.slice(1, 3);
   const limits = [5, 10, 20, 30, 50, 100];

@@ -280,7 +280,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 | R3 Only MariaDB at startup | done |
 | R4 Backups without SQLite | done |
 | R5 One context, one migration set | done |
-| R6 Leftovers | todo |
+| R6 Leftovers | done |
 | R7 Documentation and deployment files | todo |
 | R8 Final check | todo |
 
@@ -292,6 +292,8 @@ branch stops with the message of DB-17, as it should.
 
 Newest first: what turned out differently, and test times.
 
+- **R6**: 1548 passed on both versions, 107 s on 11.4 and 106 s on 10.11; the UI's 214 tests pass.
+  - The line in `whatsNew.ts` tells admins to make a new backup, as that is what they notice. It says 0.2.346 and 0.2.345: R8 checks both versions.
 - **R5**: 1546 passed on both versions, 115 s on 11.4 and 106 s on 10.11.
   - `ArrCache._storing` was done here and not in R6: `IsSqlite()` went with the package. So were the commands in `CONTRIBUTING.md`, which no longer worked.
   - A database made by `main` (v0.2.345) started on the branch with nothing pending; its dump was the same before and after.

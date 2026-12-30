@@ -81,7 +81,7 @@ public sealed class SearchIndex(ArrClientFactory arr, TimeProvider clock, ILogge
             if (part.Build is { } build && now - part.At < (build.IsFaulted ? FailedTtl : Ttl)) return build;
             part.Retire();
             part.At = now;
-            // On its own thread: SQLite's async reads aren't, so the search that starts a build would do all of it.
+            // On its own thread: a build works long on what it read, and the search that starts one doesn't wait for it.
             return part.Build = Task.Run(() => Build(instance, general, cache, deep));
         }
     }
