@@ -6,32 +6,25 @@ namespace RnHuntarr.Data;
 /// <summary>A database setting that can't work; startup stops with <see cref="Exception.Message"/>, which never holds a password.</summary>
 public sealed class DatabaseConfigException(string message) : Exception(message);
 
-/// <summary>
-/// DB-01/02: where RnHuntarr keeps its state: SQLite in CONFIG_DIR (the default), or the MariaDB database named by
-/// DB_CONNECTION_STRING when DB_ENGINE is <c>mariadb</c> (or <c>mysql</c>). See docs/DATABASE.md.
-/// </summary>
+/// <summary>DB-02: where RnHuntarr keeps its state: the MariaDB database named by DB_CONNECTION_STRING. See docs/MARIADB-ONLY.md.</summary>
 public sealed class DatabaseConfig
 {
-    public const string Sqlite = "sqlite", MariaDb = "mariadb";
+    /// <summary>DB-17: the last version that reads rn-huntarr.db, and copies it into MariaDB.</summary>
+    public const string LastSqliteVersion = "0.2.345";
 
-    /// <summary><see cref="Sqlite"/> or <see cref="MariaDb"/>; <c>database</c> in /api/system/info (DB-12).</summary>
-    public string Engine { get; }
-    public string SqlitePath { get; }
-    private readonly MySqlConnectionStringBuilder? _maria;
+    private readonly MySqlConnectionStringBuilder _maria;
+    private readonly string _configDir;
 
-    private DatabaseConfig(string engine, string sqlitePath, MySqlConnectionStringBuilder? maria) =>
-        (Engine, SqlitePath, _maria) = (engine, sqlitePath, maria);
+    private DatabaseConfig(MySqlConnectionStringBuilder maria, string configDir) => (_maria, _configDir) = (maria, configDir);
 
-    /// <summary>DB-02: reads DB_ENGINE and DB_CONNECTION_STRING; throws <see cref="DatabaseConfigException"/> saying what to set.</summary>
+    /// <summary>DB-02, DB-16: reads DB_CONNECTION_STRING; throws <see cref="DatabaseConfigException"/> saying what to set.</summary>
     public static DatabaseConfig From(IConfiguration config, string configDir)
     {
-        var sqlitePath = Path.Combine(configDir, "rn-huntarr.db");
-        var engine = config["DB_ENGINE"]?.Trim().ToLowerInvariant();
-        if (engine is null or "" or Sqlite) return new(Sqlite, sqlitePath, null);
-        if (engine is not (MariaDb or "mysql"))
-            throw new DatabaseConfigException($"DB_ENGINE={config["DB_ENGINE"]} isn't supported: use sqlite (the default) or mariadb.");
+        var moving = HasSqliteFile(configDir) ? " " + MoveOver(configDir) : "";
+        if (config["DB_ENGINE"]?.Trim().Equals("sqlite", StringComparison.OrdinalIgnoreCase) == true)
+            throw new DatabaseConfigException($"SQLite is no longer supported: remove DB_ENGINE, and name a MariaDB database in DB_CONNECTION_STRING.{moving}");
         if (string.IsNullOrWhiteSpace(config["DB_CONNECTION_STRING"]))
-            throw new DatabaseConfigException("DB_ENGINE=mariadb needs DB_CONNECTION_STRING, e.g. Server=mariadb;Database=rnhuntarr;User=rnhuntarr;Password=….");
+            throw new DatabaseConfigException($"RnHuntarr needs a MariaDB database: set DB_CONNECTION_STRING, e.g. Server=mariadb;Database=rnhuntarr;User=rnhuntarr;Password=….{moving}");
         MySqlConnectionStringBuilder maria;
         try
         {
@@ -45,49 +38,47 @@ public sealed class DatabaseConfig
             throw new DatabaseConfigException("DB_CONNECTION_STRING has no Server=: name the MariaDB host.");
         if (string.IsNullOrWhiteSpace(maria.Database))
             throw new DatabaseConfigException("DB_CONNECTION_STRING has no Database=: name the database RnHuntarr should use (it is created if it doesn't exist and the user may).");
-        return new(MariaDb, sqlitePath, maria);
+        return new(maria, configDir);
     }
 
-    public bool IsMariaDb => Engine == MariaDb;
+    private static bool HasSqliteFile(string configDir) => File.Exists(Path.Combine(configDir, "rn-huntarr.db"));
+
+    /// <summary>DB-17: how the data of an older version gets here. <paramref name="empty"/>: the database that was found empty.</summary>
+    private static string MoveOver(string configDir, string? empty = null) =>
+        $"rn-huntarr.db in {configDir} holds data of an RnHuntarr that used SQLite. This version only uses MariaDB{(empty is null ? "" : $", and the database {empty} is empty")}. "
+        + $"To move your data over, start version {LastSqliteVersion} once with DB_ENGINE=mariadb and the same DB_CONNECTION_STRING: it copies everything. "
+        + "Then start this version again. To start empty instead, move rn-huntarr.db out of that folder.";
 
     /// <summary>For logs and errors: never the password (DB-11).</summary>
-    public string Describe() => _maria is { } m ? $"MariaDB database {m.Database} at {m.Server}:{m.Port} as {m.UserID}" : $"SQLite at {SqlitePath}";
+    public string Describe() => $"MariaDB database {_maria.Database} at {_maria.Server}:{_maria.Port} as {_maria.UserID}";
 
-    /// <summary>A context of its own on MariaDB, for a backup (OPS-13).</summary>
-    public HuntarrDb OpenMariaDb() => new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(_maria!.ConnectionString).Options);
+    /// <summary>A context of its own, for a backup.</summary>
+    public HuntarrDb Open() => new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(_maria.ConnectionString).Options);
 
-    public void Register(IServiceCollection services)
-    {
-        services.AddSingleton(this);
-        if (_maria is { } m) services.AddDbContext<HuntarrDb, MariaDbHuntarrDb>(o => o.UseMariaDb(m.ConnectionString));
-        else services.AddDbContext<HuntarrDb>(o => o.UseSqlite($"Data Source={SqlitePath}"));
-    }
+    public void Register(IServiceCollection services) =>
+        services.AddSingleton(this).AddDbContext<HuntarrDb, MariaDbHuntarrDb>(o => o.UseMariaDb(_maria.ConnectionString));
 
     /// <summary>
-    /// Brings the database to the current schema (DB-04): for MariaDB, after waiting for the server (DB-03) and creating
-    /// the database if it's missing, then copying rn-huntarr.db into it while it is empty (DB-07). Seeding is left to the
-    /// caller: seeded rows would make the database look in use.
+    /// Brings the database to the current schema (DB-04), after waiting for the server (DB-03) and creating the database if it's missing.
+    /// Stops when it is empty while an older version's data is in CONFIG_DIR (DB-17). Seeding is left to the caller.
     /// </summary>
-    /// <param name="applyRestore">OPS-14: MariaDB only, once the tables are there.</param>
+    /// <param name="applyRestore">OPS-14: once the tables are there.</param>
     /// <param name="beforeUpdate">OPS-15: when the tables of an existing install are about to change.</param>
     public void Migrate(HuntarrDb db, ILogger log, Action? applyRestore = null, Action? beforeUpdate = null)
     {
-        if (_maria is { } m)
-        {
-            WaitForServer(m, TimeSpan.FromSeconds(60), log);
-            EnsureDatabase(m);
-        }
+        WaitForServer(_maria, TimeSpan.FromSeconds(60), log);
+        EnsureDatabase(_maria);
+        var existing = db.Database.GetAppliedMigrations().Any();
+        // Seed always adds that row; without it, a copy by the last SQLite version failed after it made the tables.
+        if (HasSqliteFile(_configDir) && !(existing && db.GeneralSettings.Any())) throw new DatabaseConfigException(MoveOver(_configDir, _maria.Database));
         // Migrate() takes a lock in the database and compares the whole model even when there is nothing to do; the tests do the comparing.
         if (db.Database.GetPendingMigrations().Any())
         {
-            if (db.Database.GetAppliedMigrations().Any()) beforeUpdate?.Invoke();
+            if (existing) beforeUpdate?.Invoke();
             db.Database.Migrate();
         }
         log.LogInformation("Using {Database}", Describe());
-        if (IsMariaDb) applyRestore?.Invoke();
-        if (!IsMariaDb || !File.Exists(SqlitePath)) return;
-        if (SqliteImport.IsEmpty(db)) SqliteImport.Copy(SqlitePath, db, log);
-        else log.LogInformation("MariaDB already holds RnHuntarr's data, so {File} is not used.", SqlitePath); // DB-10
+        applyRestore?.Invoke();
     }
 
     /// <summary>DB-03: the server may start alongside RnHuntarr (one compose file). Wrong credentials fail at once.</summary>

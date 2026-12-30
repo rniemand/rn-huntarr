@@ -7,7 +7,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Mvc.Testing.Handlers;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -36,27 +35,12 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     public FakeArr Arr { get; } = new(clock);
 
     /// <summary>
-    /// DB-13: every TestApp runs on MariaDB, in a database named after its CONFIG_DIR so a restart on the same directory
-    /// finds its data. A test that sets DB_ENGINE itself keeps its choice.
+    /// DB-13: every TestApp gets a database, named after its CONFIG_DIR so a restart on the same directory finds its data. A test
+    /// that sets DB_CONNECTION_STRING itself keeps its choice.
     /// </summary>
     private string Database => "rnh_" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ConfigDir)))[..16].ToLowerInvariant();
-    private bool UsesMariaDb => settings?.ContainsKey("DB_ENGINE") != true;
+    private bool HasOwnDatabase => settings?.ContainsKey("DB_CONNECTION_STRING") != true;
     public FakeHttpClientFactory Clients => field ??= new(Arr);
-
-    /// <summary>
-    /// An rn-huntarr.db with every migration applied, made once per test run. Applying the ~40 migrations (each its own
-    /// transaction, flushed to disk) was most of an app's startup, and hundreds of apps start in a run.
-    /// </summary>
-    private static readonly Lazy<string> MigratedSqlite = new(() =>
-    {
-        var path = Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", $"migrated-{Guid.NewGuid():N}.db");
-        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        using (var db = new RnHuntarr.Data.HuntarrDb(new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<RnHuntarr.Data.HuntarrDb>()
-            .UseSqlite($"Data Source={path};Pooling=False").Options))
-            Microsoft.EntityFrameworkCore.RelationalDatabaseFacadeExtensions.Migrate(db.Database);
-        AppDomain.CurrentDomain.ProcessExit += (_, _) => File.Delete(path);
-        return path;
-    });
 
     /// <summary>One data-protection key for the whole run: each app would otherwise make its own as it starts.</summary>
     private static readonly Lazy<(string Name, byte[] Xml)> Key = new(() =>
@@ -74,12 +58,6 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseSetting("CONFIG_DIR", ConfigDir);
-        var file = Path.Combine(ConfigDir, "rn-huntarr.db");
-        if (settings?.GetValueOrDefault("DB_ENGINE") == "sqlite" && !File.Exists(file))
-        {
-            Directory.CreateDirectory(ConfigDir);
-            File.Copy(MigratedSqlite.Value, file); // startup then has no migration to apply
-        }
         var keys = Directory.CreateDirectory(Path.Combine(ConfigDir, "data-protection"));
         if (!MakesOwnKey && keys.GetFiles().Length == 0) File.WriteAllBytes(Path.Combine(keys.FullName, Key.Value.Name), Key.Value.Xml);
         builder.UseSetting("HEALTH_BACKGROUND", "false"); // the health loop's calls would land among each test's own requests
@@ -93,9 +71,8 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         builder.UseSetting("SEEK_PICTURES_BACKGROUND", "false");
         builder.UseSetting("MEDIA_SCAN_BACKGROUND", "false"); // likewise
         foreach (var (key, value) in settings ?? []) builder.UseSetting(key, value);
-        if (UsesMariaDb)
+        if (HasOwnDatabase)
         {
-            builder.UseSetting("DB_ENGINE", "mariadb");
             MariaDb.Clone(Database).GetAwaiter().GetResult(); // startup then has no migration to apply
             builder.UseSetting("DB_CONNECTION_STRING", MariaDb.ConnectionString(Database, maxPool: 10).GetAwaiter().GetResult());
         }
@@ -145,20 +122,17 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     /// Stopping cancels running queries, and the MySQL connector cancels one by connecting again to KILL it; under a
     /// full parallel run Docker's port forwarding sometimes drops that connection. The app or loop has stopped either way.
     /// </summary>
-    private bool LostKill(AggregateException e) =>
-        UsesMariaDb && e.Flatten().InnerExceptions.All(x => x is IOException || x.Message.StartsWith("Authentication to host", StringComparison.Ordinal));
+    private static bool LostKill(AggregateException e) =>
+        e.Flatten().InnerExceptions.All(x => x is IOException || x.Message.StartsWith("Authentication to host", StringComparison.Ordinal));
 
     /// <remarks>Test classes dispose their app from <c>IAsyncLifetime</c>: xUnit 2 never calls a test class's <c>IAsyncDisposable</c>.</remarks>
     public override async ValueTask DisposeAsync()
     {
         try { await base.DisposeAsync(); }
         catch (AggregateException e) when (LostKill(e)) { }
-        // Pooled connections keep the db file open on Windows. Only this app's pool: clearing them all made every running
-        // app reopen its file.
-        SqliteConnection.ClearPool(new SqliteConnection($"Data Source={Path.Combine(ConfigDir, "rn-huntarr.db")}"));
         try { if (!KeepConfigDir && Directory.Exists(ConfigDir)) Directory.Delete(ConfigDir, recursive: true); }
         catch (IOException) { } // a file still open after a failed stop: a temp folder is left behind
-        if (!KeepConfigDir && UsesMariaDb) await MariaDb.Drop(Database);
+        if (!KeepConfigDir && HasOwnDatabase) await MariaDb.Drop(Database);
     }
 }
 

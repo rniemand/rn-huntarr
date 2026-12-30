@@ -26,7 +26,7 @@ public static class SystemEndpoints
     {
         app.MapGet("/ping", () => Results.Ok(new { Status = "OK" })).AllowAnonymous();
 
-        app.MapGet("/api/system/info", (TimeProvider clock, StartupInfo startup, RnHuntarr.Data.DatabaseConfig database) =>
+        app.MapGet("/api/system/info", (TimeProvider clock, StartupInfo startup) =>
         {
             var now = clock.GetUtcNow();
             var tz = clock.LocalTimeZone;
@@ -35,7 +35,7 @@ public static class SystemEndpoints
                 TimeZoneInfo.ConvertTime(now, tz),
                 tz.Id,
                 (long)(now - startup.StartedAt).TotalSeconds,
-                database.Engine, startup.RestoreProblem); // DB-12
+                "mariadb", startup.RestoreProblem); // DB-12
         });
 
         app.MapGet("/api/system/new-version", (NewVersion check, RnHuntarr.Data.HuntarrDb db, CancellationToken ct) => check.Get(db, ct)); // UPD-01

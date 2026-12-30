@@ -97,9 +97,10 @@ public sealed class CastVideoTests : IAsyncLifetime
         return await Read(res);
     }
     private static async Task<JsonNode?> Now(HttpClient who) => (await who.GetFromJsonAsync<JsonArray>("/api/cast"))!.LastOrDefault();
+    /// <summary>Longer than the 10 s after which a place is first saved.</summary>
     private static async Task<JsonNode> Until(HttpClient who, Func<JsonNode, bool> so)
     {
-        for (var i = 0; i < 200; i++, await Task.Delay(50)) if (await Now(who) is { } now && so(now)) return now;
+        for (var i = 0; i < 500; i++, await Task.Delay(50)) if (await Now(who) is { } now && so(now)) return now;
         throw new TimeoutException($"Still: {await Now(who)}");
     }
     private Task<JsonNode> Plays(int item) => Until(_anna, n => (int?)n["video"]?["item_id"] == item && (string)n["state"]! == "playing");

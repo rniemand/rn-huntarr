@@ -7,8 +7,8 @@ using RnHuntarr.Data;
 namespace RnHuntarr;
 
 /// <summary>
-/// OPS-08: a zip of what CONFIG_DIR can't be rebuilt without: the SQLite database and the data-protection keys. Unzipped into an
-/// empty CONFIG_DIR it is the same install. Covers and logs are left out. OPS-13: from MariaDB, its data is copied to such a SQLite database.
+/// OPS-08: a zip of what an install can't be rebuilt without: its data, copied to a SQLite file until R4 (OPS-13), and the
+/// data-protection keys. Covers and logs are left out.
 /// </summary>
 public static partial class Backup
 {
@@ -165,7 +165,7 @@ public static partial class Backup
 
     /// <summary>
     /// OPS-10/11: checks a backup, uploaded or (with <paramref name="name"/>) one of <see cref="Saved"/>, and puts it ready in CONFIG_DIR/restore-pending, saves the current data as a backup, then
-    /// stops the app: <see cref="ApplyRestore"/> swaps the files on the next start, when nothing has them open.
+    /// stops the app: <see cref="ApplyRestore"/> puts it in place on the next start, when nothing uses the data.
     /// </summary>
     public static async Task<IResult> Restore(string? name, HttpContext ctx, DatabaseConfig database, AppPaths paths, TimeProvider clock,
         IHostApplicationLifetime lifetime, ILoggerFactory logs)
@@ -183,12 +183,9 @@ public static partial class Backup
                 await using (var file = File.Create(upload)) await ctx.Request.Body.CopyToAsync(file, ctx.RequestAborted);
             if (Unpack(saved ?? upload, staged) is { } problem) return Results.Json(new { error = problem }, statusCode: StatusCodes.Status400BadRequest);
             File.Delete(upload);
-            if (database.IsMariaDb)
-            {
-                using var maria = database.OpenMariaDb();
-                try { SqliteImport.Check(Path.Combine(staged, "rn-huntarr.db"), maria); } // OPS-14: said now, not at the next start
+            using (var db = database.Open())
+                try { SqliteImport.Check(Path.Combine(staged, "rn-huntarr.db"), db); } // OPS-14: said now, not at the next start
                 catch (DatabaseConfigException e) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest); }
-            }
 
             var before = $"before-restore-{SystemEndpoints.Version.Split('+')[0]}-{clock.GetLocalNow():yyyy-MM-dd-HHmmss}.zip";
             SaveAs(Folder(paths), before, database, paths);
@@ -246,29 +243,8 @@ public static partial class Backup
     private static partial Regex KeyFile();
 
     /// <summary>
-    /// OPS-10: before anything opens them, replaces the database and keys with the ones <see cref="Restore"/> put ready. Each is
-    /// moved whole and only while it is still pending, so a start cut short here is finished by the next one.
-    /// </summary>
-    public static bool ApplyRestore(string configDir)
-    {
-        ClearUnfinished(configDir);
-        var pending = Path.Combine(configDir, Pending);
-        if (!Directory.Exists(pending)) return false;
-        var (newDb, db) = (Path.Combine(pending, "rn-huntarr.db"), Path.Combine(configDir, "rn-huntarr.db"));
-        if (File.Exists(newDb))
-        {
-            File.Delete(db + "-wal"); // the old database's: SQLite would apply them to the new one
-            File.Delete(db + "-shm");
-            File.Move(newDb, db, overwrite: true);
-        }
-        TakeKeys(pending, configDir);
-        Directory.Delete(pending, recursive: true);
-        return true;
-    }
-
-    /// <summary>
-    /// OPS-14: the same on MariaDB, whose tables are filled from the backup in one transaction, once they are there and before anything reads
-    /// the data or the keys. A start cut short here does it again. Returns why it couldn't be done (all is as it was then), or null.
+    /// OPS-14: replaces the data and keys with what <see cref="Restore"/> put ready, the data in one transaction, once the tables are there and before
+    /// anything reads them. A start cut short here does it again. Returns why it couldn't be done (all is as it was then), or null.
     /// </summary>
     public static string? ApplyRestore(HuntarrDb db, string configDir, ILogger log)
     {
@@ -314,30 +290,13 @@ public static partial class Backup
         var temp = Directory.CreateTempSubdirectory("rn-huntarr-backup-");
         try
         {
-            var (copy, source) = (Path.Combine(temp.FullName, "rn-huntarr.db"), database.SqlitePath);
-            if (database.IsMariaDb)
-            {
-                source = Path.Combine(temp.FullName, "export.db");
-                using var maria = database.OpenMariaDb();
-                SqliteImport.Export(maria, source);
-            }
-            Run(source, "VACUUM INTO $copy", copy); // one consistent moment, while the app goes on writing
-            Run(copy, "PRAGMA journal_mode = wal"); // the copy isn't, and EF only sets it on a database it creates
+            var copy = Path.Combine(temp.FullName, "rn-huntarr.db");
+            using (var db = database.Open()) SqliteImport.Export(db, copy); // one consistent moment, while the app goes on writing
             using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
             zip.CreateEntryFromFile(copy, "rn-huntarr.db");
             foreach (var key in Directory.EnumerateFiles(Path.Combine(configDir, "data-protection"), "*.xml"))
                 zip.CreateEntryFromFile(key, $"data-protection/{Path.GetFileName(key)}");
         }
         finally { temp.Delete(recursive: true); }
-    }
-
-    private static void Run(string path, string sql, string? copy = null)
-    {
-        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        if (copy is not null) command.Parameters.AddWithValue("$copy", copy);
-        command.ExecuteNonQuery();
     }
 }

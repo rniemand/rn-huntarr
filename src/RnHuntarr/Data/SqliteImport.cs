@@ -16,9 +16,6 @@ public static class SqliteImport
 {
     private const int Page = 1000;
 
-    /// <summary>True when no RnHuntarr table holds a row (DB-07: only then is anything copied).</summary>
-    public static bool IsEmpty(DbContext db) => Tables(db).All(t => Count(db, t) == 0);
-
     /// <summary>Copies <paramref name="sqlitePath"/> into <paramref name="target"/>; throws (with nothing committed) when it can't.</summary>
     /// <param name="replace">OPS-14: what is in <paramref name="target"/> goes, in the same transaction.</param>
     public static void Copy(string sqlitePath, HuntarrDb target, ILogger log, bool replace = false)

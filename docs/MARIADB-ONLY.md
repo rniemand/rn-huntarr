@@ -90,7 +90,7 @@ Message of DB-17 (the version is one constant, `DatabaseConfig.LastSqliteVersion
 > it copies everything. Then start this version again. To start empty instead, move rn-huntarr.db out of that folder.
 
 Without `DB_CONNECTION_STRING`: "RnHuntarr needs a MariaDB database: set DB_CONNECTION_STRING, e.g. Server=mariadb;Database=…",
-followed by the message above when the file exists.
+followed by the message above when the file exists (then, and with `DB_ENGINE=sqlite`, without "and the database … is empty": nobody looked).
 
 ### 4.2 One context
 
@@ -277,7 +277,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 |---|---|
 | R1 The tests run on MariaDB | done |
 | R2 `DatabaseDump` | done |
-| R3 Only MariaDB at startup | todo |
+| R3 Only MariaDB at startup | done |
 | R4 Backups without SQLite | todo |
 | R5 One context, one migration set | todo |
 | R6 Leftovers | todo |
@@ -292,6 +292,12 @@ branch stops with the message of DB-17, as it should.
 
 Newest first: what turned out differently, and test times.
 
+- **R3**: 1542 passed on both versions, 116 s on 11.4 and 100 s on 10.11.
+  - `/api/system/info` answers a fixed `"mariadb"` for `database` until R6 removes it, as the pages still read it.
+  - A backup no longer goes through `VACUUM INTO`: the export is a new SQLite file already.
+  - The development database must be empty, or not there, until the old data is moved over (see the owner's note in §8): once the branch has started on
+    it, `rn-huntarr.db` is ignored.
+  - `CastVideoTests` waited hardly longer than the 10 s after which the app first saves a place, and failed once. It waits longer now.
 - **R2**: `DatabaseDump` and `DatabaseDumpTests` (8 tests; the whole suite: 1550 passed, 114 s on 11.4 and 103 s on 10.11). An older dump is compared with the same rows taken through the
   migrations in place: every table has to come out the same. Changed in §4.3: the checksums, and `Load` checks again.
 - **R1**: 1542 passed in 90 to 108 s, on 11.4 and on 10.11; only the three `ArrIntegrationTests` are skipped.
