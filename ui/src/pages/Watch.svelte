@@ -24,6 +24,7 @@
   import { traceless } from '../lib/traceless.svelte';
   import WatchControls from '../components/WatchControls.svelte';
   import { timeLeft, alongside, secondOf, savedSecond, saveSecond, autoNext, saveAutoNext, autoSkip, saveAutoSkip, opening, type Skip, startStream, endStream, saveProgress, type ScreenTime, whyNot, savedHeight, saveHeight, savedCueSize, saveCueSize, savedCueLook, saveCueLook, raisedLine, type Sleep, preferred, languageOf, forMoment, isOwn, useEverywhere, type Spoken, rememberSubtitle, rememberAudio, readSubtitles, skippable, type AudioTrack, type Next, type Stream, type Subtitle } from '../lib/watch';
+  import { session } from '../lib/session.svelte';
 
   // WATCH-01: the video player, filling the window. WATCH-02: plays the file as it is, or converted (HLS, through hls.js where the browser needs it).
   let { app, id, item }: { app: 'sonarr' | 'radarr'; id: string; item: string } = $props();
@@ -139,7 +140,7 @@
   function save() {
     if (!stream || saved === null || place === saved || traceless()) return; // WATCH-67
     saved = place;
-    void saveProgress(playingIn, playing, place, shown.duration).then((t) => { if (t && !closed) limited(t); });
+    void saveProgress(session.username, playingIn, playing, place, shown.duration).then((t) => { if (t && !closed) limited(t); });
   }
 
   // USERS-38: the video stops once this account's time is over

@@ -1133,6 +1133,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("paused");
 
+                    b.Property<DateTime?>("PausedUntil")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("paused_until");
+
                     b.Property<bool>("Primary")
                         .HasColumnType("INTEGER")
                         .HasColumnName("primary");
@@ -3002,6 +3006,12 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("TEXT")
                         .HasColumnName("last_seen_at");
+
+                    b.Property<string>("ListenBrainzToken")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("listen_brainz_token");
 
                     b.Property<int?>("MaxAge")
                         .HasColumnType("INTEGER")

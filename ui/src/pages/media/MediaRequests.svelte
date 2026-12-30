@@ -44,6 +44,12 @@
   const kinds = $derived((groups[chosen] ?? groups[0])?.[1] ?? []);
   const kindNames = { movie: 'Movie', show: 'Show', artist: 'Artist', album: 'Album' };
   const looking = $derived(`Find ${kinds.length === 2 ? 'a movie or show' : `${kinds[0] === 'artist' || kinds[0] === 'album' ? 'an' : 'a'} ${kinds[0] ?? 'movie'}`} by name`);
+  // REQ-32: which Radarr, Sonarr or Lidarr to ask, when there are several; the primary one first
+  const appOf = { movie: 'radarr', show: 'sonarr', artist: 'lidarr', album: 'lidarr' } as const;
+  const several = (app: string) => { const all = (sources.list ?? []).filter((s) => s.app === app); return all.length > 1 ? all.sort((a, b) => Number(b.primary) - Number(a.primary) || a.name.localeCompare(b.name)) : []; };
+  let picks = $state<Record<string, string>>({});
+  const from = (kind: HitKind) => (picks[appOf[kind]] ? `&instance=${picks[appOf[kind]]}` : '');
+  const nameOf = (r: MediaRequest) => several(appOf[r.kind]).find((s) => s.instance_id === r.instance_id)?.name;
   let term = $state(urlParam('term') ?? sharedTerm(new URLSearchParams(location.search))); // REQ-12: what a search here didn't find; REQ-28: shared from another app
   let found = $state<Hit[] | null>(null);
   let searched = $state('');
@@ -59,7 +65,7 @@
     const link = isTitleLink(q);
     if (link && videos.length) chosen = 0; // REQ-28: whatever was being looked for
     try {
-      const read = await Promise.allSettled(kinds.map((kind) => get<{ instance_id: string; results: RequestHit[] }>(`/api/media/requests/search?kind=${kind}&term=${encodeURIComponent(q)}`)
+      const read = await Promise.allSettled(kinds.map((kind) => get<{ instance_id: string; results: RequestHit[] }>(`/api/media/requests/search?kind=${kind}&term=${encodeURIComponent(q)}${from(kind)}`)
         .then(({ instance_id, results }) => results.map((hit, at) => ({ ...hit, kind, instance_id, at })))));
       const lost = read.filter((r) => r.status === 'rejected');
       if (lost.length === read.length) throw lost[0]?.reason;
@@ -99,7 +105,7 @@
     if (hit.tmdb) { // REQ-21: a suggested show: Sonarr knows its seasons
       working = hitKey(hit);
       try {
-        const { results } = await get<{ results: RequestHit[] }>(`/api/media/requests/search?kind=show&tmdb=${hit.tmdb}`);
+        const { results } = await get<{ results: RequestHit[] }>(`/api/media/requests/search?kind=show&tmdb=${hit.tmdb}${from('show')}`);
         if (!results.length) return void toast(`Sonarr doesn't know ${named(hit)}.`, false);
         Object.assign(hit, { ...results[0], poster: hit.poster, tmdb: null });
       } catch (e) {
@@ -217,11 +223,19 @@
   {#if looked}<p role="status">{looked}</p>{/if}
   {#if !admin}
     <p class="muted">Ask for {has('lidarr') ? (videos.length ? 'a movie, show, artist or album' : 'an artist or album') : 'a movie or show'} that isn't here yet. {rules?.auto_movies && rules.auto_shows ? 'It is added at once.' : rules?.auto_movies ? 'Movies are added at once, shows once an admin approves.'
-      : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{videos.length ? ' You can also paste a link from IMDb or TMDB.' : ''}{has('lidarr') && (rules?.auto_movies || rules?.auto_shows) ? ' Music is added once an admin approves.' : ''}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}</p>
+      : rules?.auto_shows ? 'Shows are added at once, movies once an admin approves.' : 'It is added once an admin approves.'}{videos.length ? ' You can also paste a link from IMDb or TMDB.' : ''}{has('lidarr') && (rules?.auto_movies || rules?.auto_shows) ? ' Music is added once an admin approves.' : ''}{#if rules?.per_month != null}{' '}You can ask for {rules.per_month} a month, and have {rules.left} left.{/if}{#if (rules?.auto_movies && several('radarr').length) || (rules?.auto_shows && several('sonarr').length)}{' '}Only what you ask of the first one in the list is added at once.{/if}</p>
     <form onsubmit={find}>
       {#if groups.length > 1}
         <select aria-label="What to look for" bind:value={chosen} onchange={() => { found = null; if (term.trim()) void find(); }}>{#each groups as [name], i (name)}<option value={i}>{name}</option>{/each}</select>
       {/if}
+      {#each new Set(kinds.map((k) => appOf[k])) as app (app)}
+        {@const all = several(app)}
+        {#if all.length}
+          <select aria-label={`Which ${app === 'radarr' ? 'Radarr' : app === 'sonarr' ? 'Sonarr' : 'Lidarr'} to ask`} value={picks[app] || all[0].instance_id} onchange={(e) => { picks[app] = e.currentTarget.value; found = null; if (term.trim()) void find(); }}>
+            {#each all as s (s.instance_id)}<option value={s.instance_id}>{s.name}</option>{/each}
+          </select>
+        {/if}
+      {/each}
       <input type="search" bind:value={term} maxlength="500" placeholder={looking} aria-label={looking} />
       <button class="primary" disabled={searching || !term.trim()}>{searching ? 'Searching…' : 'Search'}</button>
     </form>
@@ -245,7 +259,7 @@
         {/each}
       </ul>
     {/if}
-    {#if !found && sources.list}<Suggestions kinds={[...videos, ...(has('lidarr') ? ['artist' as const] : [])]} working={working !== null} onask={(hit) => void pick(hit)} />{/if}
+    {#if !found && sources.list}<Suggestions {from} kinds={[...videos, ...(has('lidarr') ? ['artist' as const] : [])]} working={working !== null} onask={(hit) => void pick(hit)} />{/if}
     <h2>Your requests</h2>
   {/if}
   <PushToggle />
@@ -282,7 +296,7 @@
           {#if r.poster}<img class:square={r.mbid} src={r.poster} alt="" loading="lazy" />{:else}<span class="blank" class:square={r.mbid}></span>{/if}
           <div class="what">
             {#if r.item_id !== null}<a class="title" href={page(r)}>{named(r)}</a>{:else}<span class="title">{named(r)}</span>{/if}
-            <span class="muted small">{[kindNames[r.kind], seasonText(r.seasons), r.rest && 'the missing episodes', onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
+            <span class="muted small">{[kindNames[r.kind], nameOf(r), seasonText(r.seasons), r.rest && 'the missing episodes', onDay(r.created_at)].filter(Boolean).join(' · ')}</span>
             {#if admin}<span class="small whose">{#each new Set(all.map((x) => x.username)) as name (name)}<Who {name} />{/each}</span>{/if}
             <span class="badge {tone}">{text}</span>
             {#each all.filter((x) => x.note) as x (x.id)}<span class="small">{all.length > 1 ? `${x.username}: ` : ''}“{x.note}”</span>{/each}

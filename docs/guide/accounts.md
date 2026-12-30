@@ -42,7 +42,8 @@ under **Configuration → Users**, in one of two ways:
   Changed your mind? A declined one has **Approve anyway**, for everyone who asked.
   **Answer several** does more at once, and the message on your device has **Approve** and **Decline** (not on iPhones and iPads). Both use the quality and folder you chose last.
   A show can be asked for by season, also one that is here already. The page shows how far each download is.
-  Under **Users → Requests** you can let someone's requests for movies and shows be added at once (music always waits for you), with a quality you choose, and set how many they may make in a month.
+  With more than one Radarr, Sonarr or Lidarr, whoever asks chooses which one, for example one for 4K.
+  Under **Users → Requests** you can let someone's requests for movies and shows be added at once (music always waits for you), with a quality you choose, and set how many they may make in a month. What they ask of an instance other than your main one still waits for you.
 - **Messages on a phone:** on the Requests page or their Account page, someone can have a message sent to their device when their request is ready or declined, a problem they reported is solved, a show or artist they follow has a new episode or album, or something they are watching is about to be deleted, also while RnHuntarr is closed. As an admin you can get one for each new request and report.
   **Choose messages** there says which of these someone wants, and during which hours they wait.
   This needs an HTTPS address. On an iPhone or iPad, first add RnHuntarr to the Home Screen and open it from there.

@@ -64,6 +64,24 @@ public sealed class RequestTests : IAsyncLifetime
     }
     private static async Task<List<JsonNode>> List(HttpClient who) => [.. (await who.GetFromJsonAsync<JsonArray>("/api/media/requests"))!.Select(r => r!)];
 
+    [Fact] // REQ-32
+    public async Task Another_instance_can_be_asked()
+    {
+        using var made = await _admin.PostAsJsonAsync("/api/apps/radarr/instances", new { name = "4K", api_url = "http://uhd:1", api_key = "0123456789abcdef0123456789abcdef" });
+        var uhd = (await made.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<Guid>();
+        async Task<JsonNode> Find(string more = "") => (await _user.GetFromJsonAsync<JsonNode>($"/api/media/requests/search?kind=movie&term=heat{more}"))!;
+        Assert.Equal(_radarr, (await Find())["instance_id"]!.GetValue<Guid>());
+        Assert.Equal(uhd, (await Find($"&instance={uhd}"))["instance_id"]!.GetValue<Guid>());
+        Assert.StartsWith("http://uhd:1/", _app.Arr.Requests[^1].Url);
+        using var wrong = await _user.GetAsync($"/api/media/requests/search?kind=movie&term=heat&instance={_sonarr}");
+        Assert.Equal(HttpStatusCode.NotFound, wrong.StatusCode);
+
+        Assert.Equal(HttpStatusCode.NoContent, await Post(_user, "/api/media/requests", new { instance_id = uhd, key = 949 }));
+        Assert.True((await Find($"&instance={uhd}"))["results"]![0]!["requested"]!.GetValue<bool>());
+        Assert.False((await Find())["results"]![0]!["requested"]!.GetValue<bool>()); // the other one can be asked as well
+        Assert.Equal(uhd, Assert.Single(await List(_user))["instance_id"]!.GetValue<Guid>());
+    }
+
     [Theory] // REQ-28
     [InlineData("https://www.imdb.com/title/tt0113277/?ref_=nv_sr", null, "tt0113277", 0)]
     [InlineData("Heat (1995) https://m.imdb.com/de/title/tt0113277", null, "tt0113277", 0)]

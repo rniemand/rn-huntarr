@@ -105,6 +105,8 @@ builder.Services.AddSingleton<RnHuntarr.Notify.MediaNotices>(); // NOTIFY-12/13
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Notify.MediaNotices>());
 builder.Services.AddHostedService<RnHuntarr.Arr.HistoryWatcher>(); // CACHE-05, and the history ENC-06/VENC-12 auto-encode from
 builder.Services.AddHostedService<RnHuntarr.Arr.SongIndexer>(); // SONG-02
+builder.Services.AddSingleton<ListenBrainzPlays>(); // PLAY-54
+builder.Services.AddHostedService(sp => sp.GetRequiredService<ListenBrainzPlays>());
 builder.Services.AddSingleton<RnHuntarr.Arr.Loudness>(); // PLAY-40
 builder.Services.AddSingleton<RnHuntarr.Arr.LightSongs>(); // PLAY-43
 builder.Services.AddSingleton<RnHuntarr.Arr.LyricsFinder>(); // LYR-05

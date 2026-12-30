@@ -47,7 +47,7 @@ public sealed class MovieNights(Together rooms, TimeProvider clock)
         var (soon, late) = (now + Remind, now - Remind);
         foreach (var night in await db.MovieNights.AsNoTracking().Where(n => !n.Reminded && n.At <= soon).ToListAsync(ct))
         {
-            await db.MovieNights.Where(n => n.Id == night.Id).ExecuteUpdateAsync(u => u.SetProperty(n => n.Reminded, true), ct); // first: once at most
+            if (await db.MovieNights.Where(n => n.Id == night.Id && !n.Reminded).ExecuteUpdateAsync(u => u.SetProperty(n => n.Reminded, true), ct) == 0) continue; // first: once at most, also with two checks at a time
             if (night.At < late) continue; // RnHuntarr was off
             var to = await db.MovieNightGuests.Where(g => g.NightId == night.Id && g.Coming != false).Select(g => g.UserId).ToListAsync(ct);
             await push.Tell(PushKinds.Recommended, [.. to, night.UserId], $"{night.Title} at {Local(night.At, clock):HH:mm}", "Open this to watch it together.", Page(night.Id), night.UserId, hold: false);

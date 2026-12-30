@@ -13,7 +13,7 @@ public sealed class SabnzbdException(string message) : Exception(message);
 /// <summary><paramref name="TotalItems"/> is the whole queue; <paramref name="MatchingItems"/> (SAB-21) those the search matched, on all pages (all of them without one).</summary>
 public sealed record SabnzbdQueue(
     string Status, bool Paused, double KbPerSec, string SizeLeft, string TimeLeft, int TotalItems, int MatchingItems, string? Version,
-    List<SabnzbdItem> Items);
+    List<SabnzbdItem> Items, double LimitKb = 0); // LimitKb: SAB-26, 0: none
 
 /// <summary>SAB-07: bytes downloaded today, this week, this month and ever (SABnzbd's <c>server_stats</c>); SAB-13: the same per news server.</summary>
 public sealed record SabnzbdStats(long Day, long Week, long Month, long Total, List<SabnzbdServerStats>? Servers = null);
@@ -85,7 +85,18 @@ public sealed class SabnzbdClient(HttpClient http, string apiUrl, string apiKey,
         }
         return new(Str(q, "status"), q.TryGetProperty("paused", out var p) && p.ValueKind == JsonValueKind.True,
             Num(q, "kbpersec"), Str(q, "sizeleft"), Str(q, "timeleft"),
-            total, matching, NullIfEmpty(Str(q, "version")), items);
+            total, matching, NullIfEmpty(Str(q, "version")), items, Num(q, "speedlimit_abs") / 1024);
+    }
+
+    /// <summary>SAB-26: until SABnzbd restarts or its own schedule changes it. 0: as fast as SABnzbd is set up for.</summary>
+    public async Task SetSpeedLimit(int kb, CancellationToken ct)
+    {
+        var value = $"{kb}K"; // with a unit: SABnzbd takes a bare 1 to 100 as a percentage
+        if (kb == 0) // 0 would also lift the line speed set in SABnzbd, and 100% is refused without one
+            value = (await Call("mode=get_config&section=misc&keyword=bandwidth_max", ct)).TryGetProperty("config", out var config) && config.TryGetProperty("misc", out var misc)
+                && Str(misc, "bandwidth_max").Trim() is not ("" or "0") ? "100%" : "0";
+        var result = await Call($"mode=config&name=speedlimit&value={Uri.EscapeDataString(value)}", ct);
+        if (!(result.TryGetProperty("status", out var s) && s.ValueKind == JsonValueKind.True)) throw new SabnzbdException("SABnzbd did not change the speed limit.");
     }
 
     /// <summary>SAB-22: the bytes left to download in the whole queue. Added up here, as SABnzbd's own total leaves out paused jobs.</summary>

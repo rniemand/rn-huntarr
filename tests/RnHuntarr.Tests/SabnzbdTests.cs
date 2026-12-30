@@ -519,6 +519,21 @@ public sealed class SabnzbdTests : IAsyncLifetime
         Assert.Null(body["labels"]);
     }
 
+    [Theory] // SAB-26
+    [InlineData(5120, "100M", "5120K")]
+    [InlineData(0, "100M", "100%")] // back to the line speed set in SABnzbd
+    [InlineData(0, "", "0")]
+    public async Task The_speed_can_be_limited(int kb, string line, string sent)
+    {
+        var id = await Create();
+        _app.Arr.Respond = (url, _) => Task.FromResult(Json(url.Contains("get_config") ? $$$"""{"config": {"misc": {"bandwidth_max": "{{{line}}}" } } }"""
+            : url.Contains("mode=queue") ? """{"queue": {"status": "Idle", "speedlimit": "5", "speedlimit_abs": "5242880", "slots": []}}""" : """{"status": true}"""));
+        Assert.Equal(HttpStatusCode.NoContent, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/speed-limit?kb={kb}")).Status);
+        Assert.Equal($"http://sab:8080/api?mode=config&name=speedlimit&value={Uri.EscapeDataString(sent)}&output=json&apikey={Key}", _app.Arr.Requests[^1].Url);
+        Assert.Equal(5120, (await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue")).Body["queue"]!["limit_kb"]!.GetValue<double>());
+        Assert.Equal(HttpStatusCode.BadRequest, (await Send(HttpMethod.Post, $"/api/sabnzbd/instances/{id}/speed-limit?kb=50")).Status);
+    }
+
     [Fact] // SAB-14
     public async Task Queue_items_can_be_moved_and_the_queue_sorted()
     {

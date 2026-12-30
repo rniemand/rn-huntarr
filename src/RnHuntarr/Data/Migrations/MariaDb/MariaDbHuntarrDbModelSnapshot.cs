@@ -1175,6 +1175,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("paused");
 
+                    b.Property<DateTime?>("PausedUntil")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("paused_until");
+
                     b.Property<bool>("Primary")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("primary");
@@ -3136,6 +3140,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<DateTime?>("LastSeenAt")
                         .HasColumnType("datetime(6)")
                         .HasColumnName("last_seen_at");
+
+                    b.Property<string>("ListenBrainzToken")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("varchar(100)")
+                        .HasColumnName("listen_brainz_token");
 
                     b.Property<int?>("MaxAge")
                         .HasColumnType("int")

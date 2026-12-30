@@ -145,6 +145,10 @@
     }
   }
 
+  // SAB-26: what SABnzbd has now may not be listed here
+  const limitOptions = $derived([...new Set([1, 2, 5, 10, 20, 50, 100].map((mb) => mb * 1024).concat(result?.queue?.limit_kb || []))].sort((a, b) => a - b));
+  const setLimit = (kb: string) => run(() => post(`/api/sabnzbd/instances/${instance.id}/speed-limit?kb=${Math.round(Number(kb))}`));
+
   // SAB-19: the download speed card folds to its heading.
   const speedKey = 'rn-huntarr.home.sab-speed-collapsed';
   let speedCollapsed = $state(localStorage.getItem(speedKey) === 'true');
@@ -333,6 +337,14 @@
   <header>
     <h2><button type="button" class="fold" aria-expanded={!speedCollapsed} onclick={toggleSpeed}><span class="chev" aria-hidden="true"></span>Download speed{#if speedCollapsed && latestSpeed !== null}<span class="now">{speed(latestSpeed)}</span>{/if}</button></h2>
     {#if !speedCollapsed}
+    {#if queue && result?.online}
+      <label class="inline small">Limit
+        <select disabled={busy} bind:value={() => String(queue.limit_kb), (kb) => void setLimit(kb)}>
+          <option value="0">None</option>
+          {#each limitOptions as kb (kb)}<option value={String(kb)}>{speed(kb)}</option>{/each}
+        </select>
+      </label>
+    {/if}
     <label class="inline small">Refresh every
       <select value={String(seconds)} onchange={setSpeed}>
         {#each speedOptions as n (n)}<option value={String(n)}>{n} s</option>{/each}

@@ -11,6 +11,9 @@ public sealed record UserDto(string Username, bool TwoFactorEnabled);
 public sealed record Look(string? Colour, string? Icon);
 /// <summary>MEDIA-93.</summary>
 public sealed record ThumbsShown(bool Shown);
+/// <summary>PLAY-54: Name: whose token it is, as it is given.</summary>
+public sealed record ListenBrainzState(bool Connected, string? Problem = null, string? Name = null);
+public sealed record ListenBrainzToken(string? Token);
 /// <summary>AUTH-15.</summary>
 public sealed record PinSet(bool Set);
 public sealed record AccountLook(int Id, string Username, string Colour, string Icon);
@@ -84,6 +87,34 @@ public static partial class UserEndpoints
         {
             var me = LikeEndpoints.UserId(ctx);
             await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.ShowsThumbs, body.Shown), ct);
+            return Results.NoContent();
+        });
+
+        // PLAY-54
+        user.MapGet("/listenbrainz", async (HttpContext ctx, HuntarrDb db, ListenBrainzPlays listens, CancellationToken ct) =>
+        {
+            var me = LikeEndpoints.UserId(ctx);
+            return new ListenBrainzState(await db.Users.AnyAsync(u => u.Id == me && u.ListenBrainzToken != "", ct), listens.Problem(me));
+        });
+        user.MapPut("/listenbrainz", async (ListenBrainzToken body, HttpContext ctx, HuntarrDb db, ListenBrainzPlays listens, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            IResult Wrong(string why) => Results.ValidationProblem(new Dictionary<string, string[]> { ["token"] = [why] });
+            var token = body.Token?.Trim() ?? "";
+            if (token.Length is 0 or > 100 || !token.All(char.IsAsciiLetterOrDigit) && !Guid.TryParse(token, out _)) return Wrong("Paste the user token from your ListenBrainz settings.");
+            string? name;
+            try { name = await ListenBrainzPlays.NameOf(http, await db.GeneralSettings.AsNoTracking().SingleAsync(ct), token, clock, ct); }
+            catch (Exception e) when (!ct.IsCancellationRequested && !DatabaseOutage.Is(e)) { return Results.Json(new { error = ListenBrainz.Describe(e) }, statusCode: StatusCodes.Status502BadGateway); }
+            if (name is null) return Wrong("ListenBrainz doesn't know this token.");
+            var me = LikeEndpoints.UserId(ctx);
+            await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.ListenBrainzToken, token), ct);
+            listens.Forget(me);
+            return Results.Ok(new ListenBrainzState(true, Name: name));
+        });
+        user.MapDelete("/listenbrainz", async (HttpContext ctx, HuntarrDb db, ListenBrainzPlays listens, CancellationToken ct) =>
+        {
+            var me = LikeEndpoints.UserId(ctx);
+            await db.Users.Where(u => u.Id == me).ExecuteUpdateAsync(s => s.SetProperty(u => u.ListenBrainzToken, ""), ct);
+            listens.Forget(me);
             return Results.NoContent();
         });
 

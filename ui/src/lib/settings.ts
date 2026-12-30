@@ -141,6 +141,7 @@ export interface InstanceStatus {
   import_path: string | null;
   primary: boolean; // HOME-01
   quality_profile_id: number | null; // LPROF-01
+  paused_until: string | null; // HOME-25
 }
 
 /** A new, unsaved instance (the server fills in nothing until it is saved). */

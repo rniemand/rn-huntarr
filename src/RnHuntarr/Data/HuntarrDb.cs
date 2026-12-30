@@ -188,6 +188,7 @@ public class HuntarrDb : DbContext
         b.Entity<NotificationTarget>().ToTable("notification_targets");
         b.Entity<User>().ToTable("user").HasIndex(u => u.Username).IsUnique();
         b.Entity<User>().Property(u => u.CalendarKey).HasMaxLength(64);
+        b.Entity<User>().Property(u => u.ListenBrainzToken).HasMaxLength(100);
         b.Entity<User>().Property(u => u.Colour).HasMaxLength(20);
         b.Entity<User>().Property(u => u.Icon).HasMaxLength(20);
         b.Entity<SavedQueue>().Property(q => q.Cover).HasMaxLength(64);

@@ -1,5 +1,6 @@
 // WATCH-01/02/06: starting a stream for the video player, what this browser can play, and how far each item is watched.
 import { api, get, post, put, statusMessage } from './api';
+import { sendPlace } from './latePlaces';
 import { databaseDown, lostMessage, unanswered } from './connection.svelte';
 
 export interface Stream { session: string; mode: 'direct' | 'repackaged' | 'converted'; url: string; title: string; detail: string | null; poster: string | null; duration: number;
@@ -205,9 +206,10 @@ let saving: Promise<void> = Promise.resolve();
 /** USERS-38: how much video this account can still watch now; why: there is none left. */
 export interface ScreenTime { seconds_left: number | null; why: string | null; asked: boolean } // asked: for more, USERS-40
 export const timeLeft = (seconds: number) => `${seconds < 60 ? 'Less than a minute' : `${Math.round(seconds / 60)} ${Math.round(seconds / 60) === 1 ? 'minute' : 'minutes'}`} left for now`;
-/** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later. Nothing: this account has no screen time. */
-export const saveProgress = (instance: string, item: string, position: number, duration: number) => {
-  const sent = api<ScreenTime | undefined>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true).catch(() => undefined);
+/** WATCH-06: also as the page goes away. One that fails is made good by the next, 10 s later, or once RnHuntarr is back (WATCH-68). Nothing: this account has no screen time. */
+export const saveProgress = (user: string | null, instance: string, item: string, position: number, duration: number) => {
+  const send = () => api<ScreenTime | undefined>('PUT', `/api/instances/${instance}/watch/${item}/progress`, { position, duration }, true);
+  const sent = (user && duration > 0 ? sendPlace({ user, instance, item, position, duration, at: new Date().toISOString() }, send) : send()).catch(() => undefined);
   saving = sent.then(() => {});
   return sent;
 };

@@ -204,7 +204,7 @@ public static class LikeEndpoints
             return db.TrackPlays.AsNoTracking().Where(p => p.UserId == user).Select(p => new PlaysOut(p.InstanceId, p.TrackId, p.Count)).ToList();
         });
 
-        app.MapPost("/api/instances/{id:guid}/plays/{trackId:int}", (Guid id, int trackId, DateTimeOffset? at, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        app.MapPost("/api/instances/{id:guid}/plays/{trackId:int}", (Guid id, int trackId, DateTimeOffset? at, HttpContext ctx, HuntarrDb db, ListenBrainzPlays listens, TimeProvider clock) =>
         {
             if (!db.Instances.Any(i => i.Id == id && i.DeletedAt == null && i.App == ArrApp.Lidarr)) return Results.NotFound();
             var (user, now) = (UserId(ctx), clock.GetUtcNow().UtcDateTime);
@@ -215,6 +215,7 @@ public static class LikeEndpoints
                 now = heard;
             }
             CountPlay(db, clock, user, id, trackId, now);
+            listens.Add(db, user, id, trackId, now);
             return Results.Ok(new PlaysOut(id, trackId, db.TrackPlays.AsNoTracking().Where(p => p.UserId == user && p.InstanceId == id && p.TrackId == trackId).Select(p => p.Count).Single()));
         });
 

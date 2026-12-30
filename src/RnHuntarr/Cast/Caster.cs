@@ -725,7 +725,9 @@ public sealed partial class Caster(WatchSessions sessions, SpeakerSongs speaker,
             if (c.Traceless == c.User) return Task.CompletedTask;
         }
         using var scope = scopes.CreateScope();
-        LikeEndpoints.CountPlay(scope.ServiceProvider.GetRequiredService<HuntarrDb>(), clock, c.User, song.InstanceId, song.TrackId.Value, clock.GetUtcNow().UtcDateTime);
+        var (db, now) = (scope.ServiceProvider.GetRequiredService<HuntarrDb>(), clock.GetUtcNow().UtcDateTime);
+        LikeEndpoints.CountPlay(db, clock, c.User, song.InstanceId, song.TrackId.Value, now);
+        scope.ServiceProvider.GetRequiredService<ListenBrainzPlays>().Add(db, c.User, song.InstanceId, song.TrackId.Value, now);
         return Task.CompletedTask;
     }
 

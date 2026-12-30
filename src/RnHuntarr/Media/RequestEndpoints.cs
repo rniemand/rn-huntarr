@@ -31,8 +31,8 @@ public static class RequestEndpoints
 
     public static void MapRequestEndpoints(this IEndpointRouteBuilder app)
     {
-        // shortcut: asks the app's primary instance only, let the user or the admin pick one when somebody has a second for 4K.
-        app.MapGet("/api/media/requests/search", async (string? kind, string? term, int? tmdb, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        // REQ-32: instance: which one of the app to ask; the primary one when not given
+        app.MapGet("/api/media/requests/search", async (string? kind, string? term, int? tmdb, Guid? instance, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
             term = term?.Trim();
             if (kind is not ("movie" or "show" or "artist" or "album")) return Invalid("kind", "Use movie, show, artist or album.");
@@ -51,21 +51,21 @@ public static class RequestEndpoints
             }
             if (term is not { Length: > 0 and <= 200 }) return Invalid("term", "Enter a name of up to 200 characters.");
             var which = kind switch { "movie" => ArrApp.Radarr, "show" => ArrApp.Sonarr, _ => ArrApp.Lidarr };
-            if (await First(db, which, ct) is not { } id) return Error(StatusCodes.Status404NotFound, $"There is no {which} to ask.");
+            if (await First(db, which, ct, instance) is not { } id) return Error(StatusCodes.Status404NotFound, $"There is no {which} to ask.");
             if (other) return Results.Ok(new RequestHits(id, []));
-            return await LibraryEndpoints.With(which, id, db, arr, ct, async (client, instance) =>
+            return await LibraryEndpoints.With(which, id, db, arr, ct, async (client, from) =>
             {
-                if (which == ArrApp.Lidarr) return await MusicRequests.Search(kind == "album", term, LikeEndpoints.UserId(ctx), db, instance, client, cache, ct);
+                if (which == ArrApp.Lidarr) return await MusicRequests.Search(kind == "album", term, LikeEndpoints.UserId(ctx), db, from, client, cache, ct);
                 List<LookupIn> results;
                 try { results = await client.Get<List<LookupIn>>($"{(kind == "movie" ? "movie" : "series")}/lookup?term={Uri.EscapeDataString(term)}", ct); }
                 catch (HttpRequestException e) when (link?.Imdb is not null && e.StatusCode is not (null or System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden)) { results = []; } // REQ-28: the other app's: it answers with an error
                 var user = LikeEndpoints.UserId(ctx);
                 var asked = (await db.MediaRequests.Where(r => r.UserId == user && r.InstanceId == id && r.Approved != false && !r.Removed).Select(r => r.Key).ToListAsync(ct)).ToHashSet();
                 // REQ-10: a show's seasons, with what is here of one that is in the library
-                var shows = kind == "show" && results.Exists(r => r.Id > 0) ? (await LibraryEndpoints.AllSeries(cache, instance, client, false, ct)).Value.ToDictionary(s => s.Id) : [];
+                var shows = kind == "show" && results.Exists(r => r.Id > 0) ? (await LibraryEndpoints.AllSeries(cache, from, client, false, ct)).Value.ToDictionary(s => s.Id) : [];
                 List<RequestSeason>? Seasons(LookupIn r) => kind != "show" ? null
                     : [.. (r.Seasons ?? []).Select(s => s.SeasonNumber).Where(n => n > 0).Order().Select(n => new RequestSeason(n, shows.GetValueOrDefault(r.Id) is { } s && Held(s, n)))];
-                return Results.Ok(new RequestHits(id, [.. results.Select(r => (Hit: r, Result: LookupResult.From(r, instance))).Where(r => r.Result is not null && AgeLimit.Allows(AgeLimit.Of(ctx), r.Hit.Certification))
+                return Results.Ok(new RequestHits(id, [.. results.Select(r => (Hit: r, Result: LookupResult.From(r, from))).Where(r => r.Result is not null && AgeLimit.Allows(AgeLimit.Of(ctx), r.Hit.Certification))
                     .DistinctBy(r => r.Result!.Key).Take(30).Select(r => (r.Hit, r.Result!, Key: int.Parse(r.Result!.Key)))
                     .Select(r => new RequestHit(r.Key, r.Item2.Title, r.Item2.Year, r.Item2.Overview, r.Item2.Poster, r.Hit.Id > 0, asked.Contains(r.Key), Seasons(r.Hit), r.Hit.Id > 0 ? r.Hit.Id : null,
                         Release: kind == "movie" ? Release.Movie(r.Hit.InCinemas, r.Hit.DigitalRelease, r.Hit.PhysicalRelease, r.Hit.Status, clock.GetUtcNow()) : Release.Show(r.Hit.FirstAired, r.Hit.Status, clock.GetUtcNow())))]));
@@ -139,26 +139,26 @@ public static class RequestEndpoints
             }));
 
         // REQ-21: what is popular and isn't here, from the app's Discover list (DISC-01, SDISC-01, LDISC-01), which is kept for an hour.
-        app.MapGet("/api/media/requests/suggestions", async (string? kind, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        app.MapGet("/api/media/requests/suggestions", async (string? kind, Guid? instance, HttpContext ctx, HuntarrDb db, ArrClientFactory arr, ArrCache cache, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
         {
             const int most = 20;
             if (kind is not ("movie" or "show" or "artist")) return Invalid("kind", "Use movie, show or artist.");
             var which = kind switch { "movie" => ArrApp.Radarr, "show" => ArrApp.Sonarr, _ => ArrApp.Lidarr };
             var (user, limit) = (LikeEndpoints.UserId(ctx), AgeLimit.Of(ctx));
             // TMDB's recommended shows come without an age rating
-            if (await First(db, which, ct) is not { } id || kind == "show" && limit is not null) return Results.Ok(new RequestHits(Guid.Empty, []));
-            return await LibraryEndpoints.With(which, id, db, arr, ct, async (client, instance) =>
+            if (await First(db, which, ct, instance) is not { } id || kind == "show" && limit is not null) return Results.Ok(new RequestHits(Guid.Empty, []));
+            return await LibraryEndpoints.With(which, id, db, arr, ct, async (client, from) =>
             {
                 var asked = await db.MediaRequests.AsNoTracking().Where(r => r.UserId == user && r.InstanceId == id && r.Approved != false && !r.Removed).ToListAsync(ct);
                 if (which == ArrApp.Radarr)
-                    return Results.Ok(new RequestHits(id, [.. (await LibraryEndpoints.MovieDiscover(cache, instance, client, false, ct)).Value.Movies
+                    return Results.Ok(new RequestHits(id, [.. (await LibraryEndpoints.MovieDiscover(cache, from, client, false, ct)).Value.Movies
                         .Where(m => AgeLimit.Allows(limit, m.Certification) && !asked.Exists(r => r.Key == m.TmdbId)).OrderByDescending(m => m.Trending).ThenByDescending(m => m.Popular).DistinctBy(m => m.TmdbId).Take(most)
                         .Select(m => new RequestHit(m.TmdbId, m.Title, m.Year, m.Overview, m.Poster, false, false))]));
                 var general = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
                 if (which == ArrApp.Sonarr)
-                    return Results.Ok(new RequestHits(id, !general.HasTmdbApiKey ? [] : [.. (await cache.Get(instance, "discover", false, t => LibraryEndpoints.SeriesDiscover(client, http, general, clock, t), ct, LibraryEndpoints.DiscoverFor)).Value.Shows
+                    return Results.Ok(new RequestHits(id, !general.HasTmdbApiKey ? [] : [.. (await cache.Get(from, "discover", false, t => LibraryEndpoints.SeriesDiscover(client, http, general, clock, t), ct, LibraryEndpoints.DiscoverFor)).Value.Shows
                         .Where(s => !asked.Exists(r => r.Title == s.Title && r.Year == s.Year)).DistinctBy(s => s.TmdbId).Take(most).Select(s => new RequestHit(0, s.Title, s.Year, s.Overview, s.Poster, false, false, Tmdb: s.TmdbId))]));
-                return Results.Ok(new RequestHits(id, [.. (await cache.Get(instance, "discover", false, t => LibraryEndpoints.ArtistDiscover(client, http, general, clock, t), ct, LibraryEndpoints.DiscoverFor)).Value.Artists
+                return Results.Ok(new RequestHits(id, [.. (await cache.Get(from, "discover", false, t => LibraryEndpoints.ArtistDiscover(client, http, general, clock, t), ct, LibraryEndpoints.DiscoverFor)).Value.Artists
                     .Where(a => !asked.Exists(r => r.Mbid == a.Mbid)).DistinctBy(a => a.Mbid).Take(most).Select(a => new RequestHit(0, a.Name, null, a.Comment, $"/api/instances/{id}/artist-discover/{a.Mbid}/image", false, false, Mbid: a.Mbid))]));
             });
         });
@@ -312,8 +312,8 @@ public static class RequestEndpoints
         return Results.NoContent();
     }
 
-    /// <summary>The instance users ask: the app's primary one.</summary>
-    internal static Task<Guid?> First(HuntarrDb db, ArrApp app, CancellationToken ct) => db.Instances.AsNoTracking().Where(i => i.App == app && i.DeletedAt == null && i.Enabled)
+    /// <summary>The instance users ask: the app's primary one, unless they <paramref name="chose"/> another (REQ-32).</summary>
+    internal static Task<Guid?> First(HuntarrDb db, ArrApp app, CancellationToken ct, Guid? chose = null) => db.Instances.AsNoTracking().Where(i => i.App == app && i.DeletedAt == null && i.Enabled && (chose == null || i.Id == chose))
         .OrderByDescending(i => i.Primary).ThenBy(i => i.Name).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
 
     /// <summary>REQ-14: what this account asked for since the month began, by this server's calendar. A declined request doesn't count.</summary>

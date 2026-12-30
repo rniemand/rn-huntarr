@@ -9,6 +9,7 @@
   import { catchUp, keepApp, rememberUser, savedSongs } from './lib/offline.svelte';
   import { savedVideos, tellPlaces } from './lib/savedVideos.svelte';
   import { catchUpShows } from './lib/keepAhead.svelte'; // MEDIA-76
+  import { tellLatePlaces } from './lib/latePlaces';
   import { catchUpPlays } from './lib/plays.svelte';
   import { watchCasts } from './lib/cast.svelte';
   import { connection } from './lib/connection.svelte';
@@ -99,7 +100,7 @@
   // PLAY-44: what was missed while RnHuntarr was out of reach, or this app closed
   $effect(() => {
     if (!session.ready || !session.authenticated || !session.username || session.mustChangePassword || connection.lost) return;
-    const run = () => { if (!document.hidden) void tellPlaces().then(catchUpPlays).then(() => Promise.all([catchUp(), catchUpShows()])).catch(() => {}); };
+    const run = () => { if (!document.hidden) void tellPlaces().then(() => tellLatePlaces(session.username ?? '')).then(catchUpPlays).then(() => Promise.all([catchUp(), catchUpShows()])).catch(() => {}); };
     const t = setTimeout(run, 5000); // the page first
     document.addEventListener('visibilitychange', run);
     return () => { clearTimeout(t); document.removeEventListener('visibilitychange', run); };

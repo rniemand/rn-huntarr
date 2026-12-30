@@ -180,8 +180,8 @@ public static class SettingsEndpoints
     /// <summary>Fields the instance PUT/POST body may not set: identity, and flags owned by pause/scheduler endpoints.</summary>
     private static void Protect(Instance merged, Instance from)
     {
-        (merged.Id, merged.App, merged.Paused, merged.CapOverride, merged.DeletedAt, merged.Primary) =
-            (from.Id, from.App, from.Paused, from.CapOverride, from.DeletedAt, from.Primary);
+        (merged.Id, merged.App, merged.Paused, merged.PausedUntil, merged.CapOverride, merged.DeletedAt, merged.Primary) =
+            (from.Id, from.App, from.Paused, from.PausedUntil, from.CapOverride, from.DeletedAt, from.Primary);
     }
 
     /// <summary>HUNT-12 and unique names within the app.</summary>

@@ -31,6 +31,7 @@ export interface SabQueue {
   total_items: number; // the whole queue
   matching_items: number; // SAB-21: those the search matched, on all pages
   version: string | null;
+  limit_kb: number; // SAB-26: 0: none
   items: SabItem[];
 }
 

@@ -4,12 +4,12 @@
   import MediaRow from './MediaRow.svelte';
 
   // REQ-21: what is popular and isn't here. An extra: without an answer there is no row. Those asked for stay, marked, until the next visit.
-  let { kinds, working, onask }: { kinds: HitKind[]; working: boolean; onask: (hit: Hit) => void } = $props();
+  let { kinds, working, from, onask }: { kinds: HitKind[]; from: (kind: HitKind) => string; working: boolean; onask: (hit: Hit) => void } = $props();
   const names = { movie: 'Movies you could ask for', show: 'Shows like the ones here', artist: 'Artists like the ones here', album: '' };
   let rows = $state<Partial<Record<HitKind, Hit[]>>>({});
   $effect(() => {
     for (const kind of kinds) if (kind !== 'album')
-      get<{ instance_id: string; results: RequestHit[] }>(`/api/media/requests/suggestions?kind=${kind}`)
+      get<{ instance_id: string; results: RequestHit[] }>(`/api/media/requests/suggestions?kind=${kind}${from(kind)}`)
         .then(({ instance_id, results }) => void (rows[kind] = results.map((hit) => ({ ...hit, kind, instance_id })))).catch(() => {});
   });
   const named = (h: Hit) => (h.year ? `${h.title} (${h.year})` : h.title);

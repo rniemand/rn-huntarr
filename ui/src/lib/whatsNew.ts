@@ -2,6 +2,11 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.333', date: '2026-12-30', title: 'Your plays on ListenBrainz', text: 'Connect your account, and the songs you play here show up there.', link: ['/user', 'Account'] },
+  { version: '0.2.333', date: '2026-12-30', title: 'Never lose your place', text: 'If RnHuntarr goes away while you watch, your place is saved once it is back.' },
+  { version: '0.2.333', date: '2026-12-30', title: 'Ask for it in 4K', text: 'With more than one Radarr or Sonarr, choose which one to ask.', link: ['/media/requests', 'Requests'] },
+  { version: '0.2.333', date: '2026-12-30', title: 'Pause for a few hours', text: 'Hunting goes on by itself afterwards.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.333', date: '2026-12-30', title: 'Slow down SABnzbd', text: 'Set a speed limit on its Download speed card.', link: ['/', 'Home'], admin: true },
   { version: '0.2.332', date: '2026-12-30', title: 'Backups with MariaDB', text: 'Download one, or have them made on a schedule.', link: ['/scheduling', 'Scheduling'], admin: true },
   { version: '0.2.332', date: '2026-12-30', title: 'Run it now', text: 'Start a media scan, Plex sync or another job yourself, on the Background tab of Jobs.', link: ['/jobs', 'Jobs'], admin: true },
   { version: '0.2.330', date: '2026-12-28', title: 'What did I play last week?', text: 'See your songs day by day, and play a day again or keep it as a playlist.', link: ['/media/listening/days', 'What you played'] },

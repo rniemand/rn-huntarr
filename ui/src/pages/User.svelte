@@ -16,6 +16,7 @@
   import { accounts, loadAccounts } from '../lib/accounts.svelte';
   import { colours, pictures } from '../lib/looks';
   import AccountData from '../components/media/AccountData.svelte';
+  import ListenBrainz from '../components/ListenBrainz.svelte';
   import ShowThumbs from '../components/media/ShowThumbs.svelte';
   import { savedTextSize, setTextSize, textSizes } from '../lib/textSize';
   import Who from '../components/Who.svelte';
@@ -232,6 +233,7 @@
       {/if}
       <section class="card rows"><AccountData /></section><!-- USERS-45 -->
       <section class="card"><ShowThumbs /></section><!-- MEDIA-93 -->
+      <section class="card rows"><ListenBrainz /></section><!-- PLAY-54 -->
       <section class="card rows"><RemoteToggle /></section>
       <InstallApp always /><!-- UI-83 -->
       <PushToggle choices /><!-- REQ-17 -->

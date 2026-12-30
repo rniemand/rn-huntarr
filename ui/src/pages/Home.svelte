@@ -234,6 +234,15 @@
     await act(() => post(`/api/hunting/${path}`), done);
     pausing = false;
   }
+  // HOME-25
+  const spans = [1, 3, 8, 24];
+  async function pauseFor(e: Event & { currentTarget: HTMLSelectElement }) {
+    const hours = Number(e.currentTarget.value);
+    e.currentTarget.value = '';
+    pausing = true;
+    await act(() => post(`/api/hunting/pause?hours=${hours}`), `Paused all hunting for ${hours} ${hours === 1 ? 'hour' : 'hours'}. A cycle that is running finishes first.`);
+    pausing = false;
+  }
 
   // MOB-27: asked in the app's Modal (UI-06); { i } is one instance, {} is all.
   let resetting = $state<{ i?: InstanceStatus } | null>(null);
@@ -256,6 +265,7 @@
   }
 
   function loop(i: InstanceStatus): string {
+    if (i.enabled && i.paused && i.paused_until) return `until ${new Date(i.paused_until).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}`; // HOME-25
     if (!i.enabled || i.paused) return '';
     if (i.state === 'running') return 'hunting now';
     if (i.state === 'sleeping' && i.next_cycle_at) return `next cycle ${time(i.next_cycle_at)}`;
@@ -367,6 +377,12 @@
     {#if hunters.length}
       <IconButton labelled icon={allPaused ? icons.play : icons.pause} tone={allPaused ? 'primary' : ''} text={allPaused ? 'Resume all' : 'Pause all'}
         label={allPaused ? 'Resume hunting for every app' : 'Pause hunting for every app'} busy={pausing} onclick={pauseAll} />
+      {#if !allPaused}
+        <select class="small" aria-label="Pause hunting for every app for a while" disabled={pausing} onchange={pauseFor}>
+          <option value="" selected>Pause for…</option>
+          {#each spans as n (n)}<option value={n}>{n} {n === 1 ? 'hour' : 'hours'}</option>{/each}
+        </select>
+      {/if}
     {/if}
   </div>
 </div>

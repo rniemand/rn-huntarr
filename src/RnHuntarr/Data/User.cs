@@ -58,6 +58,8 @@ public sealed class User
     public string Icon { get; set; } = "";
     /// <summary>MEDIA-93: the others see on a title's page that this account gave it a thumb up.</summary>
     public bool ShowsThumbs { get; set; }
+    /// <summary>PLAY-54: its ListenBrainz user token, for sending what it plays there; empty: nothing is sent. Never given out.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string ListenBrainzToken { get; set; } = "";
 
     /// <summary>AUTH-15: asked for when someone switches to this account on a shared device, as bcrypt; null: nothing is.</summary>
     public string? PinHash { get; set; }

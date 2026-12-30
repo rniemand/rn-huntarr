@@ -72,7 +72,7 @@ Times use the container's `TZ`. A History tab shows what ran.
 ## Doing it by hand
 
 The [Home page](dashboard.md) has buttons to run a cycle now, pause and resume. **Pause all** at the top stops hunting for
-every app until you press **Resume all**, or a schedule resumes it. Its Missing and Upgrades tabs list
+every app until you press **Resume all**, or a schedule resumes it. **Pause for…** beside it stops it for 1, 3, 8 or 24 hours. Its Missing and Upgrades tabs list
 everything the hunt will get to, where you can search for items yourself, pick a release, or take them out of hunting:
 
 - **Don't search** (**Skip** on a phone) leaves an item alone but keeps it monitored, so the app can still pick it up by itself when a release appears.

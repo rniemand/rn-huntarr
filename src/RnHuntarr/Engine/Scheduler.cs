@@ -55,6 +55,14 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         var today = DateOnly.FromDateTime(local);
         var gap = _checked is not { } last || local - last >= Window; // RnHuntarr was off, the computer asleep, or the clock put forward
 
+        // HOME-25; before the schedules, so that one that pauses now has its way
+        var utc = clock.GetUtcNow().UtcDateTime;
+        if (await db.Instances.Where(i => i.PausedUntil <= utc).ExecuteUpdateAsync(s => s.SetProperty(i => i.Paused, false).SetProperty(i => i.PausedUntil, (DateTime?)null), ct) > 0)
+        {
+            log.LogInformation("Hunting goes on: the pause is over");
+            changed.Publish();
+        }
+
         foreach (var schedule in await db.Schedules.Where(s => s.Enabled).OrderBy(s => s.Hour).ThenBy(s => s.Minute).ToListAsync(ct))
         {
             // Yesterday too: a 23:58 entry's window runs into today.
@@ -140,10 +148,10 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         switch (action)
         {
             case "pause":
-                list.ForEach(i => i.Paused = true);
+                list.ForEach(i => (i.Paused, i.PausedUntil) = (true, null));
                 return ("success", $"Paused {count}.");
             case "resume":
-                list.ForEach(i => i.Paused = false);
+                list.ForEach(i => (i.Paused, i.PausedUntil) = (false, null));
                 return ("success", $"Resumed {count}.");
             case "restore-cap":
                 list.ForEach(i => i.CapOverride = null);

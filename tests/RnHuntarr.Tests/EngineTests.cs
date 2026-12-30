@@ -197,6 +197,38 @@ public sealed class EngineTests : IAsyncLifetime
         Assert.Equal(new HashSet<(Guid, bool, bool)> { (a, false, true), (off, false, false) }, (await Flags()).ToHashSet()); // SCHED-05: still disabled
     }
 
+    [Fact] // HOME-25
+    public async Task Pausing_for_a_while_ends_by_itself_and_leaves_what_was_paused_by_hand()
+    {
+        var a = await CreateAndRunFirstCycle();
+        var held = await Create(new { api_url = "http://held:8989", api_key = Key, enabled = false });
+        await Post($"/api/instances/{held}/pause");
+        async Task<Dictionary<Guid, (bool, DateTime?)>> Flags() => (await _http.GetFromJsonAsync<JsonArray>("/api/status"))!
+            .ToDictionary(i => i!["instance_id"]!.GetValue<Guid>(), i => (i!["paused"]!.GetValue<bool>(), i["paused_until"]?.GetValue<DateTime>().ToUniversalTime()));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post("/api/hunting/pause?hours=0")).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await Post("/api/hunting/pause?hours=3")).StatusCode);
+        var flags = await Flags();
+        Assert.Equal((true, _clock.GetUtcNow().UtcDateTime.AddHours(3)), flags[a]);
+        Assert.Equal((true, (DateTime?)null), flags[held]);
+
+        var scheduler = _app.Services.GetRequiredService<Scheduler>();
+        _clock.Advance(TimeSpan.FromHours(3) - TimeSpan.FromMinutes(2));
+        await scheduler.Tick();
+        Assert.True((await Flags())[a].Item1);
+        _clock.Advance(TimeSpan.FromMinutes(2));
+        await scheduler.Tick();
+        flags = await Flags();
+        Assert.Equal((false, (DateTime?)null), flags[a]);
+        Assert.True(flags[held].Item1);
+
+        await Post("/api/hunting/pause?hours=1"); // and then for good
+        await Post("/api/hunting/pause");
+        _clock.Advance(TimeSpan.FromHours(2));
+        await scheduler.Tick();
+        Assert.Equal((true, (DateTime?)null), (await Flags())[a]);
+    }
+
     [Fact]
     public async Task Offline_instance_is_reported_and_retried_next_cycle()
     {

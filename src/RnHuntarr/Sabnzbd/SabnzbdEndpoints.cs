@@ -227,6 +227,12 @@ public static class SabnzbdEndpoints
                 ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["by"] = ["Sort by avg_age, name, size or remaining; dir is asc or desc."] }))
                 : Act(id, db, http, clock, logs, (c, ct) => c.SortQueue(by, dir == "desc", ct), $"sorted the queue by {by} {dir ?? "asc"}", ct));
 
+        // SAB-26
+        g.MapPost("/instances/{id:guid}/speed-limit", (Guid id, int? kb, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
+            kb is not (0 or >= 100 and <= 10_000_000)
+                ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["kb"] = ["From 100 KB/s, or 0 for no limit."] }))
+                : Act(id, db, http, clock, logs, (c, ct) => c.SetSpeedLimit(kb.Value, ct), kb == 0 ? "lifted the speed limit" : $"limited the speed to {kb} KB/s", ct));
+
         // SAB-04: the whole queue, or one item.
         g.MapPost("/instances/{id:guid}/pause", (Guid id, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
             SetPaused(id, true, null, db, http, clock, logs, ct));

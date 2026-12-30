@@ -13,6 +13,7 @@ All three are optional. Connect them under **Apps** in the side panel (**Connect
 - **Select several:** tick downloads on any page, or tick a page and choose **Select all** for the whole queue or everything a search found.
   Then pause, resume or delete them together.
 - **Pause all / Resume all:** pause every download, then resume a few at a time to spread a long queue over several days.
+- **Limit** on the Download speed card slows SABnzbd down, until you choose None or SABnzbd restarts.
 - **Speed graph** of the last 5 minutes, and totals for today, this week, this month and what's left in the queue.
 - **History** with filters, and why something failed. **Retry** downloads a failed one again, while SABnzbd still has its files.
 - **Categories:** add, change and remove SABnzbd's own categories.

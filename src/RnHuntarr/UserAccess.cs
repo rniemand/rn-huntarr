@@ -23,6 +23,7 @@ public static partial class UserAccess
         "GET /api/players", "PUT /api/players/{playerId}", "DELETE /api/players/{playerId}", "POST /api/players/{playerId}/take", "POST /api/players/{playerId}/give", // PLAY-49
         "GET /api/media/data", "POST /api/media/data", // USERS-45
         "GET /api/user/pin", "PUT /api/user/pin", // AUTH-15
+        "GET /api/user/listenbrainz", "PUT /api/user/listenbrainz", "DELETE /api/user/listenbrainz", // PLAY-54
         "GET /api/guests", "POST /api/guests", "DELETE /api/guests", "POST /api/guests/take", // PLAY-51
         "GET /api/wake-ups", "POST /api/wake-ups", "PUT /api/wake-ups/{wakeUpId}", "DELETE /api/wake-ups/{wakeUpId}", "POST /api/wake-ups/{wakeUpId}/skip", "POST /api/wake-ups/{wakeUpId}/try", "POST /api/wake-ups/{wakeUpId}/restore", // CAST-17
         "GET /api/media/{id}/list/{itemId}", "PUT /api/media/{id}/list/{itemId}", "DELETE /api/media/{id}/list/{itemId}",

@@ -69,6 +69,7 @@ albums and lengths to LRCLIB; set the environment variable `LYRICS_BACKGROUND=fa
 - **Songs of one album** run on into each other without a pause. Not on iPhones and iPads.
 - **Bass and treble** (in the ⋮ menu): turn up bass, voices or treble, or pick a preset, for the device you are on. Not on iPhones and iPads, nor on a TV or speaker. Some phones may stop the music when locked while this is on.
 - **Carry on here:** Music and My Songs show what plays on your other device, and take over its queue from the same second.
+- **ListenBrainz:** paste your user token on the Account page, and the songs you play are sent to your ListenBrainz account.
 - **Without a trace** (in the ⋮ menu) keeps an evening of music out of your history and suggestions.
 - **On another device,** the queue goes on where you left it, also in a page that was open already: pause here, look there.
 - **Play on a TV or speaker** (in the ⋮ menu): pick a Chromecast, and the queue plays there, also after you close RnHuntarr. The player is its remote. How to add one that isn't found is under [Playing on a TV](video.md#playing-on-a-tv). In Safari there is AirPlay too; keep RnHuntarr open for that.
