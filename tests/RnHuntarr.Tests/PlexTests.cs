@@ -300,6 +300,76 @@ public sealed class PlexTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, await Poster(500));
     }
 
+    [Fact] // PLEX-16
+    public async Task Background_work_goes_one_at_a_time_and_holds_up_nobody_else()
+    {
+        var gate = new PlexGate(new Microsoft.Extensions.Time.Testing.FakeTimeProvider());
+        var (first, second) = (new TaskCompletionSource<int>(), false);
+        var sync = gate.Run(PlexLane.Background, () => first.Task, default);
+        var next = gate.Run(PlexLane.Background, () => { second = true; return Task.FromResult(2); }, default);
+        foreach (var lane in new[] { PlexLane.Page, PlexLane.Live, PlexLane.Person }) Assert.Equal(1, await gate.Run(lane, () => Task.FromResult(1), default));
+        Assert.False(second);
+        first.SetException(new TimeoutException());
+        await Assert.ThrowsAsync<TimeoutException>(() => sync);
+        Assert.Equal(2, await next);
+        Assert.False(gate.Down); // it may just take long
+
+        await Assert.ThrowsAsync<TimeoutException>(() => gate.Run<int>(PlexLane.Page, () => throw new TimeoutException(), default));
+        var asked = false;
+        await Assert.ThrowsAsync<TimeoutException>(() => gate.Run(PlexLane.Live, () => { asked = true; return Task.FromResult(1); }, default));
+        Assert.False(asked);
+        Assert.Equal(1, await gate.Run(PlexLane.Background, () => Task.FromResult(1), default));
+        await gate.Run(PlexLane.Person, () => Task.FromResult(1), default); // it answers again
+        Assert.False(gate.Down);
+    }
+
+    [Fact] // PLEX-17
+    public async Task What_plays_on_Plex_is_told_without_the_players_address()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var playing = new PlexPlaying(_app.Services.GetRequiredService<IServiceScopeFactory>(), _app.Services.GetRequiredService<PlexApi>(), clock, _app.Services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PlexPlaying>>());
+        Assert.False((await playing.Get(default)).Connected);
+        await Connect();
+        await Art();
+        var (asked, away) = (0, false);
+        var usual = _app.Arr.Respond;
+        _app.Arr.Respond = (path, ct) =>
+        {
+            if (path != "/status/sessions") return usual(path, ct);
+            asked++;
+            return away ? throw new HttpRequestException(HttpRequestError.ConnectionError) : Task.FromResult(Json("""
+                {"MediaContainer": {"size": 3, "Metadata": [
+                  {"sessionKey": "5", "type": "episode", "title": "Pilot", "grandparentTitle": "Lost", "parentIndex": 1, "index": 1, "viewOffset": 60000, "duration": 2400000,
+                   "thumb": "/library/metadata/31/thumb/400", "grandparentThumb": "/library/metadata/20/thumb/100", "User": {"id": "77", "title": "Kid"},
+                   "Player": {"address": "203.0.113.9", "remotePublicAddress": "203.0.113.9", "title": "Living room", "product": "Plex for Android (TV)", "state": "paused"},
+                   "Session": {"location": "wan"}, "TranscodeSession": {"videoDecision": "transcode", "audioDecision": "copy"}},
+                  {"sessionKey": "6", "type": "movie", "title": "Dune", "year": 2021, "Player": {"title": "Chrome", "product": "Chrome", "state": "playing"}},
+                  {"sessionKey": "7", "type": "clip", "title": "Trailer"}]}}
+                """));
+        };
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var streams = (await playing.Get(default)).Streams;
+        Assert.Equal(new PlexStream("5", "episode", "Lost", "S01E01 · Pilot", "Kid", "Living room · Plex for Android (TV)", "paused", 60, 2400, true, "Converting the video", "/library/metadata/20/thumb/100"), streams[0]);
+        Assert.Equal(new PlexStream("6", "movie", "Dune", "2021", "", "Chrome", "playing", 0, 0, false, "Direct play", ""), streams[1]);
+        Assert.Equal("other", streams[2].Kind);
+        await playing.Get(default); // someone else looks too
+        Assert.Equal(1, asked);
+
+        var json = await _http.GetStringAsync("/api/plex/playing");
+        Assert.DoesNotContain("203.0.113", json);
+        Assert.DoesNotContain("/library/", json);
+        using (var picture = await _http.GetAsync($"/api/plex/playing/{(string)JsonNode.Parse(json)!["streams"]![0]!["picture"]!}"))
+            Assert.Equal("/library/metadata/20/thumb/100", await picture.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/plex/playing/99-thumb-1")).StatusCode); // it isn't playing
+
+        away = true;
+        clock.Advance(TimeSpan.FromSeconds(10));
+        var last = await playing.Get(default);
+        Assert.Equal((3, true), (last.Streams.Count, last.Error is not null));
+        clock.Advance(TimeSpan.FromMinutes(2));
+        Assert.Empty((await playing.Get(default)).Streams);
+    }
+
     [Fact] // PLEX-15
     public async Task Plex_hears_of_changed_files_one_by_one_once_it_is_quiet_and_again_when_it_was_away()
     {
@@ -307,7 +377,7 @@ public sealed class PlexTests : IAsyncLifetime
         await Connect();
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
         var log = new Warnings();
-        var art = new PlexArt(_app.Services.GetRequiredService<IServiceScopeFactory>(), ActivatorUtilities.CreateInstance<PlexApi>(_app.Services), clock, log);
+        var art = new PlexArt(_app.Services.GetRequiredService<IServiceScopeFactory>(), _app.Services.GetRequiredService<PlexApi>(), _app.Services.GetRequiredService<PlexGate>(), clock, log);
         await art.Refresh(true, default);
         var (told, now, most, away) = (new List<string>(), 0, 0, false);
         var usual = _app.Arr.Respond;

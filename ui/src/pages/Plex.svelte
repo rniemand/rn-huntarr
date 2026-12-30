@@ -8,13 +8,14 @@
   import Help from '../components/Help.svelte';
   import Tabs from '../components/Tabs.svelte';
   import LoadError from '../components/LoadError.svelte';
+  import PlexPlaying from '../components/PlexPlaying.svelte';
 
   // PLEX-01/02: the connection, and whose Plex plays go to which RnHuntarr account.
   interface Account { account_id: number; name: string; user_id: number | null; send: boolean }
   interface Accounts { accounts: Account[]; users: { id: number; username: string }[]; error: string | null; details: string | null }
   interface Status { syncing: boolean; synced_at: string | null; error: string | null; details: string[] }
 
-  let tab = $state<'connection' | 'accounts'>('connection');
+  let tab = $state<'connection' | 'accounts' | 'playing'>('connection');
   let configured = $state<boolean | null>(null); // null until read
   let on = $state(false);
   let data = $state<Accounts | null>(null);
@@ -49,7 +50,7 @@
   const canSync = $derived(on && saved !== '' && saved !== '[]');
   const syncNow = () => post<Status>('/api/plex/sync').then((s) => (status = s)).catch((e) => toast(message(e), false));
 
-  const tabs = [['connection', 'Connection'], ['accounts', 'Accounts']] as const;
+  const tabs = [['connection', 'Connection'], ['accounts', 'Accounts'], ['playing', 'Playing now']] as const;
 
   async function save(event: SubmitEvent) {
     event.preventDefault();
@@ -138,6 +139,10 @@
       {#if canSync}<button type="button" class="small" disabled={status.syncing} onclick={syncNow}>Sync now</button>{/if}
     {/if}
   </section>
+</div>
+
+<div role="tabpanel" id="panel-playing" aria-labelledby="tab-playing" hidden={tab !== 'playing'}>
+  {#if tab === 'playing'}<PlexPlaying />{/if}
 </div>
 
 <style>

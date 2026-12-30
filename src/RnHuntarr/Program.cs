@@ -128,7 +128,9 @@ builder.Services.AddSingleton<Passkeys>(); // AUTH-09
 builder.Services.AddSingleton<TvSignIn>(); // AUTH-12
 builder.Services.AddSingleton<TitleAges>(); // USERS-37
 builder.Services.AddSingleton<RnHuntarr.Notify.WebPush>(); // REQ-11
+builder.Services.AddSingleton<RnHuntarr.Plex.PlexGate>(); // PLEX-16
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
+builder.Services.AddSingleton<RnHuntarr.Plex.PlexPlaying>(); // PLEX-17
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexArt>(); // PLEX-09
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexSync>(); // PLEX-03
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Plex.PlexSync>());

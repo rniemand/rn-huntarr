@@ -73,6 +73,8 @@ before, so a slow Plex doesn't hold up the pages.
 After subtitles or audio were removed from files, Plex is asked to look at them again once the removals have been quiet for a minute, or each hour while
 they go on. If it can't be reached, that's tried again for a day.
 
+While someone plays something on Plex, Home shows who, what and on which device, for admins; it's also on the **Playing now** tab of the Plex page.
+
 If the sync fails, **Show details** under the error on the Accounts tab says which request failed and what was answered, and links to the Plex logs.
 Every failure is written there. The token is left out, but the text has your server's address, so look it over before you share it.
 

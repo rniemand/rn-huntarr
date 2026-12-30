@@ -21,6 +21,7 @@
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
   import { tip } from '../lib/tooltip';
+  import PlexPlaying from '../components/PlexPlaying.svelte';
   import HealthBadge from '../components/HealthBadge.svelte';
   import { bytes } from '../lib/sabnzbd';
   import { checkHealth, fullIn, health, healthOf, onlineOf, PROWLARR_ID } from '../lib/health.svelte';
@@ -410,6 +411,8 @@
     {/if}
   </div>
 </div>
+
+<PlexPlaying home /><!-- PLEX-18 -->
 
 {#if error && statuses && stats && !server.lost}
   <LoadError small text={`Couldn't refresh: ${error} Showing the last known state.`} retry={load} /><!-- UI-48 -->

@@ -13,26 +13,25 @@ public sealed record PlexTitle(long Key, int? Id, string Thumb, string Art, stri
 public sealed record PlexEpisode(int Season, int Episode, string Thumb, string Summary);
 
 /// <summary>PLEX-09..11: Plex's artwork and descriptions, put over Sonarr's and Radarr's. What Plex doesn't have, or can't give now, stays theirs.</summary>
-public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, TimeProvider clock, ILogger<PlexArt> log)
+public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, PlexGate gate, TimeProvider clock, ILogger<PlexArt> log)
 {
     /// <summary>How old what is known of Plex may get.</summary>
     public static readonly TimeSpan Every = TimeSpan.FromHours(1);
     /// <summary>A Plex that takes longer than Patience isn't asked again for a while. PLEX-14: a page has the *arr's to show, so it waits no longer than Glance;
     /// what Plex says later is kept for the next time.</summary>
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5), RetryAfter = TimeSpan.FromMinutes(1), Glance = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(5), Glance = TimeSpan.FromSeconds(2);
 
     private sealed record Library(PlexSettings Plex, GeneralSettings General, Dictionary<int, PlexTitle> Movies, Dictionary<int, PlexTitle> Shows, HashSet<string> Paths,
         ILookup<int, long> MovieKeys, ILookup<int, long> ShowKeys);
 
-    private readonly SemaphoreSlim _slots = new(6);
     private Library? _library;
-    private DateTimeOffset _readAt, _retryAt;
+    private DateTimeOffset _readAt;
     /// <summary>PLEX-14: a page waited in vain, so the next ones don't wait at all until Plex has answered something.</summary>
     private volatile bool _slow;
     private readonly ConcurrentDictionary<(Guid, string), Lazy<Task<(byte[] Bytes, string ContentType)?>>> _fetching = new();
 
     public bool HasShows => _library?.Shows.Count > 0;
-    private bool Down => clock.GetUtcNow() < _retryAt;
+    private bool Down => gate.Down;
 
     /// <summary>Reads which artwork Plex has, when that is too old or <paramref name="now"/>. False: it couldn't.</summary>
     public async Task<bool> Refresh(bool now, CancellationToken ct)
@@ -53,7 +52,8 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
             static ILookup<int, long> Keys(List<PlexTitle> titles) => titles.Where(t => t.Id > 0).ToLookup(t => t.Id!.Value, t => t.Key);
             var library = new Library(plex, general, ById(movies), ById(shows), [], Keys(movies), Keys(shows));
             foreach (var t in library.Movies.Values.Concat(library.Shows.Values)) library.Paths.UnionWith([t.Thumb, t.Art, .. t.Seasons.Values]);
-            (_library, _readAt, _retryAt) = (library, clock.GetUtcNow(), default);
+            (_library, _readAt) = (library, clock.GetUtcNow());
+            gate.Answered();
             _slow = false;
             return true;
         }
@@ -144,16 +144,11 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
             {
                 return await covers.Get(instance, name, async () =>
                 {
-                    await _slots.WaitAsync();
-                    try
-                    {
-                        if (_library is not { } library || Down) throw new TimeoutException("Plex doesn't answer.");
-                        if (!episode && !library.Paths.Contains(path)) throw new HttpRequestException("Not in Plex.", null, HttpStatusCode.NotFound); // a made-up address
-                        var picture = await api.GetPicture(library.Plex, path, width, height, Patience, library.General, CancellationToken.None);
-                        _slow = false;
-                        return picture;
-                    }
-                    finally { _slots.Release(); }
+                    if (_library is not { } library || Down) throw new TimeoutException("Plex doesn't answer.");
+                    if (!episode && !library.Paths.Contains(path)) throw new HttpRequestException("Not in Plex.", null, HttpStatusCode.NotFound); // a made-up address
+                    var picture = await api.GetPicture(library.Plex, path, width, height, Patience, library.General, CancellationToken.None);
+                    _slow = false;
+                    return picture;
                 }, CancellationToken.None);
             }
             catch (Exception e) { Failed(e); return null; }
@@ -178,8 +173,8 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
         {
             if (Down) return false;
             if (await Knows(movie, id) is not { } library) return null;
-            var keys = Keys(library, movie, id, await EpisodesOf(library, movie, id), season, episodes);
-            foreach (var key in keys) await api.Reread(library.Plex, key, "refresh", library.General, CancellationToken.None);
+            var keys = Keys(library, movie, id, await EpisodesOf(library, movie, id, PlexLane.Person), season, episodes);
+            foreach (var key in keys) await api.Reread(library.Plex, key, "refresh", library.General, CancellationToken.None, PlexLane.Person);
             return keys.Count > 0 ? true : null;
         }
     }
@@ -188,17 +183,17 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
     private async Task<Library?> Knows(bool movie, int id)
     {
         bool Known() => _library is { } l && (movie ? l.MovieKeys : l.ShowKeys).Contains(id);
-        if (!Known() && clock.GetUtcNow() - _readAt > RetryAfter && !await Refresh(true, CancellationToken.None)) throw new TimeoutException("Plex doesn't answer."); // it may be new there
+        if (!Known() && clock.GetUtcNow() - _readAt > PlexGate.Rest && !await Refresh(true, CancellationToken.None)) throw new TimeoutException("Plex doesn't answer."); // it may be new there
         return Known() ? _library : null;
     }
 
     /// <summary>A show's episodes in every library that has it; none of a movie.</summary>
-    private async Task<List<PlexItem>> EpisodesOf(Library library, bool movie, int id)
+    private async Task<List<PlexItem>> EpisodesOf(Library library, bool movie, int id, PlexLane lane = PlexLane.Background)
     {
         List<PlexItem> all = [];
         if (!movie)
             foreach (var show in library.ShowKeys[id])
-                try { all.AddRange(await api.GetEpisodes(library.Plex, library.Plex.ApiKey, show, library.General, CancellationToken.None)); }
+                try { all.AddRange(await api.GetEpisodes(library.Plex, library.Plex.ApiKey, show, library.General, CancellationToken.None, lane)); }
                 catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // gone from Plex since
         return all;
     }
@@ -288,10 +283,13 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Ti
 
     private void Failed(Exception e)
     {
-        if (!Down && e is TimeoutException or HttpRequestException { StatusCode: null }) _retryAt = clock.GetUtcNow() + RetryAfter;
+        gate.Failed(PlexLane.Page, e);
         using var logScope = log.BeginAppScope(Logging.Plex);
         log.LogDebug("Artwork from Plex: {Error}\n  {Details}", PlexApi.Describe(e), PlexApi.Detail(e));
     }
+
+    /// <summary>PLEX-17: a picture's name for an address; null: none that Plex's pictures have.</summary>
+    public static string? Name(string path) => ArtPath().Match(path) is { Success: true } m ? $"{m.Groups[1]}-{m.Groups[2]}-{m.Groups[3]}" : null;
 
     [GeneratedRegex("^/library/metadata/([0-9]+)/(thumb|art)/([0-9]+)$")]
     private static partial Regex ArtPath();

@@ -72,6 +72,16 @@ public static class PlexEndpoints
 
         g.MapGet("/status", (PlexSync sync) => sync.Status);
 
+        // PLEX-17
+        g.MapGet("/playing", (PlexPlaying playing, CancellationToken ct) => playing.Get(ct));
+
+        g.MapGet("/playing/{picture}", async (string picture, PlexPlaying playing, PlexArt art, Arr.CoverCache covers, HttpResponse response, CancellationToken ct) =>
+        {
+            if (playing.PathOf(picture) is not { } path || await art.Picture(covers, Guid.Empty, path, 240, 360, ct, episode: true) is not { } found) return Results.NotFound();
+            response.Headers.CacheControl = "private, max-age=31536000, immutable"; // another version is another address
+            return Results.File(found.Bytes, found.ContentType);
+        });
+
         g.MapPost("/sync", (PlexSync sync) => sync.SyncNow()); // PLEX-12
 
         g.MapGet("/accounts", async (HuntarrDb db, PlexApi api, CancellationToken ct) =>
