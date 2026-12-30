@@ -29,8 +29,8 @@ public sealed class LargestFirst : ITestCollectionOrderer
     public IEnumerable<ITestCollection> OrderTestCollections(IEnumerable<ITestCollection> collections) =>
         collections.OrderByDescending(c => c.DisplayName.StartsWith(Prefix, StringComparison.Ordinal) ? Tests(c.DisplayName[Prefix.Length..]) : 0);
 
-    /// <summary>Few tests, but long ones: they walk a fake clock through hours.</summary>
-    private static readonly string[] Long = [typeof(NotifyRulesTests).FullName!, typeof(NotifyTests).FullName!];
+    /// <summary>Few tests, but long ones: they walk a fake clock through hours, or wait for a TV.</summary>
+    private static readonly string[] Long = [typeof(NotifyRulesTests).FullName!, typeof(NotifyTests).FullName!, typeof(CastVideoTests).FullName!, typeof(CastTests).FullName!];
 
     private static int Tests(string type) => Long.Contains(type) ? int.MaxValue : typeof(LargestFirst).Assembly.GetType(type)?.GetMethods()
         .Sum(m => m.GetCustomAttribute<FactAttribute>() is null ? 0 : Math.Max(1, m.GetCustomAttributes<InlineDataAttribute>().Count())) ?? 0;

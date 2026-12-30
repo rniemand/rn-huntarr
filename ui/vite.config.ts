@@ -1,4 +1,5 @@
-import { defineConfig, type Plugin } from 'vite';
+import type { Plugin } from 'vite';
+import { defineConfig } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 
 /** PLAY-42: what a device keeps to open the app without the server. hls.js only plays video, which needs it. */
@@ -15,6 +16,8 @@ const offline = (): Plugin => ({
 export default defineConfig({
   plugins: [svelte(), offline()],
   build: { outDir: '../src/RnHuntarr/wwwroot', emptyOutDir: true },
+  // Node 25 has a localStorage of its own, which hides the test page's and does nothing without a file.
+  test: { execArgv: ['--no-experimental-webstorage'] },
   server: {
     port: 5173,
     proxy: { '/api': 'http://localhost:9705', '/ping': 'http://localhost:9705' },

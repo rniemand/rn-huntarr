@@ -708,6 +708,7 @@ Also in S28:
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **Local tests:** with a fake clock, `TestApp` gives the app a `SkipsMissedTicks`: `FakeTimeProvider` fires every tick an `Advance` passes, and a day is 86,400 for each one-second timer. The test project uses the server GC, without which the run takes twice as long. The UI tests turn off Node 25's own `localStorage`.
 - **MariaDB:** the `general_settings` row is nearly at the 65,535 bytes a row may have (each `varchar(n)` counts 4n). A new text setting there gets no length, so it is a `longtext`; only the MariaDB tests show it.
 - **CAST-14:** a Chromecast says which app runs on it, not what the TV shows from another input, so a rule is the only sure way. It is checked where a request starts something, not in `Caster`: what goes on by itself
   must not stop when the hours begin. `busy` in a 409 means that it can be insisted on; without it, it can't.

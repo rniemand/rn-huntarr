@@ -2,6 +2,7 @@ import { expect, test, vi } from 'vitest';
 
 const store = new Map<string, string>();
 vi.stubGlobal('localStorage', { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v), removeItem: (k: string) => store.delete(k) });
+vi.stubGlobal('Storage', class {}); // prefs.ts watches its writes
 vi.stubGlobal('BroadcastChannel', class { postMessage() {} });
 vi.stubGlobal('addEventListener', () => {});
 vi.stubGlobal('document', { addEventListener: () => {} });

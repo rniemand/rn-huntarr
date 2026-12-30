@@ -115,7 +115,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
             if (settings?.GetValueOrDefault("webroot") is { } webRoot)
                 (ctx.HostingEnvironment.WebRootPath, ctx.HostingEnvironment.WebRootFileProvider) = (webRoot, new PhysicalFileProvider(webRoot));
             s.Replace(ServiceDescriptor.Singleton<IHttpClientFactory>(Clients));
-            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock ?? (TimeProvider)new ShortSecond()));
+            s.Replace(ServiceDescriptor.Singleton<TimeProvider>(clock is null ? new ShortSecond() : new SkipsMissedTicks(clock)));
             // on real time, a new instance's loop starts as late as it may: its calls would land among the test's own requests
             if ((jitterMs ?? (clock is null ? () => 30_000 : null)) is { } jitter) s.Replace(ServiceDescriptor.Singleton<Random>(new TestRandom(jitter)));
             configureServices?.Invoke(s);
@@ -180,6 +180,55 @@ public sealed class ShortSecond : TimeProvider
 {
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
         base.CreateTimer(callback, state, dueTime == TimeSpan.FromSeconds(1) && period == Timeout.InfiniteTimeSpan ? TimeSpan.FromMilliseconds(10) : dueTime, period);
+}
+
+/// <summary>
+/// The fake clock, except that a repeating timer fires once per <c>Advance</c>, however many of its ticks that passes, and keeps to
+/// its schedule. The fake one fires each missed tick: a day is 86,400 of them for each of the app's one-second timers, which was
+/// most of the test run. A <see cref="PeriodicTimer"/>, the app's only kind, drops ticks it is too late for anyway.
+/// </summary>
+public sealed class SkipsMissedTicks(FakeTimeProvider clock) : TimeProvider
+{
+    public override DateTimeOffset GetUtcNow() => clock.GetUtcNow();
+    public override long GetTimestamp() => clock.GetTimestamp();
+    public override long TimestampFrequency => clock.TimestampFrequency;
+    public override TimeZoneInfo LocalTimeZone => clock.LocalTimeZone;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) =>
+        period > TimeSpan.Zero ? new Repeating(clock, callback, state, dueTime, period) : clock.CreateTimer(callback, state, dueTime, period);
+
+    private sealed class Repeating : ITimer
+    {
+        private readonly FakeTimeProvider _clock;
+        private readonly ITimer _once;
+        private DateTimeOffset _due;
+        private TimeSpan _period;
+
+        public Repeating(FakeTimeProvider clock, TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _clock = clock;
+            _once = clock.CreateTimer(_ =>
+            {
+                if (_period > TimeSpan.Zero)
+                {
+                    var now = _clock.GetUtcNow();
+                    _due += _period * (Math.Floor((now - _due) / _period) + 1); // the first tick still to come
+                    _once!.Change(_due - now, Timeout.InfiniteTimeSpan);
+                }
+                callback(state);
+            }, null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            Change(dueTime, period);
+        }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            (_due, _period) = (_clock.GetUtcNow() + dueTime, period);
+            return _once.Change(dueTime, Timeout.InfiniteTimeSpan);
+        }
+
+        public void Dispose() => _once.Dispose();
+        public ValueTask DisposeAsync() => _once.DisposeAsync();
+    }
 }
 
 /// <summary>A Random whose <c>Next(min, max)</c> comes from a function (which may throw), clamped to the range.</summary>
