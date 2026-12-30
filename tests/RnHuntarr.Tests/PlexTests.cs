@@ -339,18 +339,18 @@ public sealed class PlexTests : IAsyncLifetime
             asked++;
             return away ? throw new HttpRequestException(HttpRequestError.ConnectionError) : Task.FromResult(Json("""
                 {"MediaContainer": {"size": 3, "Metadata": [
-                  {"sessionKey": "5", "type": "episode", "title": "Pilot", "grandparentTitle": "Lost", "parentIndex": 1, "index": 1, "viewOffset": 60000, "duration": 2400000,
+                  {"sessionKey": "5", "type": "episode", "title": "Pilot", "grandparentTitle": "Lost", "parentIndex": 1, "index": 1, "viewOffset": 60000, "duration": 2400000, "grandparentRatingKey": "20",
                    "thumb": "/library/metadata/31/thumb/400", "grandparentThumb": "/library/metadata/20/thumb/100", "User": {"id": "77", "title": "Kid"},
                    "Player": {"address": "203.0.113.9", "remotePublicAddress": "203.0.113.9", "title": "Living room", "product": "Plex for Android (TV)", "state": "paused"},
-                   "Session": {"location": "wan"}, "TranscodeSession": {"videoDecision": "transcode", "audioDecision": "copy"}},
-                  {"sessionKey": "6", "type": "movie", "title": "Dune", "year": 2021, "Player": {"title": "Chrome", "product": "Chrome", "state": "playing"}},
+                   "Session": {"id": "s/1", "location": "wan"}, "TranscodeSession": {"videoDecision": "transcode", "audioDecision": "copy"}},
+                  {"sessionKey": "6", "type": "movie", "ratingKey": "10", "title": "Dune", "year": 2021, "Player": {"title": "Chrome", "product": "Chrome", "state": "playing"}},
                   {"sessionKey": "7", "type": "clip", "title": "Trailer"}]}}
                 """));
         };
         clock.Advance(TimeSpan.FromSeconds(10));
         var streams = (await playing.Get(default)).Streams;
-        Assert.Equal(new PlexStream("5", "episode", "Lost", "S01E01 · Pilot", "Kid", "Living room · Plex for Android (TV)", "paused", 60, 2400, true, "Converting the video", "/library/metadata/20/thumb/100"), streams[0]);
-        Assert.Equal(new PlexStream("6", "movie", "Dune", "2021", "", "Chrome", "playing", 0, 0, false, "Direct play", ""), streams[1]);
+        Assert.Equal(new PlexStream("5", "episode", "Lost", "S01E01 · Pilot", "Kid", "Living room · Plex for Android (TV)", "paused", 60, 2400, true, "Converting the video", "/library/metadata/20/thumb/100", 20, 1, "s/1"), streams[0]);
+        Assert.Equal(new PlexStream("6", "movie", "Dune", "2021", "", "Chrome", "playing", 0, 0, false, "Direct play", "", 10), streams[1]);
         Assert.Equal("other", streams[2].Kind);
         await playing.Get(default); // someone else looks too
         Assert.Equal(1, asked);
@@ -358,6 +358,7 @@ public sealed class PlexTests : IAsyncLifetime
         var json = await _http.GetStringAsync("/api/plex/playing");
         Assert.DoesNotContain("203.0.113", json);
         Assert.DoesNotContain("/library/", json);
+        Assert.DoesNotContain("s/1", json);
         using (var picture = await _http.GetAsync($"/api/plex/playing/{(string)JsonNode.Parse(json)!["streams"]![0]!["picture"]!}"))
             Assert.Equal("/library/metadata/20/thumb/100", await picture.Content.ReadAsStringAsync());
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/plex/playing/99-thumb-1")).StatusCode); // it isn't playing
@@ -564,5 +565,39 @@ public sealed class PlexTests : IAsyncLifetime
         var plays = await _app.Services.GetRequiredService<PlexApi>().GetPlays(new() { ApiUrl = "http://plex:32400", ApiKey = Token }, Token, 1300, new(), CancellationToken.None);
         Assert.Equal((700, 1301L, 2000L), (plays.Count, plays[0].At, plays[^1].At));
         Assert.Equal(["0", "500", "1000"], starts);
+    }
+
+    [Fact] // PLEX-21, PLEX-22
+    public async Task What_plays_links_to_the_library_and_can_be_stopped()
+    {
+        _watched[Token] = (Movie(0), "");
+        await Connect();
+        await Art();
+        var (radarr, sonarr) = (await Id(ArrApp.Radarr), await Id(ArrApp.Sonarr));
+        var (usual, answer) = (_app.Arr.Respond, HttpStatusCode.Forbidden);
+        var stops = new List<string>();
+        _app.Arr.Respond = (path, ct) =>
+        {
+            if (path.StartsWith("/status/sessions/terminate", StringComparison.Ordinal)) { stops.Add(path); return Task.FromResult(Status(answer)); }
+            return path != "/status/sessions" ? usual(path, ct) : Task.FromResult(Json("""
+                {"MediaContainer": {"Metadata": [
+                  {"sessionKey": "5", "type": "episode", "title": "Pilot", "grandparentTitle": "Lost", "grandparentRatingKey": "20", "parentIndex": 1, "index": 1, "Session": {"id": "s/1"}},
+                  {"sessionKey": "6", "type": "movie", "title": "Dune", "ratingKey": "10", "Session": {"id": "s2"}},
+                  {"sessionKey": "7", "type": "movie", "title": "Not in Radarr", "ratingKey": "99"}, {"sessionKey": "8", "type": "track", "title": "A song", "ratingKey": "10"}]}}
+                """));
+        };
+        var links = (await _http.GetFromJsonAsync<Dictionary<string, string>>("/api/plex/playing/links"))!;
+        Assert.Equal(new() { ["5"] = $"/sonarr/{sonarr}/7/1", ["6"] = $"/radarr/{radarr}/5" }, links);
+
+        async Task<HttpStatusCode> Stop(string id, string? reason) { using var r = await _http.PostAsJsonAsync($"/api/plex/playing/{id}/stop", new { reason }); return r.StatusCode; }
+        Assert.Equal(HttpStatusCode.NotFound, await Stop("99", null));
+        Assert.Equal(HttpStatusCode.NotFound, await Stop("7", null)); // Plex gave nothing to stop it by
+        Assert.Equal(HttpStatusCode.BadRequest, await Stop("5", new string('x', 201)));
+        Assert.Empty(stops);
+        Assert.Equal(HttpStatusCode.BadGateway, await Stop("5", null)); // refused: it still plays
+        answer = HttpStatusCode.OK;
+        Assert.Equal(HttpStatusCode.NoContent, await Stop("5", " Bed & sleep "));
+        Assert.Equal("/status/sessions/terminate?sessionId=s%2F1&reason=Bed%20%26%20sleep", stops[^1]);
+        Assert.Equal(["6", "7", "8"], (await _app.Services.GetRequiredService<PlexPlaying>().Get(default)).Streams.Select(s => s.Id));
     }
 }

@@ -17,6 +17,7 @@
   import MediaDiscover from '../components/MediaDiscover.svelte';
   import LidarrDiscover from '../components/LidarrDiscover.svelte';
   import ArrLookup from '../components/ArrLookup.svelte';
+  import ArrBlocked from '../components/ArrBlocked.svelte';
   import ArrQueue from '../components/ArrQueue.svelte';
   import ProwlarrSearch from '../components/ProwlarrSearch.svelte';
   import * as icons from '../lib/icons';
@@ -54,9 +55,10 @@
 
   // HOME-03: one tab per app, in a fixed order; SABnzbd, Profilarr and Prowlarr only once configured, then every
   // app's History (HOME-17). The open tab is kept in this browser.
-  type Card = AppName | 'sabnzbd' | 'profilarr' | 'prowlarr' | 'history';
-  const cards: Card[] = ['sabnzbd', 'lidarr', 'sonarr', 'radarr', 'profilarr', 'prowlarr', 'history'];
-  const cardIcons: Record<Card, string> = { sabnzbd: icons.download, lidarr: icons.music, sonarr: icons.tv, radarr: icons.film, profilarr: icons.sliders, prowlarr: icons.binoculars, history: icons.history };
+  // HOME-29: with several apps, all their downloads in one list.
+  type Card = AppName | 'sabnzbd' | 'profilarr' | 'prowlarr' | 'downloads' | 'history';
+  const cards: Card[] = ['sabnzbd', 'lidarr', 'sonarr', 'radarr', 'profilarr', 'prowlarr', 'downloads', 'history'];
+  const cardIcons: Record<Card, string> = { sabnzbd: icons.download, lidarr: icons.music, sonarr: icons.tv, radarr: icons.film, profilarr: icons.sliders, prowlarr: icons.binoculars, downloads: icons.downloading, history: icons.history };
   const tabKey = 'rn-huntarr.home.tab';
   // HOME-08: the open app is in the address (`?app=`), which wins over the one last open in this browser
   let tab = $state<Card>(cards.find((c) => c === urlParam('app')) ?? cards.find((c) => c === localStorage.getItem(tabKey)) ?? 'sabnzbd');
@@ -106,7 +108,7 @@
   let libraryErrors = $state<Record<string, string | null>>({});
   // STAT-06: each app card has an Overview tab (the instance rows) and a lazily loaded History tab.
   const cardTabs = [['overview', 'Queue'], ['history', 'History'], ['missing', 'Missing'], ['upgrades', 'Upgrades'], ['discover', 'Discover'], ['search', 'Search'],
-    ['logs', 'Logs']] as const; // ALOG-02, MISS-01, UPG-01, DISC-01, FIND-01
+    ['blocked', 'Blocked'], ['logs', 'Logs']] as const; // HOME-28, ALOG-02, MISS-01, UPG-01, DISC-01, FIND-01
   type CardTab = (typeof cardTabs)[number][0];
   // Discover: Radarr, Sonarr (SDISC-01) and Lidarr (LDISC-01)
   const tabsFor = (a: AppName) => (a === 'radarr' || a === 'sonarr' || a === 'lidarr' ? cardTabs : cardTabs.filter(([t]) => t !== 'discover'));
@@ -333,8 +335,9 @@
   const current = (app: AppName) => byApp[app].find((r) => r.instance_id === chosen[app]) ?? primary(app);
   const choose = (app: AppName, id: string) => { chosen[app] = id; localStorage.setItem(instancesKey, JSON.stringify(chosen)); };
 
+  const queues = $derived((statuses ?? []).filter((i) => i.enabled && i.api_url));
   const homeTabs = $derived(cards.flatMap((c): HomeTab<Card>[] => {
-    const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : c === 'history' ? 'History' : appTitles[c], icon: cardIcons[c] };
+    const base = { id: c, label: c === 'sabnzbd' ? 'SABnzbd' : c === 'profilarr' ? 'Profilarr' : c === 'prowlarr' ? 'Prowlarr' : c === 'downloads' ? 'All downloads' : c === 'history' ? 'History' : appTitles[c], icon: cardIcons[c] };
     if (c === 'sabnzbd') return sabPrimary ? [{ ...base, href: sabPrimary.api_url,
       problem: sabLabels.length ? { tone: 'bad', text: `Download queue: ${sabLabels.join(', ').toLowerCase()}` } : null }] : [];
     if (c === 'profilarr' || c === 'prowlarr') {
@@ -342,6 +345,7 @@
       return s?.configured ? [{ ...base, tone: s.online ? 'good' : 'bad', status: s.online ? 'Online' : 'Offline', href: s.api_url }] : [];
     }
     if (c === 'history') return [base];
+    if (c === 'downloads') return queues.length > 1 ? [base] : [];
     const i = current(c);
     if (!i) return [{ ...base, dim: true, status: 'Not configured' }];
     const [status, tone] = connection(i);
@@ -463,6 +467,8 @@
   <div role="tabpanel" id={`home-panel-${shown}`} aria-labelledby={`home-tab-${shown}`}>
   {#if shown === 'history'}
     <History />
+  {:else if shown === 'downloads'}
+    <section class="card">{#key queues.map((i) => i.instance_id).join()}<ArrQueue instances={queues} />{/key}</section>
   {:else if shown === 'sabnzbd'}
     {#if sabPrimary}{#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} onchange={loadSab} />{/key}{/if}
   {:else if shown === 'profilarr'}
@@ -664,7 +670,7 @@
         </div>
         {#if cardTab[app] === 'overview'}
           <div role="tabpanel" id={`${app}-panel-overview`} aria-labelledby={`${app}-tab-overview`}>
-            {#key i.instance_id}<ArrQueue instance={i} />{/key}
+            {#key i.instance_id}<ArrQueue instances={[i]} />{/key}
           </div>
         {:else if cardTab[app] === 'history'}
           <div role="tabpanel" id={`${app}-panel-history`} aria-labelledby={`${app}-tab-history`}>
@@ -686,6 +692,8 @@
           <div role="tabpanel" id={`${app}-panel-search`} aria-labelledby={`${app}-tab-search`}>
             {#key i.instance_id}<ArrLookup {app} instance={i} />{/key}
           </div>
+        {:else if cardTab[app] === 'blocked'}
+          <div role="tabpanel" id={`${app}-panel-blocked`} aria-labelledby={`${app}-tab-blocked`}>{#key i.instance_id}<ArrBlocked instance={i} />{/key}</div>
         {:else if cardTab[app] === 'logs'}
           <div role="tabpanel" id={`${app}-panel-logs`} aria-labelledby={`${app}-tab-logs`}>{#key i.instance_id}<ArrLogs {app} instances={[i]} />{/key}</div>
         {/if}

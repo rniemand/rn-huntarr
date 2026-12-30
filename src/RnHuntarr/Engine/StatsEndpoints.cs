@@ -76,7 +76,7 @@ public static class StatsEndpoints
         });
     }
 
-    private static async Task<LibraryStatsDto> LibraryStats(Instance i, ArrClientFactory arr, GeneralSettings general,
+    internal static async Task<LibraryStatsDto> LibraryStats(Instance i, ArrClientFactory arr, GeneralSettings general,
         TimeProvider clock, CancellationToken ct)
     {
         if (!i.Enabled) return new(i.Id, false, "Disabled.", null);

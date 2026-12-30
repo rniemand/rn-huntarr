@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
 using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
 
@@ -17,6 +18,9 @@ public static class SabnzbdEndpoints
 
     /// <summary><paramref name="Labels"/>: each label in the whole queue once; null when SABnzbd couldn't be read.</summary>
     public sealed record QueueLabelsResult(bool Online, string? Error, List<string>? Labels);
+
+    /// <summary>SAB-28: how far a download is now. Id: the *arr's download id; TimeLeft as the *arrs write it, "d.hh:mm:ss".</summary>
+    public sealed record DownloadProgress(string Id, string Status, int Percentage, string TimeLeft);
 
     /// <summary><paramref name="Remaining"/>: bytes, paused downloads included; null when SABnzbd couldn't be read.</summary>
     public sealed record QueueSizeResult(bool Online, string? Error, long? Remaining);
@@ -131,6 +135,17 @@ public static class SabnzbdEndpoints
         {
             var (found, online, error, value) = await Read(id, db, http, clock, c => c.GetQueue(1, 0, ct), ct); // limit 0: all of it
             return found ? Results.Ok(new QueueLabelsResult(online, error, value?.Items.SelectMany(i => i.Labels).Distinct().ToList())) : Results.NotFound();
+        });
+
+        // SAB-28: the *arrs look at SABnzbd once a minute or so; this is what it says itself. One that doesn't answer is left out: the *arr's numbers stay.
+        g.MapGet("/progress", async (HuntarrDb db, IHttpClientFactory http, TimeProvider clock, CancellationToken ct) =>
+        {
+            var ids = await db.SabnzbdInstances.Where(i => i.Enabled && i.ApiUrl != "" && i.ApiKey != "").Select(i => i.Id).ToListAsync(ct);
+            var found = new List<DownloadProgress>();
+            foreach (var id in ids) // one by one: they share the database context
+                if ((await Read(id, db, http, clock, c => c.GetQueue(1, 0, ct), ct)).Value is { } queue) // limit 0: all of it
+                    found.AddRange(queue.Items.Select(i => new DownloadProgress(i.Id, i.Status, i.Percentage, i.TimeLeft.Split(':') is { Length: 4 } t ? $"{t[0]}.{t[1]}:{t[2]}:{t[3]}" : i.TimeLeft)));
+            return found;
         });
 
         // SAB-22

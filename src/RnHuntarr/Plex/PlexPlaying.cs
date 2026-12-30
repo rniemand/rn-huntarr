@@ -5,9 +5,9 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Plex;
 
 /// <summary>PLEX-17: something being played. Kind: movie, episode, track or other; State: playing, paused or buffering, as Plex says; Remote: from outside the home.
-/// Never the player's address. Thumb is Plex's own path.</summary>
+/// Never the player's address. Thumb is Plex's own path; Key: the movie's or show's number there; Session: what stopping it (PLEX-22) goes by.</summary>
 public sealed record PlexStream(string Id, string Kind, string Title, string Detail, string User, string Player, string State, double Position, double Duration, bool Remote, string How,
-    [property: JsonIgnore] string Thumb)
+    [property: JsonIgnore] string Thumb, [property: JsonIgnore] long Key = 0, [property: JsonIgnore] int Season = 0, [property: JsonIgnore] string Session = "")
 {
     public string? Picture => PlexArt.Name(Thumb);
 }
@@ -44,6 +44,11 @@ public sealed class PlexPlaying(IServiceScopeFactory scopes, PlexApi api, Watch.
 
     /// <summary>The path of a picture of something that plays now, by its <see cref="PlexArt.Name"/>; no other is given out here.</summary>
     public string? PathOf(string picture) => _state.Streams.FirstOrDefault(s => s.Picture == picture)?.Thumb;
+
+    public PlexStream? Find(string id) => _state.Streams.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>PLEX-22: it was stopped, so it isn't shown until Plex is asked again.</summary>
+    public void Stopped(string id) => _state = _state with { Streams = [.. _state.Streams.Where(s => s.Id != id)] };
 
     private State Last(string error) => _state with { Error = error, Streams = clock.GetUtcNow() - _readAt < Keep ? _state.Streams : [] };
 

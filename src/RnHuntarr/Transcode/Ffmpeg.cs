@@ -237,14 +237,17 @@ public partial class Ffmpeg(IConfiguration config)
     /// make its cover a video track. An .mp4 is ffmpeg's.</summary>
     public virtual async Task RemoveTracks(string path, string output, bool mkv, bool audio, Watch.MediaProbe probe, IReadOnlyList<int> tracks, Action<double> progress, CancellationToken ct)
     {
-        if (!mkv)
-        {
-            await Encode(RemovalArgs(path, output, mkv, audio, probe, tracks),
-                t => { if (probe.Duration > 0) progress(Math.Clamp(t.TotalSeconds / probe.Duration, 0, 1)); }, ct);
-            return;
-        }
+        var args = RemovalArgs(path, output, mkv, audio, probe, tracks);
+        await (mkv ? Mkvmerge(args, progress, ct) : Encode(args, Share(probe, progress), ct));
+    }
+
+    private static Action<TimeSpan> Share(Watch.MediaProbe probe, Action<double> progress) =>
+        t => { if (probe.Duration > 0) progress(Math.Clamp(t.TotalSeconds / probe.Duration, 0, 1)); };
+
+    private async Task Mkvmerge(List<string> args, Action<double> progress, CancellationToken ct)
+    {
         var error = "no details";
-        var (code, _, _) = await Run(config["MKVMERGE_PATH"] ?? "mkvmerge", ["--gui-mode", .. RemovalArgs(path, output, mkv, audio, probe, tracks)], ct, line =>
+        var (code, _, _) = await Run(config["MKVMERGE_PATH"] ?? "mkvmerge", ["--gui-mode", .. args], ct, line =>
         {
             const string at = "#GUI#progress ", wrong = "#GUI#error ";
             if (line.StartsWith(at, StringComparison.Ordinal) && int.TryParse(line.AsSpan(at.Length).TrimEnd('%'), out var percent)) progress(percent / 100.0);
@@ -259,6 +262,38 @@ public partial class Ffmpeg(IConfiguration config)
         : ["-v", "error", "-nostdin", "-y", "-i", $"file:{path}", "-map", "0", .. tracks.SelectMany(t => new[] { "-map", $"-0:{t}" }), "-map", "-0:d", "-c", "copy",
             // the first -disposition: without one, ffmpeg turns the first subtitle left on by default
             "-disposition:v:0", probe.Video?.Default == false ? "0" : "default", "-strict", "unofficial", "-movflags", "+faststart", "-f", "mp4", $"file:{output}"];
+
+    /// <summary>VENC-24: what MP4 holds as it is.</summary>
+    public static readonly HashSet<string> Mp4Video = ["h264", "hevc", "av1", "vp9", "mpeg4", "mpeg2video", "mpeg1video"],
+        Mp4Audio = ["aac", "ac3", "eac3", "mp3", "mp2", "alac", "flac", "opus"], TextSubtitles = ["subrip", "ass", "ssa", "mov_text", "webvtt", "text"];
+
+    /// <summary>VENC-24: copies a video into another container (<paramref name="target"/>: mkv or mp4).</summary>
+    public virtual Task Rewrap(string path, string output, string target, Watch.MediaProbe probe, Action<double> progress, CancellationToken ct)
+    {
+        var args = RewrapArgs(path, output, target, probe);
+        return ByMkvmerge(path, target) ? Mkvmerge(args, progress, ct) : Encode(args, Share(probe, progress), ct);
+    }
+
+    /// <summary>mkvmerge writes .mkv (it keeps a cover as one), but can't read Windows Media.</summary>
+    public static bool ByMkvmerge(string path, string target) => target == "mkv" && Path.GetExtension(path).ToLowerInvariant() is not (".wmv" or ".asf");
+
+    /// <summary>What <see cref="Rewrap"/> tells mkvmerge or ffmpeg. MP4: sound it can't hold becomes AAC, and text subtitles its own kind.</summary>
+    public static List<string> RewrapArgs(string path, string output, string target, Watch.MediaProbe probe)
+    {
+        if (ByMkvmerge(path, target))
+        {
+            // from an .mp4 it would mark every track as default
+            var marked = probe.Streams.Where(s => s.Default).Select(s => s.Type).ToHashSet();
+            return ["--output", output, .. probe.Streams.Where(s => s.Type is "audio" or "subtitle" && !s.Default && marked.Contains(s.Type)).SelectMany(s => new[] { "--default-track-flag", $"{s.Index}:0" }), path];
+        }
+        List<string> start = ["-v", "error", "-nostdin", "-y", "-fflags", "+genpts", "-i", $"file:{path}"]; // .avi has no times of its own
+        if (target == "mkv") return [.. start, "-map", "0", "-map", "-0:d", "-c", "copy", "-f", "matroska", $"file:{output}"];
+        var audio = probe.Streams.Where(s => s.Type == "audio").ToList();
+        return [.. start, .. probe.Streams.Where(s => s.Type is "audio" or "subtitle" || s is { Type: "video", Picture: false }).SelectMany(s => new[] { "-map", $"0:{s.Index}" }), "-c", "copy", "-c:s", "mov_text",
+            .. audio.SelectMany((s, i) => Mp4Audio.Contains(s.Codec) ? Array.Empty<string>() : [$"-c:a:{i}", "aac"]),
+            .. probe.Video?.Codec switch { "hevc" => new[] { "-tag:v", "hvc1" }, "mpeg4" => ["-bsf:v", "mpeg4_unpack_bframes"], _ => [] }, // Apple's players know no other tag
+            "-disposition:v:0", "default", "-strict", "unofficial", "-movflags", "+faststart", "-f", "mp4", $"file:{output}"];
+    }
 
     /// <summary>WATCH-11: starts ffmpeg without waiting for it.</summary>
     public virtual IFfmpegRun Start(IReadOnlyList<string> args) => new FfmpegRun(FfmpegExe, args);

@@ -30,7 +30,7 @@ public sealed record MediaIds(int TvdbId = 0, int TmdbId = 0, string? ImdbId = n
 /// <summary>SUBS-01..03, 07, 08, 11: the Missing Subs, Non-EN Subs and Non-EN Audio tabs of a Sonarr or Radarr library, and fetching a subtitle for a file.</summary>
 public static class SubtitleEndpoints
 {
-    private sealed record Item(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string? Path, long Size, RadarrMediaInfo? Media, string? Original);
+    internal sealed record Item(int FileId, int MediaId, string Title, int Year, int Season, List<int> Episodes, string? EpisodeTitle, string? Path, long Size, RadarrMediaInfo? Media, string? Original);
 
     public static void MapSubtitleEndpoints(this IEndpointRouteBuilder app)
     {
@@ -49,7 +49,7 @@ public static class SubtitleEndpoints
                 return Results.Ok(read.Value with { OpenSubtitles = s.HasOpenSubtitlesApiKey });
             }));
 
-        foreach (var kind in EncodeJob.Removals)
+        foreach (var kind in new[] { EncodeJob.Subtitles, EncodeJob.Audio })
         {
             // SUBS-07/11: the files with subtitles or audio that aren't English, listed and kept as those above.
             app.MapGet($"/api/instances/{{id:guid}}/non-english-{kind}", (Guid id, bool? refresh, bool? changed, HttpResponse response, HuntarrDb db, ArrClientFactory arr,
@@ -72,24 +72,10 @@ public static class SubtitleEndpoints
                     if (instance.App is not (ArrApp.Sonarr or ArrApp.Radarr)) return Results.NotFound();
                     if (body.FileIds is not { Count: > 0 } ids) return Results.ValidationProblem(new Dictionary<string, string[]> { ["file_ids"] = ["Required."] });
                     var s = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
-                    ids = [.. ids.Distinct()];
-                    var files = new VideoFile?[ids.Count];
-                    await Parallel.ForAsync(0, ids.Count, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
-                    {
-                        try { files[i] = await VideoEndpoints.File(s, client, instance.App, ids[i], token); }
-                        catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { } // deleted or upgraded since the list was made
-                    });
-                    return Results.Ok(new { Queued = await encoder.EnqueueRemovals(db, id, instance.App, kind, SubtitleFiles.Kept(s.KeepLanguages), files.OfType<VideoFile>(), ct) });
+                    var files = await Files(s, client, instance.App, ids, ct);
+                    return Results.Ok(new { Queued = await encoder.EnqueueRemovals(db, id, instance.App, kind, SubtitleFiles.Kept(s.KeepLanguages), files, ct) });
                 }));
-            app.MapGet($"/api/instances/{{id:guid}}/non-english-{kind}/removals", async (Guid id, HuntarrDb db, Encoder encoder, TimeProvider clock, CancellationToken ct) =>
-            {
-                // shortcut: a file that's done is told for 10 minutes, to keep it off a list the *arr hasn't read it again for; an *arr that takes longer shows it once more.
-                var since = clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
-                var jobs = await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.Format == kind && (j.Status != EncodeStatus.Done || j.FinishedAt > since))
-                    .OrderByDescending(j => j.Id).Select(j => new { j.Id, j.TrackFileId, j.Status, j.Message }).ToListAsync(ct);
-                return jobs.DistinctBy(j => j.TrackFileId).Where(j => j.Status != EncodeStatus.Cancelled)
-                    .Select(j => new SubtitleRemoval(j.TrackFileId, j.Status, encoder.ProgressOf(j.Id), j.Status == EncodeStatus.Failed ? j.Message : null));
-            });
+            app.MapGet($"/api/instances/{{id:guid}}/non-english-{kind}/removals", (Guid id, HuntarrDb db, Encoder encoder, TimeProvider clock, CancellationToken ct) => Jobs(id, kind, db, encoder, clock, ct));
         }
 
         // SUBS-02/03: finds a subtitle and saves it beside the video. 404: no source has one. Errors say whether to stop fetching others.
@@ -152,6 +138,30 @@ public static class SubtitleEndpoints
                     return Error("The subtitle couldn't be saved beside the video: the disk refused, or there are too many in this language already.", stop: false);
                 }
             }));
+    }
+
+    /// <summary>The files with these ids, without those deleted or upgraded since the list was made.</summary>
+    internal static async Task<IEnumerable<VideoFile>> Files(GeneralSettings s, ArrClient client, ArrApp app, List<int> ids, CancellationToken ct)
+    {
+        ids = [.. ids.Distinct()];
+        var files = new VideoFile?[ids.Count];
+        await Parallel.ForAsync(0, ids.Count, new ParallelOptions { MaxDegreeOfParallelism = 6, CancellationToken = ct }, async (i, token) =>
+        {
+            try { files[i] = await VideoEndpoints.File(s, client, app, ids[i], token); }
+            catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { }
+        });
+        return files.OfType<VideoFile>();
+    }
+
+    /// <summary>The last job of a kind for each file of an instance.</summary>
+    internal static async Task<IEnumerable<SubtitleRemoval>> Jobs(Guid id, string kind, HuntarrDb db, Encoder encoder, TimeProvider clock, CancellationToken ct)
+    {
+        // shortcut: a file that's done is told for 10 minutes, to keep it off a list the *arr hasn't read it again for; an *arr that takes longer shows it once more.
+        var since = clock.GetUtcNow().UtcDateTime.AddMinutes(-10);
+        var jobs = await db.EncodeJobs.AsNoTracking().Where(j => j.InstanceId == id && j.Format == kind && (j.Status != EncodeStatus.Done || j.FinishedAt > since))
+            .OrderByDescending(j => j.Id).Select(j => new { j.Id, j.TrackFileId, j.Status, j.Message }).ToListAsync(ct);
+        return jobs.DistinctBy(j => j.TrackFileId).Where(j => j.Status != EncodeStatus.Cancelled)
+            .Select(j => new SubtitleRemoval(j.TrackFileId, j.Status, encoder.ProgressOf(j.Id), j.Status == EncodeStatus.Failed ? j.Message : null));
     }
 
     /// <summary>SUBS-23: the largest file taken; a long film's is about 200 KB.</summary>
@@ -272,7 +282,7 @@ public static class SubtitleEndpoints
             [.. missing.Select(m => tracks.TryGetValue(m.FileId, out var found) ? m with { Tracks = found } : m).OrderBy(m => m.Title, StringComparer.OrdinalIgnoreCase).ThenBy(m => m.Season).ThenBy(m => m.Episodes.FirstOrDefault())]);
     }
 
-    private static async Task<List<Item>> Movies(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct) =>
+    internal static async Task<List<Item>> Movies(ArrClient client, Instance instance, ArrCache cache, bool refresh, CancellationToken ct) =>
         [.. (await LibraryEndpoints.AllMovies(cache, instance, client, refresh, ct)).Value.Where(m => m.MovieFile is not null)
             .Select(m => new Item(m.MovieFile!.Id, m.Id, m.Title, m.Year, 0, [], null, m.MovieFile.Path, m.MovieFile.Size, m.MovieFile.MediaInfo, m.OriginalLanguage?.Name))];
 
@@ -280,7 +290,7 @@ public static class SubtitleEndpoints
 
     /// <summary>Hands the episode files of every show that's <paramref name="needed"/> to <paramref name="use"/>, some shows at once. Sonarr lists them per show only, so that's two calls per
     /// show the first time, for a few shows at once.</summary>
-    private static async Task Episodes(ArrClient client, Instance instance, ArrCache cache, bool refresh, Func<SonarrSeries, bool> needed, Action<IEnumerable<Item>> use, CancellationToken ct)
+    internal static async Task Episodes(ArrClient client, Instance instance, ArrCache cache, bool refresh, Func<SonarrSeries, bool> needed, Action<IEnumerable<Item>> use, CancellationToken ct)
     {
         var shows = (await LibraryEndpoints.AllSeries(cache, instance, client, refresh, ct)).Value.Where(s => s.Statistics is null or { EpisodeFileCount: > 0 }).Where(needed).ToList();
         var stored = refresh ? [] : await cache.States(instance.Id, "episodes/", ct);

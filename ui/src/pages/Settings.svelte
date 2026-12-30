@@ -6,7 +6,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { session, refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
-  import { system, stateful, security, advanced, notify, retention, backups, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingWait, encodingLimits, encodingDepth, videoTracks, removals, allFields,
+  import { system, stateful, security, advanced, notify, retention, backups, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingWait, encodingLimits, encodingDepth, videoTracks, containers, removals, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
@@ -18,6 +18,7 @@
   import RemoteToggle from '../components/RemoteToggle.svelte';
   import Modal from '../components/Modal.svelte';
   import NotifyTargets from '../components/NotifyTargets.svelte';
+  import SummaryKey from '../components/SummaryKey.svelte';
   import { bytes, type DailyLimit } from '../lib/sabnzbd';
   import { loadEncoding } from '../lib/encoding.svelte';
   import Count from '../components/Count.svelte';
@@ -533,6 +534,9 @@
       {/if}
       <SearchFields fields={videoTracks} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <p class="muted small">For a GPU (NVIDIA NVENC or Intel Quick Sync), pass it to the container: HandBrake's hardware presets show up once it finds one.</p>
+      <h3 class="sub">Converting files</h3>
+      <p class="muted small">Unlike an encode, which makes a copy, a conversion replaces the file in your library. It runs whether or not encoding is on.</p>
+      <SearchFields fields={containers} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
       <h3 class="sub">Removing subtitles and audio</h3>
       <p class="muted small">For the jobs started from the Non-EN Subs and Non-EN Audio tabs, and for new imports if you turn that on. They run whether or not encoding is on.</p>
       <SearchFields fields={removals} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
@@ -603,6 +607,7 @@
       </label>
       {#if fieldErrors.trusted_proxies}<p class="error small">{fieldErrors.trusted_proxies[0]}</p>{/if}
     </fieldset>
+    {#if tab === 'security'}<SummaryKey />{/if}
     </div>
 
     <div class="panel" role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden={tab !== 'notifications'}>

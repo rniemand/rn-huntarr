@@ -1,6 +1,7 @@
 using System.Data.Common;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
@@ -78,7 +79,10 @@ public static partial class MariaDbOptions
     /// </summary>
     public static T UseMariaDb<T>(this T o, string connectionString) where T : DbContextOptionsBuilder
     {
-        o.UseMySQL(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(connectionString) { CharacterSet = "utf8mb4", UseAffectedRows = false }.ConnectionString)
+        var b = new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(connectionString) { CharacterSet = "utf8mb4", UseAffectedRows = false };
+        // DB-15: the connector's 30 s is for a whole answer, and a big library's lists take longer from a busy disk. Another value is the user's own.
+        if (b.DefaultCommandTimeout == 30) b.DefaultCommandTimeout = 180;
+        o.UseMySQL(b.ConnectionString)
             .AddInterceptors(SqlFixes.Instance);
         return o;
     }
@@ -119,7 +123,18 @@ public static partial class MariaDbOptions
         public override InterceptionResult<int> NonQueryExecuting(DbCommand c, CommandEventData e, InterceptionResult<int> r) { Fix(c); return r; }
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand c, CommandEventData e, InterceptionResult<int> r,
             CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
+
+        /// <summary>DB-15: names a query whose answer took long to read, also when that failed: EF's own error doesn't say which it was.</summary>
+        public override InterceptionResult DataReaderDisposing(DbCommand c, DataReaderDisposingEventData e, InterceptionResult r)
+        {
+            if (e.Duration > Slow) e.Context?.GetService<ILoggerFactory>().CreateLogger("RnHuntarr.Data.SlowQuery") // without its parameters: they may be private
+                .LogWarning("Reading the answer of this query took {Seconds:0} s, {Rows} rows: {Sql}", e.Duration.TotalSeconds, e.ReadCount, c.CommandText);
+            return r;
+        }
     }
+
+    /// <summary>From how long on a query is named; tests lower it.</summary>
+    public static TimeSpan Slow { get; set; } = TimeSpan.FromSeconds(20);
 }
 
 /// <summary>For <c>dotnet ef migrations add X --context MariaDbHuntarrDb</c>: no server is contacted.</summary>

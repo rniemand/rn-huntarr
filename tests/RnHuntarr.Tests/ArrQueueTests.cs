@@ -143,4 +143,27 @@ public sealed class ArrQueueTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadGateway, status);
         Assert.Contains("401", body!["error"]!.GetValue<string>());
     }
+
+    [Theory] // HOME-28
+    [InlineData("sonarr", "v3", "\"series\": {\"title\": \"Lost\"}", "Lost")]
+    [InlineData("radarr", "v3", "\"movie\": {\"title\": \"Dune\"}", "Dune")]
+    [InlineData("lidarr", "v1", "\"artist\": {\"artistName\": \"Portishead\"}", "Portishead")]
+    [InlineData("sonarr", "v3", "\"message\": null", null)] // its show is gone
+    public async Task Blocked_releases_are_listed_and_unblocked(string app, string version, string fields, string? media)
+    {
+        var id = await Create(app, new { api_url = $"http://{app}:1", api_key = Key });
+        _app.Arr.Respond = (path, _) => Task.FromResult(path.StartsWith("blocklist?") ? Json($$"""{"totalRecords": 21, "records": [{"id": 4, "sourceTitle": "A.Release", "date": "2026-12-30T10:00:00Z", "indexer": "geek", {{fields}}}]}""")
+            : path == "blocklist/4" ? Status(HttpStatusCode.OK) : Status(HttpStatusCode.NotFound));
+
+        var list = JsonNode.Parse(await _http.GetStringAsync($"/api/instances/{id}/blocklist?page=2"))!;
+        Assert.Equal((21, 4, "A.Release", media), ((int)list["total"]!, (int)list["items"]![0]!["id"]!, (string)list["items"]![0]!["title"]!, (string?)list["items"]![0]!["for"]));
+        Assert.Contains(_app.Arr.Requests, r => r.Url == $"http://{app}:1/api/{version}/blocklist?page=2&pageSize=20&sortKey=date&sortDirection=descending");
+
+        foreach (var item in new[] { 4, 5 }) // 5 was unblocked already
+        {
+            using var res = await _http.DeleteAsync($"/api/instances/{id}/blocklist/{item}");
+            Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+        }
+        Assert.Contains(_app.Arr.Requests, r => r.Method == HttpMethod.Delete && r.Url == $"http://{app}:1/api/{version}/blocklist/4");
+    }
 }

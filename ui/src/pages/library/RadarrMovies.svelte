@@ -4,7 +4,7 @@
   // Kept while the app is open, so coming back from an item keeps the search and filters (and the movie page's Prev/Next follows them).
   export interface Filter { text: string; rating: string; size: string; favorites: boolean }
   export const filters: Record<string, Filter> = {};
-  type Tab = 'browser' | 'collections' | 'monitored' | 'encoded' | 'subtitles' | 'non-english' | 'non-english-audio';
+  type Tab = 'browser' | 'collections' | 'monitored' | 'encoded' | 'subtitles' | 'non-english' | 'non-english-audio' | 'containers';
   const openTabs: Record<string, Tab> = {}; // the same, for the tab
   const copyFilters: Record<string, string> = {}; // and the Encoded tab's search
   const copySorts = { size: true };
@@ -52,6 +52,7 @@
   import RadarrCollections from '../../components/RadarrCollections.svelte';
   import MissingSubs from '../../components/MissingSubs.svelte';
   import NonEnglishTracks from '../../components/NonEnglishTracks.svelte';
+  import OtherContainers from '../../components/OtherContainers.svelte';
   import MonitoredTable, { type Column } from '../../components/MonitoredTable.svelte';
   import { byTitle } from '../../lib/titleSort';
   import Count from '../../components/Count.svelte';
@@ -128,7 +129,7 @@
   $effect(() => {
     openTabs[id] = tab;
   });
-  const tabs: [Tab, string][] = [['browser', 'Browser'], ['collections', 'Collections'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs'], ['non-english', 'Non-EN Subs'], ['non-english-audio', 'Non-EN Audio']];
+  const tabs = $derived<[Tab, string][]>([['browser', 'Browser'], ['collections', 'Collections'], ['monitored', 'Monitored'], ['encoded', 'Encoded'], ['subtitles', 'Missing Subs'], ['non-english', 'Non-EN Subs'], ['non-english-audio', 'Non-EN Audio'], ['containers', `Non-${encoding.container.toUpperCase()}`]]);
   const encoded = $derived((movies ?? []).filter((m) => m.encoded));
   interface Copy { m: Movie; f: MovieFile }
   const copies = $derived(encoded.flatMap((m) => m.files.map((f): Copy => ({ m, f }))));
@@ -213,6 +214,7 @@
   const picker = new Picker(); // LIB-68
   let subs = $state<MissingSubs>(); // SUBS-01
   let foreign = $state<NonEnglishTracks>(); // SUBS-07/11: of the one open
+  let others = $state<OtherContainers>(); // VENC-27
   let series = $state<RadarrCollections>(); // LIB-69
 </script>
 
@@ -224,8 +226,8 @@
       <IconButton icon={libraryPrefs.radarrTable ? icons.posters : icons.table} label={libraryPrefs.radarrTable ? 'Show as posters' : 'Show as a table'}
         onclick={() => (libraryPrefs.radarrTable = !libraryPrefs.radarrTable)} />
     {/if}
-    <IconButton icon={icons.refresh} label="Reload from Radarr" busy={data.reloading || subs?.reloading() || foreign?.reloading() || series?.reloading()}
-      onclick={() => (tab === 'subtitles' ? subs?.load(true) : tab.startsWith('non-english') ? foreign?.load(true) : tab === 'collections' ? series?.load(true) : reload())} />
+    <IconButton icon={icons.refresh} label="Reload from Radarr" busy={data.reloading || subs?.reloading() || foreign?.reloading() || others?.reloading() || series?.reloading()}
+      onclick={() => (tab === 'subtitles' ? subs?.load(true) : tab.startsWith('non-english') ? foreign?.load(true) : tab === 'containers' ? others?.load(true) : tab === 'collections' ? series?.load(true) : reload())} />
     <IconButton icon={icons.calendar} label="Calendar" href={`/radarr/${id}/calendar`} sameTab />
   </div>
 </div>
@@ -363,6 +365,8 @@
   <div role="tabpanel" id="lib-panel-non-english" aria-labelledby="lib-tab-non-english"><NonEnglishTracks bind:this={foreign} {id} app="radarr" kind="subtitles" /></div>
 {:else if tab === 'non-english-audio'}
   <div role="tabpanel" id="lib-panel-non-english-audio" aria-labelledby="lib-tab-non-english-audio"><NonEnglishTracks bind:this={foreign} {id} app="radarr" kind="audio" /></div>
+{:else if tab === 'containers'}
+  <div role="tabpanel" id="lib-panel-containers" aria-labelledby="lib-tab-containers"><OtherContainers bind:this={others} {id} app="radarr" /></div>
 {:else}
   <div role="tabpanel" id="lib-panel-browser" aria-labelledby="lib-tab-browser">
   <p class="muted small">{narrowed || !libraryPrefs.showUnmonitored ? `${formatCount(shown.length)} of ${formatCount(movies.length)}` : formatCount(movies.length)} movies · <Count n={movies.filter((m) => m.has_file).length} /> downloaded{#if shown.length || picker.on}{' '}· <button type="button" class="link" onclick={() => picker.toggle()}>{picker.on ? 'Done' : 'Select'}</button>{/if}</p>

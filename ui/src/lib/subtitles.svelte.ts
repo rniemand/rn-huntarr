@@ -42,7 +42,7 @@ export const job = $state({ instance: '', language: '', running: false, cancelle
 export const plexNote = (plex?: boolean | null) => (plex ? ' Plex is adding it too.' : plex === false ? " Plex couldn't be told: refresh its metadata there." : '');
 
 /** "Show S01E02-E03", or "Film (2020)". */
-export function label(f: MissingFile) {
+export function label(f: Pick<MissingFile, 'title' | 'year' | 'season' | 'episodes'>) {
   const two = (n: number) => String(n).padStart(2, '0');
   return f.episodes.length ? `${f.title} S${two(f.season)}${f.episodes.map((e) => `E${two(e)}`).join('-')}` : f.year ? `${f.title} (${f.year})` : f.title;
 }

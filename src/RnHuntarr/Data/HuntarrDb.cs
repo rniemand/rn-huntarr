@@ -61,6 +61,7 @@ public class HuntarrDb : DbContext
     public DbSet<SubtitleTiming> SubtitleTimings => Set<SubtitleTiming>();
     public DbSet<PushSubscription> PushSubscriptions => Set<PushSubscription>();
     public DbSet<HeldPush> HeldPushes => Set<HeldPush>();
+    public DbSet<WaitingListen> WaitingListens => Set<WaitingListen>();
     public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
     public DbSet<ScreenDay> ScreenDays => Set<ScreenDay>();
     public DbSet<FavoriteMovie> FavoriteMovies => Set<FavoriteMovie>();
@@ -181,6 +182,7 @@ public class HuntarrDb : DbContext
             e.Property(p => p.EndpointHash).HasMaxLength(64);
         });
         b.Entity<HeldPush>().ToTable("held_pushes").HasIndex(p => p.UserId);
+        b.Entity<WaitingListen>().ToTable("waiting_listens").HasIndex(l => l.UserId);
         b.Entity<InboxMessage>().ToTable("inbox_messages").HasIndex(m => m.UserId);
         b.Entity<ScreenDay>().ToTable("screen_days").HasIndex(d => new { d.UserId, d.Day }).IsUnique();
         b.Entity<ArrCacheEntry>().ToTable("arr_cache").HasKey(e => new { e.InstanceId, e.Key });

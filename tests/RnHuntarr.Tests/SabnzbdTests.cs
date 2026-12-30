@@ -632,4 +632,15 @@ public sealed class SabnzbdTests : IAsyncLifetime
         await Send(HttpMethod.Get, $"/api/sabnzbd/instances/{id}/queue");
         Assert.Equal(["arr-no-ssl-verify"], _app.Clients.Names);
     }
+
+    [Fact] // SAB-28
+    public async Task Progress_is_told_by_download_id_and_without_who_does_not_answer()
+    {
+        await Create();
+        await Create(new { api_url = "http://away:8080", api_key = Key });
+        _app.Arr.Respond = (path, _) => _app.Arr.Requests[^1].Url.StartsWith("http://away") ? throw new HttpRequestException("refused")
+            : Task.FromResult(Json("""{"queue": {"slots": [{"nzo_id": "SABnzbd_nzo_a", "status": "Downloading", "percentage": "41", "timeleft": "0:16:44"}, {"nzo_id": "b", "status": "Queued", "percentage": "0", "timeleft": "1:02:03:04"}]}}"""));
+        var all = (await _http.GetFromJsonAsync<JsonArray>("/api/sabnzbd/progress"))!;
+        Assert.Equal(["SABnzbd_nzo_a Downloading 41 0:16:44", "b Queued 0 1.02:03:04"], all.Select(p => $"{p!["id"]} {p["status"]} {p["percentage"]} {p["time_left"]}"));
+    }
 }

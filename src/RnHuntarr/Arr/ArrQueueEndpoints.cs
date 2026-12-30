@@ -18,15 +18,24 @@ public sealed record ArrQueueResult(int Total, List<ArrQueueItem> Items);
 /// <c>unless_picked</c> (not for a release picked by hand) or <c>unknown</c> (its settings couldn't be read).</summary>
 public sealed record QueueBlocked(string Search);
 
+/// <summary>HOME-28: a release the *arr won't download again. For: the show, movie or artist it was for.</summary>
+public sealed record BlockedRelease(int Id, string Title, string? For, DateTimeOffset? Date, string? Indexer, string? Reason);
+public sealed record BlockedPage(int Total, List<BlockedRelease> Items);
+
 /// <summary>QUEUE-01: an instance's download queue (<c>/api/{v}/queue</c>), listed and deleted from, for the Home card's Overview tab.</summary>
 public static class ArrQueueEndpoints
 {
+    public const int BlockedPageSize = 20;
     public const int PageSize = 1000; // HOME-21: in effect all of it; the page shows 50 at a time
 
     private sealed record Message(string? Title, List<string>? Messages);
     private sealed record QueueRecord(int Id, string? Title, long Size, long Sizeleft, string? Timeleft, string? Status,
         string? TrackedDownloadStatus, string? TrackedDownloadState, List<Message>? StatusMessages, string? ErrorMessage,
         string? Protocol, string? DownloadClient, string? DownloadId, int? SeriesId, int? MovieId, int? ArtistId, int? SeasonNumber, int? AlbumId, int? EpisodeId);
+
+    private sealed record BlockedRecord(int Id, string? SourceTitle, DateTimeOffset? Date, string? Indexer, string? Message, Named? Series, Named? Movie, Named? Artist);
+    private sealed record Named(string? Title, string? ArtistName);
+    private sealed record BlockedRecords(int TotalRecords, List<BlockedRecord>? Records);
 
     // Absent in versions from before the setting for interactive searches.
     private sealed record DownloadClientConfig(bool AutoRedownloadFailed, bool AutoRedownloadFailedFromInteractiveSearch = true);
@@ -50,6 +59,22 @@ public static class ArrQueueEndpoints
                         : Results.NoContent();
                 }
                 return block == true && search == true ? Results.Ok(new QueueBlocked(await Searches(client, ct))) : Results.NoContent();
+            }));
+
+        // HOME-28: the *arr's blocklist, the newest first.
+        app.MapGet("/api/instances/{id:guid}/blocklist", (Guid id, int? page, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, _) =>
+            {
+                var read = await client.Get<BlockedRecords>($"blocklist?page={Math.Max(1, page ?? 1)}&pageSize={BlockedPageSize}&sortKey=date&sortDirection=descending", ct);
+                return Results.Ok(new BlockedPage(read.TotalRecords, [.. (read.Records ?? []).Select(r => new BlockedRelease(r.Id, r.SourceTitle ?? "",
+                    r.Series?.Title ?? r.Movie?.Title ?? r.Artist?.ArtistName, r.Date, r.Indexer, r.Message))]));
+            }));
+        app.MapDelete("/api/instances/{id:guid}/blocklist/{itemId:int}", (Guid id, int itemId, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>
+            LibraryEndpoints.With(null, id, db, arr, ct, async (client, _) =>
+            {
+                try { await client.Delete($"blocklist/{itemId}", ct); }
+                catch (HttpRequestException e) when (e.StatusCode == HttpStatusCode.NotFound) { } // unblocked already
+                return Results.NoContent();
             }));
 
         app.MapGet("/api/instances/{id:guid}/arr-queue", async (Guid id, HuntarrDb db, ArrClientFactory arr, CancellationToken ct) =>

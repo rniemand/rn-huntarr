@@ -7,12 +7,12 @@
   import LoadError from './LoadError.svelte';
 
   // ENC-16: what the jobs did, of all time or lately, from the sizes logged as each ran. Loaded each time the tab opens.
-  interface Kind { kind: 'music' | 'episodes' | 'movies' | 'subtitles' | 'audio'; files: number; failed: number; tracks: number; size_before: number; size_after: number }
+  interface Kind { kind: 'music' | 'episodes' | 'movies' | 'subtitles' | 'audio' | 'container'; files: number; failed: number; tracks: number; size_before: number; size_after: number }
   interface Report { kinds: Kind[]; backups: number; backup_size: number; biggest: EncodeJob[]; failures: { message: string | null; files: number }[] }
   /** Shows the failed jobs in History. */
   let { onfailed }: { onfailed: () => void } = $props();
 
-  const names: Record<Kind['kind'], string> = { music: 'Music encoded', episodes: 'Episodes encoded', movies: 'Movies encoded', subtitles: 'Subtitles removed', audio: 'Audio tracks removed' };
+  const names: Record<Kind['kind'], string> = { music: 'Music encoded', episodes: 'Episodes encoded', movies: 'Movies encoded', subtitles: 'Subtitles removed', audio: 'Audio tracks removed', container: 'Files converted' };
   const periods = [[0, 'All time'], [7, 'Last 7 days'], [30, 'Last 30 days'], [365, 'Last 12 months']] as const;
   let days = $state(0);
   let report = $state.raw<Report | null>(null);
@@ -73,7 +73,7 @@
         {/each}
       </tbody>
     </table></div>
-    <p class="muted small">Sizes are those logged as each job ran. Restored files don't count. Originals kept after a removal still use their space.
+    <p class="muted small">Sizes are those logged as each job ran. Restored files don't count. Originals kept after a removal or conversion still use their space.
       {#if copies.length}Encoded episodes and movies are copies beside the originals, so they use space rather than save it.{/if}
       {#if report.backups}Backups of music still use their space until you delete them.{/if}</p>
   </section>

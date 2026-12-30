@@ -39,13 +39,16 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
         {
             log.LogWarning(e, "Couldn't remove the {Kind} of {Path}", audio ? "audio" : "subtitles", job.SourcePath);
-            throw e as EncodeException ?? new EncodeException(e is Win32Exception ? "ffmpeg or mkvmerge isn't installed; the Docker image has both."
-                : e is IOException or UnauthorizedAccessException ? $"The disk refused: {e.Message}" : "Something went wrong. The logs say why.");
+            throw Explain(e);
         }
         (job.Status, job.SizeAfter, job.Message) = (EncodeStatus.Done, new FileInfo(job.SourcePath).Length, $"{removed} non-{string.Join("/", KeptBy(job).Select(SubtitleFiles.Name))} {(audio ? "audio track" : "subtitle")}{(removed == 1 ? "" : "s")} removed.");
         log.LogInformation("{Path}: {Result}", job.SourcePath, job.Message);
         await Changed(db, job, settings);
     }
+
+    /// <summary>What a failure tells the user.</summary>
+    internal static EncodeException Explain(Exception e) => e as EncodeException ?? new EncodeException(e is Win32Exception ? "ffmpeg or mkvmerge isn't installed; the Docker image has both."
+        : e is IOException or UnauthorizedAccessException ? $"The disk refused: {e.Message}" : "Something went wrong. The logs say why.");
 
     /// <summary>The file isn't what it was: it's read again, is off the list, and the *arr is told.</summary>
     private async Task Changed(HuntarrDb db, EncodeJob job, GeneralSettings settings)
@@ -131,7 +134,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             before.Refresh();
             if (!before.Exists || before.Length != size || before.LastWriteTimeUtc != modified) throw new EncodeException("The file changed meanwhile, so it was left alone. Try again.");
             if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(temp, File.GetUnixFileMode(path)); // not the entrypoint's umask 077
-            List<string> copies = app == ArrApp.Radarr ? [.. paths.Versions(path).Select(v => v.Path)] : paths.EncodedFor(app, path) is { } copy ? [copy] : [];
+            var copies = paths.Copies(app, path);
             ct.ThrowIfCancellationRequested();
             if (backup)
             {
@@ -163,7 +166,9 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
 
     private const string Kept = ".rnh-original";
     /// <summary>SUBS-20: where a file is kept, on the same disk and so moved at once: hidden, and by its name no video or subtitle to a scanner.</summary>
-    private static string Hidden(string file, long job) => Path.Combine(Path.GetDirectoryName(file)!, $".{Path.GetFileName(file)}.{job}{Kept}");
+    internal static string Hidden(string file, long job) => Path.Combine(Path.GetDirectoryName(file)!, $".{Path.GetFileName(file)}.{job}{Kept}");
+    /// <summary>The library file as it is now: a converted one has another name (VENC-25).</summary>
+    private static string Now(EncodeJob job) => job.OutputPath ?? job.SourcePath;
     /// <summary>What a job kept, in the video's folder and its subtitle folders.</summary>
     private static List<string> KeptOf(EncodeJob job)
     {
@@ -213,7 +218,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
     {
         var name = Path.GetFileName(job.SourcePath);
         if (job.Status != EncodeStatus.Done || job.BackupPath is null) return $"The original of {name} isn't kept.";
-        if (!File.Exists(job.SourcePath)) return $"{name} isn't there now, so its original was left: it may be the only copy.";
+        if (!File.Exists(Now(job))) return $"{Path.GetFileName(Now(job))} isn't there now, so its original was left: it may be the only copy.";
         try { foreach (var file in KeptOf(job)) File.Delete(file); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"Can't delete the original of {name}: {e.Message}"; }
         job.BackupPath = null;
@@ -229,7 +234,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         foreach (var job in await db.EncodeJobs.Where(j => EncodeJob.Removals.Contains(j.Format) && j.BackupPath != null && j.FinishedAt < before).ToListAsync(ct))
             try
             {
-                if (!Directory.Exists(Path.GetDirectoryName(job.SourcePath)) || job.Status != EncodeStatus.Done && !File.Exists(job.SourcePath)) continue; // never the only copy there is
+                if (!Directory.Exists(Path.GetDirectoryName(job.SourcePath)) || job.Status != EncodeStatus.Done && !File.Exists(Now(job))) continue; // never the only copy there is
                 foreach (var file in KeptOf(job)) File.Delete(file);
                 job.BackupPath = null;
                 gone++;
@@ -240,7 +245,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
     }
 
     /// <summary>An unfinished file is shorter; without a track it may be so by a moment.</summary>
-    private static bool SameLength(double before, double after) => Math.Abs(before - after) <= 5;
+    internal static bool SameLength(double before, double after) => Math.Abs(before - after) <= 5;
 
     /// <summary>What the new file lacks or has too much of, besides the tracks to drop; null: nothing.</summary>
     public static string? Lost(MediaProbe before, List<MediaStream> drop, MediaProbe after, bool mkv)
@@ -257,6 +262,13 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
         return old.Concat(now).Select(g => g.Key).FirstOrDefault(k => !old[k].SequenceEqual(now[k])) is { Item1: { } kind } ? $"its {kind}" : null;
     }
 
+    internal static async Task TellPlex(ArrClient client, Plex.PlexArt plex, bool movie, int media, int season, int file)
+    {
+        var ids = await client.Get<MediaIds>($"{(movie ? "movie" : "series")}/{media}", CancellationToken.None);
+        var episodes = movie ? [] : (await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={file}", CancellationToken.None)).ConvertAll(e => e.EpisodeNumber);
+        plex.FileChanged(movie, movie ? ids.TmdbId : ids.TvdbId, season, episodes);
+    }
+
     /// <summary>Has the *arr read the file's tracks again (it does when the size changed), then Plex.</summary>
     private async Task Tell(ArrClient client, Instance instance, VideoFile file)
     {
@@ -267,9 +279,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             await client.WaitForCommand(command, 1, 300, CancellationToken.None);
             if (movie) await LibraryEndpoints.MovieChanged(cache, instance.Id, file.MediaId);
             else await LibraryEndpoints.SeriesChanged(cache, instance.Id, file.MediaId, episodes: true);
-            var ids = await client.Get<MediaIds>($"{(movie ? "movie" : "series")}/{file.MediaId}", CancellationToken.None);
-            var episodes = movie ? [] : (await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={file.Id}", CancellationToken.None)).ConvertAll(e => e.EpisodeNumber);
-            plex.FileChanged(movie, movie ? ids.TmdbId : ids.TvdbId, file.Season, episodes);
+            await TellPlex(client, plex, movie, file.MediaId, file.Season, file.Id);
         }
         catch (Exception e)
         {

@@ -18,6 +18,14 @@ export function timeLeft(left: string | null): string {
   const h = Math.floor((s % 86_400) / 3600);
   return `${days} ${days === 1 ? 'day' : 'days'}${h ? ` ${h} h` : ''}`;
 }
+/** SAB-28: how far SABnzbd itself says a download is. */
+export interface Progress { status: string; percentage: number; time_left: string }
+const stages: Record<string, string> = { Downloading: 'downloading', Paused: 'paused', Queued: 'queued' };
+/** The *arr's item with what SABnzbd says now. Never back from what the *arr has: it may have looked later. */
+export function withProgress<T extends Item>(item: T, now: Progress | undefined): T {
+  if (!now || !stages[now.status] || !['downloading', 'paused', 'queued'].includes(item.status ?? '')) return item;
+  return { ...item, status: stages[now.status], time_left: now.time_left || item.time_left, size_left: Math.min(item.size_left, item.size * (1 - now.percentage / 100)) };
+}
 const trouble = (i: Item) => (i.tracked_status === 'error' || i.status === 'failed' ? 0 : i.tracked_status === 'warning' || i.status === 'warning' ? 1 : 2);
 const done = (i: Item) => (i.size > 0 ? 1 - i.size_left / i.size : 0);
 const less = (a: number, b: number) => (a === b ? 0 : a < b ? -1 : 1); // Infinity - Infinity isn't 0

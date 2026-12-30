@@ -67,6 +67,10 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
         return copies;
     }
 
+    /// <summary>Every current copy of a file.</summary>
+    public List<string> Copies(ArrApp app, string path) =>
+        app == ArrApp.Radarr ? [.. Versions(path).Select(v => v.Path)] : EncodedFor(app, path) is { } copy ? [copy] : [];
+
     private static bool IsCopy(string file) =>
         !Path.GetFileName(file).StartsWith('.') && Containers.Any(c => file.EndsWith("." + c, StringComparison.OrdinalIgnoreCase));
 
@@ -190,7 +194,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 /// folder (or deleted) and the temp file put in its place. When an album has nothing left queued, Lidarr rescans its folders.
 /// </summary>
 public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrake handBrake, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
-    ILogger<Encoder> log, ArrCache cache, EncodeMemory memory, Subtitles.TrackRemover remover, Notify.NotifyRules? notify = null, Watch.WatchSessions? sessions = null) : BackgroundService
+    ILogger<Encoder> log, ArrCache cache, EncodeMemory memory, Subtitles.TrackRemover remover, ContainerChanger changer, Notify.NotifyRules? notify = null, Watch.WatchSessions? sessions = null) : BackgroundService
 {
     /// <summary>
     /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
@@ -479,7 +483,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         return jobs.Count;
     }
 
-    /// <summary>SUBS-08: queues files to remove the non-English <paramref name="kind"/> from (<see cref="EncodeJob.Removals"/>), but for those already in the queue. Returns how many were queued.</summary>
+    /// <summary>SUBS-08: queues files to remove the non-English <paramref name="kind"/> from (<see cref="EncodeJob.Removals"/>), or (VENC-24) to convert to the container that is all of <paramref name="keep"/>, but for those already in the queue. Returns how many were queued.</summary>
     public async Task<int> EnqueueRemovals(HuntarrDb db, Guid instanceId, ArrApp app, string kind, List<string> keep, IEnumerable<VideoFile> files, CancellationToken ct)
     {
         var active = (await db.EncodeJobs.Where(j => j.InstanceId == instanceId && j.Format == kind
@@ -489,7 +493,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var jobs = files.Where(f => !string.IsNullOrEmpty(f.Path) && active.Add(f.Id)).Select(f => new EncodeJob
         {
             InstanceId = instanceId, App = app, ArtistId = f.MediaId, AlbumId = f.Season, TrackFileId = f.Id, SourcePath = f.Path!,
-            Format = kind, Quality = string.Join(',', keep), Status = EncodeStatus.Queued, CreatedAt = now, // what was asked for, whatever the setting says by then
+            OutputPath = kind == EncodeJob.Container ? Path.ChangeExtension(f.Path, keep[0]) : null, Format = kind, Quality = string.Join(',', keep), Status = EncodeStatus.Queued, CreatedAt = now, // what was asked for, whatever the setting says by then
         }).ToList();
         db.EncodeJobs.AddRange(jobs);
         await db.SaveChangesAsync(ct);
@@ -614,6 +618,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     public async Task<string?> Restore(HuntarrDb db, EncodeJob job, CancellationToken ct, bool rescan = true)
     {
         if (job.Status != EncodeStatus.Done || job.BackupPath is null) return "This file has no backup to restore.";
+        if (job.Format == EncodeJob.Container) return await changer.Restore(db, job, ct); // VENC-25
         if (EncodeJob.Removals.Contains(job.Format)) return await remover.Restore(db, job, ct); // SUBS-20
         if (!File.Exists(job.BackupPath)) return $"The backup is gone: {job.BackupPath}.";
         if (await db.EncodeJobs.AnyAsync(j => j.InstanceId == job.InstanceId && j.AlbumId == job.AlbumId && j.Status == EncodeStatus.Running, ct)) // it may be reading the backup
@@ -708,6 +713,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                         && !db.GeneralSettings.Any(g => g.EncodingPaused)
                         // SUBS-13: a file can wait for both its subtitles and its audio to go: never at once, as each rewrites it
                         && !(lane.Removals && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath))
+                        // VENC-25: its file gets another name, which an encode reading it wouldn't find again
+                        && !(j.Format == EncodeJob.Container && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && r.SourcePath == j.SourcePath))
                         // SUBS-21: encoded once they are gone, so that the copy is without them too
                         && !(!lane.Removals && video && db.EncodeJobs.Any(r => (r.Status == EncodeStatus.Running || r.Status == EncodeStatus.Queued) && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath)))
                     .OrderBy(j => j.Position ?? j.Id).ThenBy(j => j.Id).FirstOrDefaultAsync(ct)
@@ -771,7 +778,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         var held = false;
         try
         {
-            if (lane.Removals) await remover.Remove(db, job, settings, p => lane.Progress = p, cts.Token);
+            if (job.Format == EncodeJob.Container) await changer.Convert(db, job, settings, p => lane.Progress = p, cts.Token);
+            else if (lane.Removals) await remover.Remove(db, job, settings, p => lane.Progress = p, cts.Token);
             else if (job.App == ArrApp.Lidarr) await Process(db, job, settings, p => lane.Progress = p, cts.Token);
             else await ProcessVideo(job, settings, p => lane.Progress = p, cts.Token);
         }

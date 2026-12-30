@@ -96,6 +96,7 @@ builder.Services.AddSingleton<RnHuntarr.Transcode.Encoder>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Transcode.Encoder>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.EncodeWatcher>();
 builder.Services.AddSingleton<RnHuntarr.Subtitles.TrackRemover>(); // SUBS-08
+builder.Services.AddSingleton<ContainerChanger>(); // VENC-24
 builder.Services.AddSingleton<RnHuntarr.Health.HealthChanged>(); // HEALTH-10
 builder.Services.AddSingleton<RnHuntarr.Health.HealthMonitor>(); // HEALTH-01
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Health.HealthMonitor>());
@@ -185,6 +186,7 @@ RnHuntarr.Notify.NotifyEndpoints.MapNotifyEndpoints(app);
 RnHuntarr.Notify.WebPush.MapPushEndpoints(app);
 RnHuntarr.Notify.Inbox.MapInboxEndpoints(app);
 app.MapStatsEndpoints();
+app.MapSummaryEndpoints();
 app.MapLogEndpoints();
 app.MapArrLogEndpoints();
 app.MapArrQueueEndpoints();
@@ -207,6 +209,7 @@ app.MapProwlarrEndpoints();
 RnHuntarr.Plex.PlexEndpoints.MapPlexEndpoints(app);
 app.MapEncodingEndpoints();
 app.MapVideoEndpoints();
+app.MapContainerEndpoints();
 RnHuntarr.Watch.PhoneVideoEndpoints.MapPhoneVideoEndpoints(app);
 RnHuntarr.Subtitles.SubtitleEndpoints.MapSubtitleEndpoints(app);
 RnHuntarr.Watch.WatchEndpoints.MapWatchEndpoints(app);

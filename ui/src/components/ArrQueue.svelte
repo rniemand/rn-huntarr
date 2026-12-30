@@ -5,7 +5,7 @@
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
   import { poller } from '../lib/poll';
-  import { queueOrders, sortQueue, timeLeft, type QueueOrder } from '../lib/queueSort';
+  import { queueOrders, sortQueue, timeLeft, withProgress, type Progress, type QueueOrder } from '../lib/queueSort';
   import { every } from '../lib/refresh.svelte';
   import { bytes } from '../lib/sabnzbd';
   import { appTitles, type InstanceStatus } from '../lib/settings';
@@ -20,25 +20,51 @@
 
   // QUEUE-01: the *arr's own download queue on the Home card's Overview tab, refreshed every {app}_queue_refresh seconds (REFRESH-01) while shown, so an
   // item stuck after downloading (import blocked, failed, waiting for a manual import) is visible with its reason.
-  let { instance }: { instance: InstanceStatus } = $props();
+  // HOME-29: or of several instances in one list. They don't change while it is shown.
+  let { instances }: { instances: InstanceStatus[] } = $props();
+  const all = untrack(() => instances.length > 1);
 
   interface Item {
     id: number; title: string; status: string | null; state: string | null; tracked_status: string | null; messages: string[];
     size: number; size_left: number; time_left: string | null; download_client: string | null; protocol: string | null;
     known: boolean; download_id: string | null; // HOME-13
     media_id: number | null; part_id: number | null; // HOME-20
+    instance: InstanceStatus; key: string; // added here: a number is only unique in its own app
   }
-  let queue = $state<{ total: number; items: Item[] } | null>(null);
+  let read = $state.raw<Record<string, { total: number; items: Item[] }>>({});
+  let live = $state.raw<Record<string, Progress>>({}); // SAB-28: by download id
+  const queue = $derived.by(() => {
+    const parts = Object.values(read);
+    return parts.length ? { total: parts.reduce((n, p) => n + p.total, 0), items: parts.flatMap((p) => p.items).map((i) => withProgress(i, live[i.download_id ?? ''])) } : null;
+  });
   let error = $state('');
 
-  const url = untrack(() => `/api/instances/${instance.instance_id}/arr-queue`);
-  const load = () => get<{ total: number; items: Item[] }>(url).then((q) => { queue = q; error = ''; }).catch((e) => (error = message(e)));
-  const poll = poller(load, every(untrack(() => `${instance.app}_queue_refresh` as const)));
+  const url = (i: InstanceStatus) => `/api/instances/${i.instance_id}/arr-queue`;
+  async function load() {
+    const failed: string[] = [];
+    await Promise.all(instances.map(async (instance) => {
+      try {
+        const q = await get<{ total: number; items: Item[] }>(url(instance));
+        read = { ...read, [instance.instance_id]: { total: q.total, items: q.items.map((i) => ({ ...i, instance, key: `${instance.instance_id}:${i.id}` })) } };
+      } catch (e) {
+        failed.push(all ? `${instance.name}: ${message(e)}` : message(e)); // the others still show
+      }
+    }));
+    error = failed.join(' ');
+  }
+  const poll = poller(load, every(...untrack(() => instances.map((i) => `${i.app}_queue_refresh` as const))));
   poll.run();
   $effect(() => poll.start());
+  // SAB-28: SABnzbd's own progress in between. What has left its queue keeps the last known, until the *arr has seen it too.
+  const progress = poller(async () => {
+    if (!queue?.items.some((i) => i.download_id && i.protocol === 'usenet' && i.status !== 'completed')) return;
+    const now = await get<(Progress & { id: string })[]>('/api/sabnzbd/progress');
+    live = { ...live, ...Object.fromEntries(now.map((p) => [p.id, p])) };
+  }, every('sabnzbd_queue_refresh'));
+  $effect(() => progress.start());
 
   // HOME-22: every word in the name, as SABnzbd's queue is searched (SAB-21); kept in this browser
-  const searchKey = untrack(() => `rn-huntarr.home.queue-search.${instance.instance_id}`);
+  const searchKey = untrack(() => `rn-huntarr.home.queue-search.${all ? 'all' : instances[0].instance_id}`);
   let search = $state(localStorage.getItem(searchKey) ?? '');
   $effect(() => localStorage.setItem(searchKey, search));
   const plain = (s: string) => s.toLowerCase().replace(/[\s._-]+/g, ' ').trim();
@@ -63,29 +89,30 @@
   const shown = $derived(found.slice((at - 1) * pageSize, at * pageSize));
 
   // HOME-20: its season, movie or album in the library
-  const page = (i: Item) => `/${instance.app}/${instance.instance_id}/${i.media_id}${i.part_id === null ? '' : `/${i.part_id}`}`;
+  const page = (i: Item) => `/${i.instance.app}/${i.instance.instance_id}/${i.media_id}${i.part_id === null ? '' : `/${i.part_id}`}`;
 
   // HOME-19: ticked downloads, to delete together. One that leaves the queue is no longer counted.
-  const picker = new Picker();
-  const ids = $derived(found.map((i) => i.id));
-  const pageIds = $derived(shown.map((i) => i.id));
-  const picked = $derived(queue?.items.filter((i) => picker.ids.has(i.id)) ?? []);
+  const picker = new Picker<string>();
+  const ids = $derived(found.map((i) => i.key));
+  const pageIds = $derived(shown.map((i) => i.key));
+  const picked = $derived(queue?.items.filter((i) => picker.ids.has(i.key)) ?? []);
   // A season pack has a row for each episode, but is one download: deleting one row deletes them all.
-  const downloads = (list: Item[]) => list.filter((i, n) => !i.download_id || list.findIndex((x) => x.download_id === i.download_id) === n);
+  const downloads = (list: Item[]) => list.filter((i, n) => !i.download_id || list.findIndex((x) => x.download_id === i.download_id && x.instance === i.instance) === n);
 
   // Delete downloads, from the *arr's queue and its download client, after a confirmation modal. HOME-12: the release can be
   // blocked too, and another searched for.
-  const arr = untrack(() => appTitles[instance.app]);
+  const appOf = (i: Item) => appTitles[i.instance.app];
+  const named = (list: Item[]) => [...new Set(list.map(appOf))].join(' or ');
   type Then = 'nothing' | 'block' | 'search';
   let then = $state<Then>('nothing');
   // Still waiting in the *arr, so never sent to the download client: blocking one doesn't start a search there.
   const waiting = (i: Item) => i.status === 'delay' || i.status === 'downloadClientUnavailable';
-  const searching: Record<string, string> = {
+  const searching = (arr: string): Record<string, string> => ({
     yes: `${arr} is searching for another.`,
     unless_picked: `${arr} is searching for another, unless you picked this one by hand (its "Redownload Failed from Interactive Search" setting is off).`,
     no: `${arr} isn't searching for another: its "Redownload Failed" setting is off (Settings → Download Clients).`,
     unknown: `Check in ${arr} that it is searching for another.`,
-  };
+  });
   let deleting = $state.raw<Item[] | null>(null);
   let gone = $state(0); // of them, while deleting
   const ask = (list: Item[]) => ([deleteError, then, deleting] = ['', 'nothing', downloads(list)]);
@@ -98,12 +125,14 @@
     busy = true;
     deleteError = '';
     gone = 0;
-    let [search, left] = ['', 0];
+    let left = 0;
+    const says = new Set<string>(); // what each app does next
     try {
       for (const i of list) {
         const query = what === 'nothing' ? '' : what === 'block' || waiting(i) ? '?block=true' : '?block=true&search=true';
         try {
-          search = (await api<{ search: string } | undefined>('DELETE', `${url}/${i.id}${query}`))?.search || search;
+          const search = (await api<{ search: string } | undefined>('DELETE', `${url(i.instance)}/${i.id}${query}`))?.search;
+          if (search) says.add(searching(appOf(i))[search] ?? '');
         } catch (e) {
           if (list.length === 1 || !(e instanceof ApiError) || e.status !== 409) throw e;
           left++; // of several, one that left the queue by itself doesn't stop the rest
@@ -114,7 +143,7 @@
       picker.clear();
       const many = list.length > 1 ? ` ${formatCount(list.length - left)} downloads` : '';
       toast(!many && what === 'nothing' ? `Deleted ${list[0].title}.`
-        : `Deleted${many}${what === 'nothing' ? '' : `${many ? ',' : ''} and blocked${many ? ' them' : ''}`}. ${left ? `${formatCount(left)} had already left the queue. ` : ''}${searching[search] ?? ''}`.trim());
+        : `Deleted${many}${what === 'nothing' ? '' : `${many ? ',' : ''} and blocked${many ? ' them' : ''}`}. ${left ? `${formatCount(left)} had already left the queue. ` : ''}${[...says].join(' ')}`.trim());
     } catch (e) {
       deleting = list.slice(gone); // trying again goes on where it stopped
       deleteError = `${gone > left ? `${formatCount(gone - left)} deleted, then: ` : ''}${message(e)}`;
@@ -126,7 +155,7 @@
 
   // HOME-13: downloaded, but the *arr couldn't import it
   const stuck = (i: Item) => !!i.download_id && i.status === 'completed' && i.state !== 'importing' && (i.tracked_status === 'warning' || i.tracked_status === 'error');
-  let fixing = $state<{ title: string; download_id: string } | null>(null);
+  let fixing = $state.raw<{ title: string; download_id: string; instance: InstanceStatus } | null>(null);
   function fixed() {
     fixing = null;
     void load();
@@ -152,7 +181,7 @@
       : { icon, tone: importing ? 'importing' : '', label: stage };
   }
   const done = (i: Item) => (i.size > 0 ? Math.round(100 * (1 - i.size_left / i.size)) : 0);
-  const partly = (i: Item) => i.status === 'downloading' || i.status === 'paused';
+  const partly = (i: Item) => i.status === 'downloading' || i.status === 'paused' || (i.status === 'queued' && done(i) > 0);
 </script>
 
 {#if error}
@@ -182,18 +211,19 @@
   <div class="table-wrap aqueue" bind:this={box}>
     <table class="small stack">
       <thead><tr><th class="act"><input type="checkbox" checked={pageIds.every((id) => picker.ids.has(id))}
-        onclick={() => (picker.ids = pickPage(picker.ids, pageIds))} aria-label="Select the downloads on this page" /></th><th></th><th>Release</th><th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
+        onclick={() => (picker.ids = pickPage(picker.ids, pageIds))} aria-label="Select the downloads on this page" /></th><th></th><th>Release</th>{#if all}<th>App</th>{/if}<th>Status</th><th>Progress</th><th>Left</th><th>Client</th><th></th></tr></thead>
       <tbody>
-        {#each shown as i (i.id)}
+        {#each shown as i (i.key)}
           {@const l = look(i)}
           <tr>
-            <td class="act"><input type="checkbox" checked={picker.ids.has(i.id)} onclick={(e) => picker.pick(ids, i.id, e.shiftKey)} aria-label={`Select ${i.title}`} /></td>
+            <td class="act"><input type="checkbox" checked={picker.ids.has(i.key)} onclick={(e) => picker.pick(ids, i.key, e.shiftKey)} aria-label={`Select ${i.title}`} /></td>
             <td class="lead"><span class="icon qicon {l.tone}" role="img" aria-label={l.label} title={l.label} style:mask-image={`url("${l.icon}")`}></span></td>
             <td class="primary qtitle">
               {#if i.known}<a href={page(i)} title="Open it in the library">{i.title}</a>{:else}{i.title}{/if}
               {#each i.messages as m, n (n)}<span class="qmsg" class:error={i.tracked_status === 'error'} class:warn={i.tracked_status === 'warning'}>{m}</span>{/each}
             </td>
-            <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span>{#if !i.known}{' '}<span class="badge muted" title={`${arr} can't match it to anything in its library`}>Not matched</span>{/if}</td>
+            {#if all}<td data-label="App" class="muted">{i.instance.name}</td>{/if}
+            <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span>{#if !i.known}{' '}<span class="badge muted" title={`${appOf(i)} can't match it to anything in its library`}>Not matched</span>{/if}</td>
             <td data-label="Progress" class="muted progress" class:full={partly(i)}>
               {done(i)}% of {bytes(i.size)}
               {#if partly(i)}<!-- HOME-27 -->
@@ -203,7 +233,7 @@
             <td data-label="Left" class="muted">{timeLeft(i.time_left)}</td>
             <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
             <td class="row-action">
-              {#if stuck(i)}<IconButton icon={icons.importFolder} text="Fix import" label="Fix import: see the files and import them" onclick={() => (fixing = { title: i.title, download_id: i.download_id! })} />{/if}
+              {#if stuck(i)}<IconButton icon={icons.importFolder} text="Fix import" label="Fix import: see the files and import them" onclick={() => (fixing = { title: i.title, download_id: i.download_id!, instance: i.instance })} />{/if}
               <IconButton icon={icons.trash} tone="danger" label="Delete this download and its files" disabled={busy} onclick={() => ask([i])} />
             </td>
           </tr>
@@ -221,19 +251,19 @@
 <Modal bind:open={() => deleting !== null, (v) => { if (!v) deleting = null; }} title={deleting && deleting.length > 1 ? 'Delete downloads' : 'Delete download'}>
   <form onsubmit={confirmDelete}>
     {#if deleting && deleting.length > 1}
-      <p>Delete <strong>{formatCount(deleting.length)} downloads</strong> from {instance.name}'s queue?</p>
-      <ul class="small which">{#each deleting as i (i.id)}<li class="qtitle">{i.title}</li>{/each}</ul>
+      <p>Delete <strong>{formatCount(deleting.length)} downloads</strong> from {all ? 'the queues' : `${instances[0].name}'s queue`}?</p>
+      <ul class="small which">{#each deleting as i (i.key)}<li class="qtitle">{i.title}</li>{/each}</ul>
       <p class="muted small">They are removed from the download client too, with their downloaded files. This can't be undone.</p>
     {:else}
-      <p>Delete <strong class="qtitle">{deleting?.[0]?.title}</strong> from {instance.name}'s queue?</p>
+      <p>Delete <strong class="qtitle">{deleting?.[0]?.title}</strong> from {deleting?.[0]?.instance.name}'s queue?</p>
       <p class="muted small">It is removed from {deleting?.[0]?.download_client ?? 'the download client'} too, with its downloaded files. This can't be undone.</p>
     {/if}
     <fieldset class="then">
       <legend class="small">Then</legend>
-      <label class="choice"><input type="radio" bind:group={then} value="nothing" /><span>Nothing<span class="muted small">{arr} may download the same release again.</span></span></label>
-      <label class="choice"><input type="radio" bind:group={then} value="block" /><span>Block {deleting && deleting.length > 1 ? 'these releases' : 'this release'}<span class="muted small">{arr} won't download {deleting && deleting.length > 1 ? 'them' : 'it'} again.</span></span></label>
+      <label class="choice"><input type="radio" bind:group={then} value="nothing" /><span>Nothing<span class="muted small">{named(deleting ?? [])} may download the same release again.</span></span></label>
+      <label class="choice"><input type="radio" bind:group={then} value="block" /><span>Block {deleting && deleting.length > 1 ? 'these releases' : 'this release'}<span class="muted small">{named(deleting ?? [])} won't download {deleting && deleting.length > 1 ? 'them' : 'it'} again.</span></span></label>
       {#if deleting?.some((i) => !waiting(i))}
-        <label class="choice"><input type="radio" bind:group={then} value="search" /><span>{deleting.length > 1 ? 'Block them and find others' : 'Block it and find another'}<span class="muted small">{arr} searches for {deleting.length > 1 ? 'different releases' : 'a different release'}{deleting.some(waiting) ? ', except for those not sent to the download client yet' : ''}.</span></span></label>
+        <label class="choice"><input type="radio" bind:group={then} value="search" /><span>{deleting.length > 1 ? 'Block them and find others' : 'Block it and find another'}<span class="muted small">{named(deleting)} searches for {deleting.length > 1 ? 'different releases' : 'a different release'}{deleting.some(waiting) ? ', except for those not sent to the download client yet' : ''}.</span></span></label>
       {/if}
     </fieldset>
     {#if deleteError}<p class="error small" role="alert">{deleteError}</p>{/if}
@@ -245,7 +275,7 @@
 </Modal>
 
 <Modal bind:open={() => fixing !== null, (v) => { if (!v) fixed(); }} title="Fix import" wide>
-  {#if fixing}<FixImport {instance} download={fixing} close={fixed} />{/if}
+  {#if fixing}<FixImport instance={fixing.instance} download={fixing} close={fixed} />{/if}
 </Modal>
 
 <style>

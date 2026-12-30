@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
+using RnHuntarr.Arr;
 using RnHuntarr.Data;
 using Json = Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>;
 
@@ -14,6 +15,7 @@ public static class PlexEndpoints
     public sealed record AccountsOut(List<AccountOut> Accounts, List<UserOut> Users, string? Error, string? Details);
     public sealed record AccountIn(long AccountId, int UserId, bool Send = false);
     public sealed record AccountsIn(List<AccountIn> Accounts);
+    public sealed record StopRequest(string? Reason);
 
     public static void MapPlexEndpoints(this IEndpointRouteBuilder app)
     {
@@ -80,6 +82,47 @@ public static class PlexEndpoints
             if (playing.PathOf(picture) is not { } path || await art.Picture(covers, Guid.Empty, path, 240, 360, ct, episode: true) is not { } found) return Results.NotFound();
             response.Headers.CacheControl = "private, max-age=31536000, immutable"; // another version is another address
             return Results.File(found.Bytes, found.ContentType);
+        });
+
+        // PLEX-21: apart from what plays, so that a slow app holds nothing up. The page of each in the library, by the stream's id.
+        g.MapGet("/playing/links", async (PlexPlaying playing, PlexArt art, HuntarrDb db, ArrClientFactory arr, ArrCache cache, CancellationToken ct) =>
+        {
+            var links = new Dictionary<string, string>();
+            var wanted = (await playing.Get(ct)).Streams.Where(s => s.Key > 0).Select(s => (Stream: s, Movie: s.Kind == "movie", Id: art.IdOf(s.Key, s.Kind == "movie"))).Where(s => s.Id is not null).ToList();
+            if (wanted.Count == 0) return links;
+            var read = await Media.MediaEndpoints.Every<Dictionary<string, string>>(db, arr, ct, async (i, _, client) =>
+            {
+                var movies = i.App == ArrApp.Radarr;
+                var mine = wanted.Where(w => w.Movie == movies).ToList();
+                if (mine.Count == 0) return ([], []);
+                var ids = movies ? (await LibraryEndpoints.AllMovies(cache, i, client, false, ct)).Value.Select(m => (External: m.TmdbId, m.Id)).ToLookup(m => m.External, m => m.Id)
+                    : (await LibraryEndpoints.AllSeries(cache, i, client, false, ct)).Value.Select(s => (External: s.TvdbId, s.Id)).ToLookup(s => s.External, s => s.Id);
+                return ([], mine.Where(w => ids.Contains(w.Id!.Value)).ToDictionary(w => w.Stream.Id, w => movies ? $"/radarr/{i.Id}/{ids[w.Id!.Value].First()}" : $"/sonarr/{i.Id}/{ids[w.Id!.Value].First()}/{w.Stream.Season}"));
+            });
+            foreach (var (id, path) in read.SelectMany(r => r.Value ?? [])) links.TryAdd(id, path);
+            return links;
+        });
+
+        // PLEX-22
+        g.MapPost("/playing/{id}/stop", async (string id, StopRequest body, PlexPlaying playing, PlexApi api, HuntarrDb db, ILoggerFactory logs, CancellationToken ct) =>
+        {
+            var reason = body.Reason?.Trim() ?? "";
+            if (reason.Length > 200) return Results.ValidationProblem(new Dictionary<string, string[]> { ["reason"] = ["At most 200 characters."] });
+            if (playing.Find(id) is not { Session.Length: > 0 } stream) return Results.Json(new { error = "This isn't playing any more." }, statusCode: StatusCodes.Status404NotFound);
+            try
+            {
+                await api.Stop(await db.PlexSettings.AsNoTracking().SingleAsync(ct), stream.Session, reason, await db.GeneralSettings.AsNoTracking().SingleAsync(ct), ct);
+            }
+            catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound) { } // it ended by itself
+            catch (Exception e) when (!ct.IsCancellationRequested)
+            {
+                var error = e is HttpRequestException { StatusCode: System.Net.HttpStatusCode.Unauthorized or System.Net.HttpStatusCode.Forbidden }
+                    ? "Plex refused to stop it. This may need Plex Pass on the server owner's account." : PlexApi.Describe(e);
+                return Results.Json(new { error }, statusCode: StatusCodes.Status502BadGateway);
+            }
+            playing.Stopped(id);
+            logs.CreateLogger<PlexPlaying>().LogInformation("Stopped {Title} on Plex for {User}", stream.Title, stream.User);
+            return Results.NoContent();
         });
 
         g.MapPost("/sync", (PlexSync sync) => sync.SyncNow()); // PLEX-12

@@ -135,8 +135,13 @@ public sealed partial class PlexApi(IHttpClientFactory http, PlexGate gate, Time
         var how = Str(converted, "videoDecision") == "transcode" ? "Converting the video" : Str(converted, "audioDecision") == "transcode" ? "Converting the audio"
             : converted.ValueKind == JsonValueKind.Object ? "Direct stream" : "Direct play";
         return new(Str(i, "sessionKey"), kind, title, detail, Str(Part(i, "User"), "title"), string.Join(" · ", new[] { Str(player, "title"), Str(player, "product") }.Where(p => p.Length > 0).Distinct()),
-            Str(player, "state"), Num(i, "viewOffset") / 1000.0, Num(i, "duration") / 1000.0, Str(Part(i, "Session"), "location") == "wan", how, picture);
+            Str(player, "state"), Num(i, "viewOffset") / 1000.0, Num(i, "duration") / 1000.0, Str(Part(i, "Session"), "location") == "wan", how, picture,
+            kind switch { "movie" => Key(i), "episode" => Key(i, "grandparentRatingKey"), _ => 0 }, kind == "episode" ? (int)Num(i, "parentIndex") : 0, Str(Part(i, "Session"), "id"));
     }
+
+    /// <summary>PLEX-22: ends someone's playing; the reason shows on their screen.</summary>
+    public Task Stop(PlexSettings plex, string session, string reason, GeneralSettings general, CancellationToken ct) =>
+        Send(Client(general), $"{plex.ApiUrl}/status/sessions/terminate?sessionId={Uri.EscapeDataString(session)}&reason={Uri.EscapeDataString(reason)}", plex.ApiKey, general, PlexLane.Person, ct);
 
     /// <summary>An object inside; Undefined when it isn't there.</summary>
     private static JsonElement Part(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.Object ? v : default;
@@ -257,7 +262,7 @@ public sealed partial class PlexApi(IHttpClientFactory http, PlexGate gate, Time
         }
     }
 
-    private static long Key(JsonElement item) => long.TryParse(Str(item, "ratingKey"), out var key) ? key : 0;
+    private static long Key(JsonElement item, string name = "ratingKey") => long.TryParse(Str(item, name), out var key) ? key : 0;
 
     private static int? ExternalId(JsonElement item, string scheme) =>
         Items(item, "Guid").Select(g => Str(g, "id")).Where(g => g.StartsWith(scheme, StringComparison.Ordinal))

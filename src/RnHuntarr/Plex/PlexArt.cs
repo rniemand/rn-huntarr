@@ -66,6 +66,9 @@ public sealed partial class PlexArt(IServiceScopeFactory scopes, PlexApi api, Pl
         }
     }
 
+    /// <summary>PLEX-21: the TMDB number of a movie, or the TVDB number of a show, by its number in Plex; null when it isn't known.</summary>
+    public int? IdOf(long key, bool movie) => (movie ? _library?.MovieKeys : _library?.ShowKeys)?.FirstOrDefault(g => g.Contains(key))?.Key;
+
     public RadarrMovieIn Over(RadarrMovieIn m) => _library?.Movies.GetValueOrDefault(m.TmdbId) is not { } p ? m
         : m with { Overview = Text(p.Summary, m.Overview), Images = Images(m.Images, m.Id, ("poster", p.Thumb), ("fanart", p.Art)) };
 

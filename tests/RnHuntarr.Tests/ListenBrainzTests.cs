@@ -63,4 +63,34 @@ public sealed class ListenBrainzTests
         Assert.Equal(3, Sent().Count);
         Assert.False((await api.GetFromJsonAsync<JsonNode>("/api/user/listenbrainz"))!["connected"]!.GetValue<bool>());
     }
+
+    [Fact]
+    public async Task What_was_not_sent_yet_is_sent_after_a_restart()
+    {
+        string dir;
+        await using (var app = new TestApp { KeepConfigDir = true })
+        {
+            dir = app.ConfigDir;
+            app.Arr.Respond = (path, _) => Task.FromResult(path.Contains("validate-token") ? Json("""{"valid": true, "user_name": "me"}""") : Status(HttpStatusCode.ServiceUnavailable));
+            var api = app.Api();
+            using var made = await api.PostAsJsonAsync("/api/apps/lidarr/instances", new { api_url = "http://lidarr:1", api_key = "0123456789abcdef0123456789abcdef" });
+            var id = (await made.Content.ReadFromJsonAsync<JsonNode>())!["id"]!.GetValue<Guid>();
+            using (var scope = app.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+                for (var i = 1; i <= 2; i++) db.Songs.Add(new() { InstanceId = id, TrackId = i, ArtistId = 1, AlbumId = 1, Title = $"Song {i}", Artist = "Portishead", Album = "Dummy", DurationMs = 300_000 });
+                await db.SaveChangesAsync();
+            }
+            using (var connected = await api.PutAsJsonAsync("/api/user/listenbrainz", new { token = "good" })) connected.EnsureSuccessStatusCode();
+            for (var i = 1; i <= 2; i++) { using var played = await api.PostAsync($"/api/instances/{id}/plays/{i}", null); played.EnsureSuccessStatusCode(); }
+        }
+        await using var again = new TestApp(configDir: dir);
+        var sent = new System.Collections.Concurrent.ConcurrentQueue<string>();
+        again.Arr.Respond = (path, _) => { if (path.Contains("submit-listens")) sent.Enqueue(again.Arr.Requests[^1].Body!); return Task.FromResult(Json("{}")); };
+        _ = again.Services;
+        int Waiting() { using var scope = again.Services.CreateScope(); return scope.ServiceProvider.GetRequiredService<HuntarrDb>().WaitingListens.Count(); }
+        for (var i = 0; i < 400 && Waiting() > 0; i++) await Task.Delay(10);
+        Assert.Equal(0, Waiting());
+        Assert.Equal(["Song 1", "Song 2"], sent.Select(s => (string)JsonNode.Parse(s)!["payload"]![0]!["track_metadata"]!["track_name"]!));
+    }
 }

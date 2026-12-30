@@ -1,5 +1,6 @@
 using System.Collections;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using RnHuntarr.Data;
 using Testcontainers.MariaDb;
 
@@ -157,6 +158,37 @@ public sealed class MariaDbTests
         }
         var job = await db.EncodeJobs.SingleAsync();
         Assert.Equal(DateTimeKind.Utc, job.CreatedAt.Kind);
+    }
+
+    [Fact] // DB-15
+    public void A_query_may_take_longer_than_the_connector_allows_unless_the_user_says_otherwise()
+    {
+        static int? Timeout(string connection) => new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(
+            new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(connection).Options).Database.GetConnectionString()!).DefaultCommandTimeout is var t ? (int)t : null;
+        Assert.Equal(180, Timeout("Server=x;Database=y"));
+        Assert.Equal(60, Timeout("Server=x;Database=y;Default Command Timeout=60"));
+    }
+
+    [MariaDbFact] // DB-15
+    public async Task A_query_that_times_out_while_its_rows_are_read_is_named_in_the_log()
+    {
+        var log = new ListLogger();
+        var name = $"rnh_slow_{Guid.NewGuid():N}"[..40];
+        await MariaDb.Clone(name);
+        await using var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name))
+            .UseLoggerFactory(LoggerFactory.Create(b => b.AddProvider(new OneLogger(log)))).Options);
+        db.Database.SetCommandTimeout(2);
+        MariaDbOptions.Slow = TimeSpan.FromSeconds(1);
+        try { await Assert.ThrowsAnyAsync<Exception>(() => db.Database.SqlQueryRaw<string>("SELECT CONCAT(REPEAT('x', 20000), SLEEP(0.4)) AS Value FROM seq_1_to_20").ToListAsync()); }
+        finally { MariaDbOptions.Slow = TimeSpan.FromSeconds(20); }
+        Assert.Contains(log.Lines, l => l.Contains("Reading the answer") && l.Contains("seq_1_to_20"));
+        await MariaDb.Drop(name);
+    }
+
+    private sealed class OneLogger(ILogger to) : ILoggerProvider
+    {
+        public ILogger CreateLogger(string category) => to;
+        public void Dispose() { }
     }
 
     [MariaDbFact]

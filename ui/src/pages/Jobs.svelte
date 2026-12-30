@@ -8,7 +8,7 @@
   import LoadError from '../components/LoadError.svelte';
   import { onDestroy, untrack } from 'svelte';
   import { api, get, post, message } from '../lib/api';
-  import { fileName as file, isRemoval, jobLabel, loadEncoding, pageOf, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
+  import { fileName as file, isContainer, isRemoval, jobLabel, loadEncoding, pageOf, type EncodeJob, type EncodeQueue } from '../lib/encoding.svelte';
   import { poller } from '../lib/poll';
   import { pickPage } from '../lib/pick';
   import { Picker } from '../lib/pick.svelte';
@@ -48,7 +48,7 @@
   let qText = $state(kept.qText);
   let qKind = $state(kept.qKind);
   let qStatus = $state(kept.qStatus);
-  const kinds = [['music', 'Music'], ['episodes', 'Episodes'], ['movies', 'Movies'], ['subtitles', 'Subtitles'], ['audio', 'Audio']] as const;
+  const kinds = [['music', 'Music'], ['episodes', 'Episodes'], ['movies', 'Movies'], ['subtitles', 'Subtitles'], ['audio', 'Audio'], ['container', 'Conversions']] as const;
   const wanted = $derived(qText.trim() || qKind || qStatus ? `&q=${encodeURIComponent(qText.trim())}&kind=${qKind}&status=${qStatus}` : '');
   let applied = $state('');
   const clearFilters = () => { qText = qKind = qStatus = ''; activePage = 1; };
@@ -114,9 +114,10 @@
     else asking = { title: 'Cancel job', text: `Stop ${name} and take it off the queue?`, note: 'Its progress is lost. The original is left as it is, and you can queue it again later.', button: 'Cancel job', run };
   }
   const beside = 'What was removed comes back, and the smaller file is deleted.'; // SUBS-20
+  const converted = 'The converted file is deleted.'; // VENC-25
   function restore(j: EncodeJob) {
     const name = file(j.source_path);
-    asking = { title: 'Restore original file', text: `Put the original of ${name} back${isRemoval(j) ? '' : ' from the backup folder'}?`, note: isRemoval(j) ? beside : 'The encoded file is deleted.', button: 'Restore',
+    asking = { title: 'Restore original file', text: `Put the original of ${name} back${isRemoval(j) ? '' : ' from the backup folder'}?`, note: isContainer(j) ? converted : isRemoval(j) ? beside : 'The encoded file is deleted.', button: 'Restore',
       run: () => act(() => post(`/api/encoding/jobs/${j.id}/restore`), () => `Restored ${name}.`) };
   }
   function clear() {
@@ -132,11 +133,11 @@
   const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }) : '');
   const tone: Record<EncodeJob['status'], string> = { queued: 'muted', running: 'warn', done: 'good', skipped: 'muted', failed: 'bad', cancelled: 'muted', restored: 'muted', held: 'warn' };
   const label: Record<EncodeJob['status'], string> = { queued: 'Queued', running: 'Encoding', done: 'Encoded', skipped: 'Skipped', failed: 'Failed', cancelled: 'Cancelled', restored: 'Restored', held: 'Held' };
-  const labelOf = (j: EncodeJob) => (!isRemoval(j) ? label[j.status] : j.status === 'running' ? `Removing ${j.format}` : j.status === 'done' ? 'Done' : label[j.status]);
+  const labelOf = (j: EncodeJob) => (!isRemoval(j) ? label[j.status] : j.status === 'running' ? (isContainer(j) ? 'Converting' : `Removing ${j.format}`) : j.status === 'done' ? 'Done' : label[j.status]);
 
   // ENC-29: what kind of job it is, at a glance.
   const typeOf = (j: EncodeJob): [icon: string, name: string] =>
-    j.format === 'subtitles' ? [icons.subtitles, 'Subtitles'] : j.format === 'audio' ? [icons.volume, 'Audio']
+    isContainer(j) ? [icons.again, 'Conversion'] : j.format === 'subtitles' ? [icons.subtitles, 'Subtitles'] : j.format === 'audio' ? [icons.volume, 'Audio']
       : j.app === 'lidarr' ? [icons.music, 'Music'] : j.app === 'sonarr' ? [icons.tv, 'Episode'] : [icons.film, 'Movie'];
 
   // VENC-08: a waiting file's place among all waiting files (the running one is first on page 1), to move it there.
@@ -214,7 +215,7 @@
   const toRestore = $derived(hPicked.filter(canRestore).map((j) => j.id));
   function restorePicked() {
     const [ids, n] = [toRestore, toRestore.length];
-    const removals = hPicked.filter((j) => canRestore(j) && isRemoval(j)).length;
+    const removals = hPicked.filter((j) => canRestore(j) && isRemoval(j) && !isContainer(j)).length;
     asking = { title: 'Restore original files', text: `Put the ${n === 1 ? 'original' : `${formatCount(n)} originals`} back?`,
       note: removals === n ? beside : `The ${removals ? 'encoded and smaller' : 'encoded'} ${n === 1 ? 'file is' : 'files are'} deleted.`, button: n === 1 ? 'Restore' : `Restore ${formatCount(n)}`,
       run: () => act(() => post<{ restored: number }>('/api/encoding/restore', { job_ids: ids }).finally(() => hPicker.clear()),

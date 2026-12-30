@@ -19,18 +19,20 @@ For **Sonarr, Radarr and Lidarr**:
 
 | Tab | Shows |
 |---|---|
-| Queue | The app's downloads, why an import is stuck, and a way to fix or delete them. Deleting can also block a bad release and have the app find another; tick several to do them together. A release's name opens it in your library. |
+| Queue | The app's downloads, why an import is stuck, and a way to fix or delete them. Deleting can also block a bad release and have the app find another; tick several to do them together. A release's name opens it in your library. The progress of SABnzbd downloads is live. |
 | History | What was searched, and [what came of it](hunting.md#history). |
 | Missing, Upgrades | Everything the hunt will get to. Search, pick a release, [don't search or ignore](hunting.md#doing-it-by-hand); tick several to do them together. Both show how often each was searched, and when it is next ("Off" if that hunt is set to 0 a cycle). |
 | Discover | [Suggestions](library.md#discover-and-add) based on your library. |
 | Search | [Find and add](library.md#discover-and-add) something new. |
+| Blocked | Releases the app won't download again, with **Unblock** for when you change your mind. |
 | Logs | The app's own log, live. |
 
 When a download finished but wasn't imported, press **Fix import** beside it in the Queue tab. You see its files, what the app takes
 each for and why it wouldn't import them. Tick the ones you want; if the match is wrong or missing, choose the right show, episodes,
 movie or album from your library, or the right quality. Then press **Import**. In Lidarr you choose the album, and Lidarr matches the tracks.
 
-[SABnzbd, Prowlarr and Profilarr](downloads.md) have their own tiles once connected. The last tile, **History**, lists the
+[SABnzbd, Prowlarr and Profilarr](downloads.md) have their own tiles once connected. With more than one app, **All downloads** has every
+queue in one list. The last tile, **History**, lists the
 [searches of every app](hunting.md#history). With several instances of an app, Home
 shows the one marked **primary** on the app's page; pick another by its name at the top of the card.
 
@@ -42,6 +44,25 @@ download, a failed encode, or RnHuntarr itself not being [backed up](installatio
 Every 5 minutes RnHuntarr asks each app for its own problems, such as a failing indexer or a missing root folder. They show
 as a badge on the app's card and a dot in the side panel, with help links. Hide the ones you don't care about. Notices such
 as "a new version is available" are left out unless you turn them on in Settings → General.
+
+## In another dashboard
+
+Homepage, Home Assistant and the like can show RnHuntarr's numbers. Make a key under **Settings → Security → Key for other dashboards** and
+have them read `/api/summary` with it in the `X-Api-Key` header. For Homepage:
+
+```yaml
+widget:
+  type: customapi
+  url: http://rn-huntarr:9705/api/summary
+  headers:
+    X-Api-Key: your-key
+  mappings:
+    - { field: missing, label: Missing, format: number }
+    - { field: queue, label: Queued, format: number }
+    - { field: problems, label: Problems, format: number }
+```
+
+The key can only read these counts. They are read again at most once a minute.
 
 ## Notifications
 

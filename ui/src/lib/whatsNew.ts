@@ -2,6 +2,12 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.343', date: '2026-12-30', title: 'One format for your videos', text: 'The Non-MKV tab of Sonarr and Radarr lists the files that aren’t MKV and converts them. Prefer MP4? Change it in Settings.', link: ['/settings#video_container', 'Settings'], admin: true },
+  { version: '0.2.343', date: '2026-12-30', title: 'Downloads move by the second', text: 'The queues of Sonarr, Radarr and Lidarr show SABnzbd’s own progress.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.343', date: '2026-12-30', title: 'All downloads in one list', text: 'See what every app is downloading, or stuck on, at once.', link: ['/?app=downloads', 'All downloads'], admin: true },
+  { version: '0.2.343', date: '2026-12-30', title: 'Blocked by mistake?', text: 'The Blocked tab of an app lists the releases it won’t download again, and can unblock them.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.343', date: '2026-12-30', title: 'Stop a stream on Plex', text: 'With a message to who is watching. Titles in Playing on Plex open in your library, too.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.343', date: '2026-12-30', title: 'On your own dashboard', text: 'Make a key for Homepage or Home Assistant to show how RnHuntarr is doing.', link: ['/settings?tab=security', 'Settings'], admin: true },
   { version: '0.2.342', date: '2026-12-30', title: 'Progress in the queue', text: 'Downloads of Sonarr, Radarr and Lidarr have a progress bar on Home.', link: ['/', 'Home'], admin: true },
   { version: '0.2.342', date: '2026-12-30', title: 'A smaller Playing on Plex', text: 'Click its heading to show only pictures and progress.', link: ['/', 'Home'], admin: true },
   { version: '0.2.340', date: '2026-12-30', title: 'Plex viewers count too', text: 'Encoding waits, and SABnzbd slows down, also while someone watches on Plex.', link: ['/settings#encoding_hold_watching', 'Settings'], admin: true },

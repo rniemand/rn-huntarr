@@ -14,7 +14,7 @@ public static class EncodingEndpoints
     public sealed record OnlyBody(List<long>? FileIds, List<long>? JobIds);
 
     private static readonly EncodeStatus[] Finished = [EncodeStatus.Done, EncodeStatus.Skipped, EncodeStatus.Failed, EncodeStatus.Cancelled, EncodeStatus.Restored];
-    private static readonly string[] ReportKinds = ["music", "episodes", "movies", EncodeJob.Subtitles, EncodeJob.Audio];
+    private static readonly string[] ReportKinds = ["music", "episodes", "movies", EncodeJob.Subtitles, EncodeJob.Audio, EncodeJob.Container];
 
     public static void MapEncodingEndpoints(this IEndpointRouteBuilder app)
     {
@@ -64,6 +64,7 @@ public static class EncodingEndpoints
                 Sonarr = settings.VideoEncodingSonarr, // VENC-01
                 Radarr = settings.VideoEncodingRadarr,
                 Format = settings.EncodingFormat, // ENC-11: the artist page offers Encode for albums not in it
+                Container = settings.VideoContainer, // VENC-27: the name of the libraries' tab
                 Paused = settings.EncodingPaused,
                 Watching = counts.GetValueOrDefault(EncodeStatus.Queued) > 0 && encoder.HeldForViewers(settings), // ENC-47
                 LowMemory = encoder.LowMemory && counts.GetValueOrDefault(EncodeStatus.Queued) > 0, // VENC-21

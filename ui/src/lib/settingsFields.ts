@@ -48,6 +48,7 @@ export interface General {
   video_all_subtitles: boolean;
   video_keep_smaller: boolean;
   video_parallel: number;
+  video_container: string;
   removal_parallel: number;
   keep_languages: string;
   removal_keep_days: number;
@@ -192,15 +193,21 @@ export const videoTracks: Field<Key>[] = [
     help: 'How many Sonarr and Radarr files are encoded at the same time (1–8). HandBrake already uses every CPU core for one file, so more mostly helps with a GPU preset. Each takes 1 to 5 GB of memory and about 10 threads per CPU core: another one only starts while enough is free.' },
 ];
 
+// VENC-24
+export const containers: Field<Key>[] = [
+  { key: 'video_container', label: 'File format', type: 'select', options: [['mkv', 'MKV'], ['mp4', 'MP4']],
+    help: 'The format you want your Sonarr and Radarr files in. The Non-MKV or Non-MP4 tab of each library lists the others and can convert them. MKV holds anything. MP4 plays on more devices, but can\'t hold picture subtitles or some sound (DTS, TrueHD), which becomes AAC.' },
+];
+
 // SUBS-13
 export const removals: Field<Key>[] = [
   // SUBS-17, SUBS-20
   { key: 'keep_languages', label: 'Languages to keep', type: 'text', placeholder: 'English',
     help: 'The audio and subtitles in these languages stay, separated by commas: English, French. The Non-EN Subs and Non-EN Audio tabs list the files with others. Audio is only removed from a file that has one of these.' },
   { key: 'removal_keep_days', label: 'Keep the originals (days)', type: 'int', min: 0, max: 90,
-    help: 'How long a file is kept as it was, hidden beside the new one, so that it can be restored on the Jobs page. Until then no space is freed, and more is used. 0: not kept.' },
+    help: 'How long a file is kept as it was before a removal or conversion, hidden beside the new one, so that it can be restored on the Jobs page. Until then no space is freed, and more is used. 0: not kept.' },
   { key: 'removal_parallel', label: 'Parallel removals', type: 'int', min: 1, max: 4,
-    help: 'How many files have subtitles or audio removed at the same time (1–4), both kinds together. Each is copied without them, so the disk is the limit: more helps on an SSD or an array, and can be slower on one hard drive.' },
+    help: 'How many files have subtitles or audio removed, or are converted, at the same time (1–4), all together. Each is copied, so the disk is the limit: more helps on an SSD or an array, and can be slower on one hard drive.' },
   // SUBS-21
   { key: 'removal_auto_audio', label: 'Remove audio from new imports', type: 'bool',
     help: 'When Sonarr or Radarr imports a file, remove its audio in languages you don\'t keep. Only from a file that has audio in one you keep. Your existing library is left as it is.' },
@@ -222,7 +229,7 @@ export const tabOf: Record<string, Tab> = Object.fromEntries([
   ...['open_subtitles_api_key', 'open_subtitles_username', 'open_subtitles_password'].map((k) => [k, 'subtitles']),
   ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_hold_watching', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
     'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
-    'video_keep_smaller', 'video_parallel', 'removal_parallel', 'keep_languages', 'removal_keep_days', 'removal_auto_audio', 'removal_auto_dub', 'removal_auto_subtitles', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
+    'video_keep_smaller', 'video_parallel', 'video_container', 'removal_parallel', 'keep_languages', 'removal_keep_days', 'removal_auto_audio', 'removal_auto_dub', 'removal_auto_subtitles', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
     'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
   ...stateful.map((f) => [f.key, 'state']),
   ...notify.map((f) => [f.key, 'notifications']),
@@ -243,7 +250,7 @@ const index: { key: string; label: string; help: string }[] = [
   { key: 'encoding_format', label: 'Music encoding format', help: 'The format files are encoded to: MP3, AAC, Opus, ALAC' },
   { key: 'encoding_quality', label: 'Music encoding quality', help: 'The quality preset for the chosen format, bitrate' },
   ...encodingLimits, ...encodingDepth, ...encodingAuto, ...encodingWait, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),
-  ...videoTracks, ...removals, ...stateful, ...security, { key: 'trusted_proxies', label: 'Trusted proxy IPs/CIDRs', help: 'Reverse proxies, X-Forwarded-For' },
+  ...videoTracks, ...containers, ...removals, ...stateful, ...security, { key: 'trusted_proxies', label: 'Trusted proxy IPs/CIDRs', help: 'Reverse proxies, X-Forwarded-For' },
   ...notify, ...advanced, { key: 'tmdb_api_key', label: 'TMDB API key', help: 'Discover suggestions from TMDB' },
   { key: 'open_subtitles_api_key', label: 'OpenSubtitles API key', help: 'Fetch missing subtitles from OpenSubtitles.com' },
   { key: 'open_subtitles_username', label: 'OpenSubtitles username', help: 'Account for fetching missing subtitles' },

@@ -10,12 +10,13 @@ public enum EncodeStatus { Queued, Running, Done, Skipped, Failed, Cancelled, Re
 /// VENC-02: or one Sonarr episode file or Radarr movie file to encode to the video folder; for those ArtistId is the show or
 /// movie, AlbumId the season (0 for a movie), TrackFileId the episode or movie file, Format the container and Quality the preset.
 /// SUBS-08: or, with Format one of <see cref="Removals"/>, such a file whose subtitles or audio tracks in other languages than those in Quality ("en,fr") are to go;
-/// BackupPath is then the file as it was, hidden beside it (SUBS-20).
+/// BackupPath is then the file as it was, hidden beside it (SUBS-20). VENC-24: or, as <see cref="Container"/>, one to put into the container in Quality ("mkv"), at OutputPath.
 /// </summary>
 public sealed class EncodeJob
 {
-    public const string Subtitles = "subtitles", Audio = "audio";
-    public static readonly string[] Removals = [Subtitles, Audio];
+    public const string Subtitles = "subtitles", Audio = "audio", Container = "container";
+    /// <summary>The kinds of job that change a library file in its place.</summary>
+    public static readonly string[] Removals = [Subtitles, Audio, Container];
 
     public long Id { get; set; }
     public Guid InstanceId { get; set; }

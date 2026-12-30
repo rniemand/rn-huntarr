@@ -36,6 +36,7 @@ public static class SettingsEndpoints
                 {
                     m.WeeklySummaryAt = current.WeeklySummaryAt; // NOTIFY-13: not a setting
                     m.CalendarKey = current.CalendarKey; // CAL-01: nor is this
+                    m.SummaryKeyHash = current.SummaryKeyHash; // SUM-01: nor this
                     m.PushKey = current.PushKey; // REQ-11: nor this; without it no browser that subscribed gets another message
                     m.EncodingPaused = current.EncodingPaused; // ENC-07: nor this
                     m.CastIds = current.CastIds; // CAST-09: nor this

@@ -740,6 +740,11 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("ssl_verify");
 
+                    b.Property<string>("SummaryKeyHash")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("summary_key_hash");
+
                     b.Property<string>("TmdbApiKey")
                         .IsRequired()
                         .HasMaxLength(400)
@@ -778,6 +783,12 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<bool>("VideoAutoSonarr")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("video_auto_sonarr");
+
+                    b.Property<string>("VideoContainer")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("varchar(10)")
+                        .HasColumnName("video_container");
 
                     b.Property<bool>("VideoEncodingRadarr")
                         .HasColumnType("tinyint(1)")
@@ -3367,6 +3378,49 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.HasIndex("UserId");
 
                     b.ToTable("user_sessions", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
+            modelBuilder.Entity("RnHuntarr.Data.WaitingListen", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Album")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("album");
+
+                    b.Property<string>("Artist")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("artist");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("at");
+
+                    b.Property<int>("DurationMs")
+                        .HasColumnType("int")
+                        .HasColumnName("duration_ms");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("title");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.ToTable("waiting_listens", (string)null);
 
                     b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });

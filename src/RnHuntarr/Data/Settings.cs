@@ -58,6 +58,8 @@ public sealed class GeneralSettings : IValidatableObject
     [JsonIgnore] public DateTime? WeeklySummaryAt { get; set; }
     /// <summary>CAL-01: what the calendar link's address holds; empty: there is no link.</summary>
     [JsonIgnore] public string CalendarKey { get; set; } = "";
+    /// <summary>SUM-01: the SHA-256 of the key for <c>/api/summary</c>; empty: there is none.</summary>
+    [JsonIgnore] public string SummaryKeyHash { get; set; } = "";
     [Range(1, 3650, ErrorMessage = RangeMsg)] public int HistoryRetentionDays { get; set; } = 90;
     /// <summary>LIMIT-01: stop hunting for the day once SABnzbd has downloaded this many GB today; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DailyDownloadLimitGb { get; set; }
@@ -131,6 +133,8 @@ public sealed class GeneralSettings : IValidatableObject
     [StringLength(200)] public string KeepLanguages { get; set; } = "English";
     /// <summary>SUBS-20: how many days a file is kept as it was before its audio or subtitles were removed; 0: not at all.</summary>
     [Range(0, 90, ErrorMessage = RangeMsg)] public int RemovalKeepDays { get; set; }
+    /// <summary>VENC-24: the container Sonarr and Radarr files should be in: mkv or mp4.</summary>
+    [StringLength(10)] public string VideoContainer { get; set; } = "mkv";
     /// <summary>SUBS-21: the audio or subtitles in other languages go from newly imported files by themselves; with RemovalAutoDub also where the original sound would.</summary>
     public bool RemovalAutoAudio { get; set; }
     public bool RemovalAutoSubtitles { get; set; }
@@ -193,6 +197,7 @@ public sealed class GeneralSettings : IValidatableObject
         if (keep.Length == 0) yield return new("Name at least one language.", [nameof(KeepLanguages)]);
         foreach (var language in keep.Where(l => Subtitles.SubtitleFiles.Code(l) is null))
             yield return new($"'{language}' isn't a language RnHuntarr knows. Write them as English, French.", [nameof(KeepLanguages)]);
+        if (!Transcode.ContainerChanger.Targets.Contains(VideoContainer)) yield return new($"Must be one of: {string.Join(", ", Transcode.ContainerChanger.Targets)}.", [nameof(VideoContainer)]);
         if (EncodingMaxRate is not (0 or 44100 or 48000)) yield return new("Must be one of: 0, 44100, 48000.", [nameof(EncodingMaxRate)]);
         if (string.IsNullOrWhiteSpace(VideoPresetSonarr)) yield return new("Pick a preset.", [nameof(VideoPresetSonarr)]);
         if (string.IsNullOrWhiteSpace(VideoPresetRadarr)) yield return new("Pick a preset.", [nameof(VideoPresetRadarr)]);

@@ -1,9 +1,13 @@
 <script lang="ts">
-  import { get, message } from '../lib/api';
+  import { get, message, post } from '../lib/api';
+  import * as icons from '../lib/icons';
+  import { toast } from '../lib/toast.svelte';
   import { poller } from '../lib/poll';
   import { clock } from '../lib/scrub.svelte';
   import { tip } from '../lib/tooltip';
+  import IconButton from './IconButton.svelte';
   import LoadError from './LoadError.svelte';
+  import Modal from './Modal.svelte';
 
   // PLEX-17/18: what is playing on Plex. On Home only while someone plays something.
   let { home = false }: { home?: boolean } = $props();
@@ -25,6 +29,35 @@
   const poll = poller(load, () => (now?.connected === false ? 60_000 : 10_000));
   poll.run();
   $effect(() => poll.start());
+
+  // PLEX-21: each one's page in the library, asked for when something else plays
+  let links = $state.raw<Record<string, string>>({});
+  const playing = $derived(now?.streams.map((s) => `${s.id} ${s.title} ${s.detail}`).join('\n') ?? '');
+  $effect(() => {
+    if (playing) get<Record<string, string>>('/api/plex/playing/links').then((l) => (links = l)).catch(() => {}); // without: plain titles
+  });
+
+  // PLEX-22
+  let stopping = $state.raw<Stream | null>(null);
+  let reason = $state('');
+  let stopError = $state('');
+  let busy = $state(false);
+  async function stop(event: SubmitEvent) {
+    event.preventDefault();
+    if (!stopping) return;
+    busy = true;
+    stopError = '';
+    try {
+      await post(`/api/plex/playing/${encodeURIComponent(stopping.id)}/stop`, { reason });
+      toast(`Stopped ${stopping.title}.`);
+      stopping = null;
+      void load();
+    } catch (e) {
+      stopError = message(e);
+    } finally {
+      busy = false;
+    }
+  }
 
   // PLEX-20: on Home it folds to a small picture and the progress of each.
   const foldKey = 'rn-huntarr.home.plex-collapsed';
@@ -61,12 +94,13 @@
         <li>
           {@render picture(s)}
           <div>
-            <strong>{s.title}</strong>
+            <strong>{#if links[s.id]}<a href={links[s.id]} title="Open it in the library">{s.title}</a>{:else}{s.title}{/if}</strong>
             {#if s.detail}<span class="muted small">{s.detail}</span>{/if}
             <span class="small">{s.user}{#if s.player}{' '}<span class="muted">on {s.player}</span>{/if}</span>
             {#if s.duration > 0}{@render progress(s)}{/if}
             <span class="muted small">{states[s.state] ?? 'Playing'}{#if s.duration > 0}{' '}{clock(s.position)} of {clock(s.duration)}{/if} · {s.how}{#if s.remote}{' '}· Away from home{/if}</span>
           </div>
+          <IconButton plain icon={icons.stop} label={`Stop ${s.title}${s.user ? ` for ${s.user}` : ''}`} onclick={() => ([stopping, reason, stopError] = [s, '', ''])} />
         </li>
         {/if}
       {/each}
@@ -83,12 +117,24 @@
   </section>
 {/if}
 
+<Modal bind:open={() => stopping !== null, (v) => { if (!v) stopping = null; }} title="Stop playing">
+  <form onsubmit={stop}>
+    <p>Stop <strong>{stopping?.title}</strong>{stopping?.user ? ` for ${stopping.user}` : ''}? It ends on their screen at once.</p>
+    <label class="field"><span>Message to them (optional)</span><input maxlength="200" bind:value={reason} /></label>
+    {#if stopError}<p class="error small" role="alert">{stopError}</p>{/if}
+    <div class="actions">
+      <button type="button" onclick={() => (stopping = null)}>Cancel</button>
+      <button class="danger" disabled={busy}>{busy ? 'Stopping…' : 'Stop'}</button>
+    </div>
+  </form>
+</Modal>
+
 <style>
   h2 { margin-bottom: 0.75rem; }
   ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(20rem, 100%), 1fr)); gap: 1rem; }
   li { display: flex; gap: 0.75rem; min-width: 0; }
   li > div { flex: 1; min-width: 0; }
-  strong, li > div > .small { display: block; overflow-wrap: anywhere; }
+  li strong, li > div > .small { display: block; overflow-wrap: anywhere; }
   img, .none { width: 3.5rem; height: 5.25rem; flex: none; object-fit: cover; border-radius: var(--radius-sm); background: var(--panel-2); }
   .square { height: 3.5rem; }
   .fold { display: flex; align-items: center; justify-content: flex-start; gap: 0.6rem; width: 100%; padding: 0; border: none; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }

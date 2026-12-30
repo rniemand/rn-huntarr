@@ -66,7 +66,7 @@ The connection string is parsed with `MySqlConnectionStringBuilder` to validate 
 errors (DB-03). `UseMariaDb` (P1, `Data/MariaDbHuntarrDb.cs`) sets `CharSet=utf8mb4` and `UseAffectedRows=false` (the
 connector's default) on every MariaDB connection: the server then reports *matched* rows, which is what SQLite's `changes()` reports and what code reading
 `ExecuteUpdateAsync`/`ExecuteDeleteAsync` counts (ENC-15's claim, `CancelAll`) expects. Everything else the user sets
-(SSL mode, timeouts) is passed through unchanged.
+(SSL mode, timeouts) is passed through unchanged; without a `Default Command Timeout` it is 180 s (DB-15).
 
 ### 5.2 Contexts and registration
 

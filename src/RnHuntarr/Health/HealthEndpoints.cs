@@ -44,7 +44,7 @@ public static class HealthEndpoints
         });
     }
 
-    private static async Task<List<InstanceHealthDto>> Dto(HuntarrDb db, IReadOnlyCollection<InstanceHealth> results, CancellationToken ct)
+    internal static async Task<List<InstanceHealthDto>> Dto(HuntarrDb db, IReadOnlyCollection<InstanceHealth> results, CancellationToken ct)
     {
         var notices = (await db.GeneralSettings.AsNoTracking().SingleAsync(ct)).HealthNotices;
         var hidden = (await db.HealthHidden.AsNoTracking().ToListAsync(ct)).ToLookup(h => h.InstanceId, h => h.Key);
