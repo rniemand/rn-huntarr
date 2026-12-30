@@ -50,7 +50,7 @@ These go into `docs/SPEC.md` in R7. New ids: DB-16, DB-17, OPS-17, OPS-18.
 | DB-02 (changed) | All state is in the MariaDB database named by `DB_CONNECTION_STRING`. Missing, invalid, or without `Server=` or `Database=`: startup stops saying what to set, never showing the password. |
 | DB-13 (changed) | `dotnet test` runs the whole suite on MariaDB (Testcontainers, needs Docker); CI on 10.11 and 11.4. A test fails when the model has changes without a migration. |
 | DB-16 | `DB_ENGINE` is ignored, except `sqlite`: startup stops saying that SQLite is no longer supported, with the steps of DB-17's message when `rn-huntarr.db` exists. |
-| DB-17 | When `{CONFIG_DIR}/rn-huntarr.db` exists and the MariaDB database holds no RnHuntarr data, startup stops before creating a table. The message names the last SQLite version, how to move the data over, and how to start empty instead (move the file away). The file is never read, changed or deleted. When the database does hold data, the file is ignored. |
+| DB-17 | When `{CONFIG_DIR}/rn-huntarr.db` exists and the MariaDB database holds no RnHuntarr data, startup stops before creating a table. The message names the last SQLite version, how to move the data over, and how to start empty instead (move the file away). The file is never read, changed or deleted. When the database does hold data, the file is ignored, and a warning in the log says so at each start. |
 | OPS-17 (replaces OPS-08's and OPS-13's format) | A backup is the zip of §4.3, as of one moment while the app goes on writing. |
 | OPS-18 | A zip with an `rn-huntarr.db` and no manifest is refused with a 400 that says which version can restore it. It stays listed under Saved backups, where it can be downloaded and deleted. |
 | OPS-14 (changed) | A restore goes as §4.4. When it fails, the data from before is put back and `restore_problem` says why. |
@@ -282,7 +282,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 | R5 One context, one migration set | done |
 | R6 Leftovers | done |
 | R7 Documentation and deployment files | done |
-| R8 Final check | todo |
+| R8 Final check | done |
 
 **For the owner, before R3 is used on your machine:** `src/RnHuntarr/config/rn-huntarr.db` is your development data. To keep it, start
 `main` once with `DB_ENGINE=mariadb` and the connection string of `docker-compose.dev.yml`. To start fresh, move the file away. Until then the
@@ -292,6 +292,18 @@ branch stops with the message of DB-17, as it should.
 
 Newest first: what turned out differently, and test times.
 
+- **R8**: `check.ps1` with `RNH_INTEGRATION=1`: all 1551 passed on 11.4, the 3 with real *arrs included, and the UI's checks; 1548 passed on 10.11.
+  - `main` had nothing new and is at 0.2.345, whose image is the newest on Docker Hub; its 64 migrations are the branch's (D10).
+  - With images: 0.2.330 on SQLite → the branch refuses, with the old compose file and with the new one, and makes no table → 0.2.345 copies → the branch
+    has the same accounts, instances, schedule, settings and preferences, still signed in → 0.2.345 with `DB_ENGINE=mariadb` has them too → and the branch again.
+    A backup of 0.2.330 is refused, and gets in by the guide's steps. A new backup goes back in from an upload.
+  - A row larger than the server's `max_allowed_packet` fails the restore, is not taken for an outage, and the data from before comes back.
+  - `/code-review` found that a newer `rn-huntarr.db` was ignored without a word beside a database with older data (MariaDB tried once, then back to
+    SQLite). Startup still can't tell which is newer, so it warns in the log, and the guide says what to do.
+  - 0.2.345 updates the tables in `rn-huntarr.db` before it copies them, so an older version can only use a copy made before. It also deletes a
+    `restore-pending` of a newer version. The guide says both now.
+  - `BackupTests.ToldToRestore` asked the app for a service after telling it to stop, which failed now and then. It asks before now.
+  - Not tried with images: going back after an update with a migration of its own, as there is none yet. `BackupTests` has it with older tables.
 - **R7**: 1548 passed on both versions, 113 s on 11.4 and 107 s on 10.11.
   - The README's compose file, with only the image's name changed, was up 23 s after `docker compose up -d` in an empty folder. Setting up an account
     worked, and so did restoring by hand as in the guide: `DROP DATABASE` as RnHuntarr's own user, start, set up any account, restore.

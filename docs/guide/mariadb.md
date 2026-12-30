@@ -48,8 +48,12 @@ history, playlists):
 If the copy fails, nothing is kept in MariaDB, the log says which table and why, and the next start tries again. A large library cache row may need
 a bigger `max_allowed_packet` on the server (e.g. `--max-allowed-packet=64M`).
 
-`rn-huntarr.db` is never changed. Once all is well you can delete it, with `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. To start
+Newer versions never touch `rn-huntarr.db`, but 0.2.345 brings it up to date before it copies it, so a version older than that can only use your copy of
+step 1. Once all is well you can delete it, with `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. To start
 empty instead of moving over, move it out of `./config`.
+
+**Tried MariaDB before and went back to SQLite?** That database still holds the data of then, and RnHuntarr uses it instead of your newer file; the log
+warns that `rn-huntarr.db` is not used. [Empty the database](#emptying-the-database) before step 4, and 0.2.345 copies the file into it.
 
 ### Backups from 0.2.345 or older
 
@@ -63,6 +67,9 @@ They hold an `rn-huntarr.db`, so they take the same way:
 
 An older version can't read a database that a newer one has changed.
 
+If `./config` has a `restore-pending` folder, a restore isn't finished, and 0.2.345 would throw it away: first
+[restore by hand](installation.md#restoring-by-hand) in the version you have now.
+
 - **To 0.2.345**, right after the update to the first version without SQLite: set the image to `niemandr/rn-huntarr:0.2.345`, and set `DB_ENGINE=mariadb`
   **again**, or it starts on its old file. It can use the database as it is, but not restore the backups newer versions make.
 - **After any other update**: RnHuntarr saved a `before-update-to-….zip` in `./config/backups` if the update changed the database. Set the image to
@@ -75,6 +82,7 @@ Stop RnHuntarr first. **This deletes everything RnHuntarr has stored**; it makes
 
 ```sh
 docker compose stop rn-huntarr
+docker compose up -d mariadb
 docker compose exec mariadb mariadb -u rnhuntarr -p -e "DROP DATABASE rnhuntarr"
 ```
 

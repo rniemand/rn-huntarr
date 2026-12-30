@@ -136,6 +136,9 @@ public sealed class MariaDbStartupTests
             await Refused(); // one where the old version's copy failed
 
             db.Seed();
+            var log = new ListLogger();
+            DatabaseConfig.From(new ConfigurationBuilder().AddInMemoryCollection(settings!).Build(), dir).Migrate(db, log);
+            Assert.Contains(log.Lines, l => l.Contains("rn-huntarr.db") && l.Contains("is not used")); // it may be the newer
             await using (var used = new TestApp(settings: settings, configDir: dir) { KeepConfigDir = true }) await used.Api().GetStringAsync("/api/status");
 
             Assert.Equal((at, ["rn-huntarr.db"]), (File.GetLastWriteTimeUtc(file), Directory.GetFiles(dir).Select(f => Path.GetFileName(f)!).ToArray()), (a, b) => a.Item1 == b.Item1 && a.Item2.SequenceEqual(b.Item2));

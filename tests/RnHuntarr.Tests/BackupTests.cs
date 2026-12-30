@@ -282,10 +282,11 @@ public sealed class BackupTests
         await Add(http, "Added later");
         File.WriteAllText(Path.Combine(app.ConfigDir, "data-protection", "key-0f0f.xml"), "<key/>");
         var stopping = app.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().ApplicationStopping;
+        var database = app.Services.GetRequiredService<DatabaseConfig>(); // now: once it stops, its services are gone
         var (status, body) = await Restore(http, zip);
         Assert.True(status == HttpStatusCode.OK, body);
         Assert.True(SpinWait.SpinUntil(() => stopping.IsCancellationRequested, TimeSpan.FromSeconds(10)));
-        return new(app.ConfigDir, app.Services.GetRequiredService<DatabaseConfig>(), jar);
+        return new(app.ConfigDir, database, jar);
     }
 
     /// <summary>Passes every check, and MariaDB refuses its last table.</summary>

@@ -79,6 +79,8 @@ public sealed class DatabaseConfig
             db.Database.Migrate();
         }
         log.LogInformation("Using {Database}", Describe());
+        if (HasSqliteFile(_configDir)) // DB-17: its data may be the newer, when MariaDB was only tried before
+            log.LogWarning("rn-huntarr.db in {ConfigDir} is not used: the MariaDB database {Database} already holds RnHuntarr's data. If that is all there, you can delete the file", _configDir, _maria.Database);
     }
 
     /// <summary>DB-03: the server may start alongside RnHuntarr (one compose file). Wrong credentials fail at once.</summary>
