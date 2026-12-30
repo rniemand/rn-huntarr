@@ -19,13 +19,13 @@ export const events: [string, string, string][] = [
   ['download_limit', 'Daily download limit', 'Hunting stopped for the day because SABnzbd reached the limit.'],
   ['app_offline', 'App offline', 'An app has been unreachable for the offline delay; and when it is back. Also when RnHuntarr had no MariaDB for that long, once it has again.'],
   ['health_issue', 'Health issue', 'An app reports an error or warning that is still there at the next check; and when it clears.'],
-  ['backup_failed', 'Backup failed', 'A scheduled backup of RnHuntarr could not be saved.'],
+  ['backup_failed', 'Backup or schedule failed', 'A scheduled backup of RnHuntarr could not be saved, or another schedule failed, such as a speed limit while SABnzbd was away.'],
   ['sign_in_failed', 'Failed sign-ins', '5 failed sign-ins from one address within 15 minutes; at most once an hour per address.'],
   ['hunt_command_failed', 'Search failed', 'A search command failed or timed out. Noisy with slow indexers, so off for new targets.'],
 ];
 
-/** NOTIFY-11: a sent event as the settings call it; four more are sent without being picked. */
-export const eventName = (id: string) => ({ app_online: 'App back online', database_back: 'Database back', quiet_summary: 'Quiet hours summary', test: 'Test' } as Record<string, string>)[id]
+/** NOTIFY-11: a sent event as the settings call it; five more are sent without being picked. */
+export const eventName = (id: string) => ({ app_online: 'App back online', database_back: 'Database back', schedule_failed: 'Schedule failed', quiet_summary: 'Quiet hours summary', test: 'Test' } as Record<string, string>)[id]
   ?? events.find(([e]) => e === id)?.[1] ?? id.replaceAll('_', ' ');
 
 /** The URL and token fields each kind asks for. */

@@ -2,6 +2,10 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.336', date: '2026-12-30', title: 'Clean up by itself', text: 'A rule can delete what everyone finished long ago, when a disk is nearly full. It is off, and shows first what it would pick.', link: ['/cleanup', 'Clean up'], admin: true },
+  { version: '0.2.336', date: '2026-12-30', title: 'Recovery codes', text: 'With two-factor sign-in, codes to save for when you don\'t have your phone.', link: ['/user', 'Account'] },
+  { version: '0.2.336', date: '2026-12-30', title: 'Safer backups', text: 'Copy scheduled backups to a second folder, and choose how many to keep.', link: ['/settings#backup_folder', 'Settings'], admin: true },
+  { version: '0.2.336', date: '2026-12-30', title: 'Failed schedules', text: 'Whoever hears of failed backups now hears of any schedule that fails.', link: ['/settings#notifications', 'Notifications'], admin: true },
   { version: '0.2.335', date: '2026-12-30', title: 'Backed up before updates', text: 'RnHuntarr saves a backup before an update changes its data, so you can go back.', link: ['/settings', 'Settings'], admin: true },
   { version: '0.2.335', date: '2026-12-30', title: 'Encoding makes way for videos', text: 'New encodes wait while someone watches. You can turn that off under Encoding.', link: ['/settings#encoding_hold_watching', 'Settings'], admin: true },
   { version: '0.2.335', date: '2026-12-30', title: 'Encode at night', text: 'Schedules can pause encoding and resume it.', link: ['/scheduling', 'Scheduling'], admin: true },

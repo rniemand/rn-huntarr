@@ -12,8 +12,6 @@ namespace RnHuntarr;
 /// </summary>
 public static partial class Backup
 {
-    /// <summary>OPS-09: how many scheduled backups are kept.</summary>
-    public const int Keep = 7;
     public const int KeepUpdates = 3;
 
     public static IResult Download(DatabaseConfig database, AppPaths paths, TimeProvider clock, HttpResponse response, ILoggerFactory logs)
@@ -70,24 +68,53 @@ public static partial class Backup
 
     private static string Name => $"rn-huntarr-{SystemEndpoints.Version.Split('+')[0]}";
 
-    /// <summary>OPS-09: writes a backup to CONFIG_DIR/backups, then deletes the oldest past <see cref="Keep"/>. Returns a schedule run's status and message.</summary>
-    public static (string Status, string Message) Save(DatabaseConfig database, AppPaths paths, TimeProvider clock)
+    /// <summary>OPS-09: writes a backup to CONFIG_DIR/backups, then deletes the oldest past <paramref name="keep"/>. Returns a schedule run's status and message.</summary>
+    /// <param name="second">OPS-16: a folder it is copied to as well; empty: none.</param>
+    public static (string Status, string Message) Save(DatabaseConfig database, AppPaths paths, TimeProvider clock, int keep, string second)
     {
         var folder = Folder(paths);
+        string? saved = null;
         try
         {
             var name = $"{Name}-{clock.GetLocalNow():yyyy-MM-dd-HHmm}.zip";
             SaveAs(folder, name, database, paths);
-            // Only files named by this method: a downloaded backup put here (no time in its name) stays.
-            foreach (var old in Directory.EnumerateFiles(folder).Select(f => (File: f, Match: Scheduled().Match(Path.GetFileName(f))))
-                .Where(f => f.Match.Success).OrderByDescending(f => f.Match.Groups[1].Value, StringComparer.Ordinal).Skip(Keep).ToList())
-                File.Delete(old.File);
-            return ("success", $"Saved {name} in {folder}.");
+            saved = $"Saved {name} in {folder}";
+            Prune(folder, keep);
+            if (second.Length == 0) return ("success", $"{saved}.");
+            if (FolderProblem(second, paths) is { } problem) return ("error", $"{saved}, but not in {second}: {problem}");
+            var temp = Path.Combine(second, Unready);
+            try
+            {
+                File.Copy(Path.Combine(folder, name), temp, overwrite: true);
+                File.Move(temp, Path.Combine(second, name), overwrite: true);
+            }
+            finally { File.Delete(temp); } // half of one, when that disk is full
+            Prune(second, keep);
+            return ("success", $"{saved} and {second}.");
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Data.Common.DbException or DbUpdateException or InvalidOperationException)
         {
-            return ("error", $"The backup failed: {(DatabaseOutage.Is(e) ? DatabaseOutage.Message : Logging.Redact(e.Message))}");
+            var why = DatabaseOutage.Is(e) ? DatabaseOutage.Message : Logging.Redact(e.Message);
+            return ("error", saved is null ? $"The backup failed: {why}" : $"{saved}, but what comes after that failed: {why}");
         }
+    }
+
+    /// <summary>Only files named by <see cref="Save"/>: a downloaded backup put there (no time in its name) stays.</summary>
+    private static void Prune(string folder, int keep)
+    {
+        foreach (var old in Directory.EnumerateFiles(folder).Select(f => (File: f, Match: Scheduled().Match(Path.GetFileName(f))))
+            .Where(f => f.Match.Success).OrderByDescending(f => f.Match.Groups[1].Value, StringComparer.Ordinal).Skip(keep).ToList())
+            File.Delete(old.File);
+    }
+
+    /// <summary>OPS-16: why backups can't be copied to this folder, or null. It isn't made: in a container, one that isn't mounted would be lost with it.</summary>
+    public static string? FolderProblem(string folder, AppPaths paths)
+    {
+        if (!Path.IsPathFullyQualified(folder)) return "Must be a full path, such as /backups.";
+        if (!Directory.Exists(folder)) return "This folder isn't there. In Docker, mount it into the container first.";
+        if (Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)) == Path.TrimEndingDirectorySeparator(Path.GetFullPath(Folder(paths)))) return "Backups are saved in this folder already. Choose another one.";
+        try { using (File.Create(Path.Combine(folder, $"rn-huntarr-{Guid.NewGuid():N}.tmp"), 1, FileOptions.DeleteOnClose)) return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return $"RnHuntarr can't write there: {e.Message}"; }
     }
 
     /// <summary>
@@ -118,9 +145,11 @@ public static partial class Backup
         }
     }
 
+    private const string Unready = "unfinished.tmp";
+
     private static void SaveAs(string folder, string name, DatabaseConfig database, AppPaths paths)
     {
-        var temp = Path.Combine(folder, "unfinished.tmp"); // renamed once complete, so a .zip there is always a whole one
+        var temp = Path.Combine(folder, Unready); // renamed once complete, so a .zip there is always a whole one
         try
         {
             Directory.CreateDirectory(folder);

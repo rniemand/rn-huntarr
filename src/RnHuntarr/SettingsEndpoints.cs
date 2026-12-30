@@ -27,7 +27,7 @@ public static class SettingsEndpoints
     {
         MapTestConnection(app);
         app.MapGet("/api/settings/general", (HuntarrDb db) => db.GeneralSettings.Single());
-        app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed) =>
+        app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed, AppPaths paths) =>
         {
             var current = db.GeneralSettings.Single();
             // SDISC-01, SUBS-02: these are write-only like api_key: absent or null keeps one, "" clears it.
@@ -47,6 +47,8 @@ public static class SettingsEndpoints
                 }) is { Count: > 0 } errors) return Results.ValidationProblem(errors);
             if (merged.AuthMode != "login" && db.Users.Any(u => u.Id != User.FirstId)) // USERS-06
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["auth_mode"] = ["There are other accounts, so everyone has to sign in. Remove them first."] });
+            if (merged.BackupFolder.Length > 0 && merged.BackupFolder != current.BackupFolder && Backup.FolderProblem(merged.BackupFolder, paths) is { } problem) // OPS-16
+                return Results.ValidationProblem(new Dictionary<string, string[]> { ["backup_folder"] = [problem] });
             db.Entry(current).CurrentValues.SetValues(merged);
             db.SaveChanges();
             level.ApplyDebugMode(current.DebugMode); // CFG-10

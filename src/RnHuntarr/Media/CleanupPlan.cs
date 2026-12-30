@@ -1,13 +1,15 @@
 using RnHuntarr.Arr;
 using RnHuntarr.Data;
+using RnHuntarr.Health;
 
 namespace RnHuntarr.Media;
 
 /// <summary>CLEAN-01/03: a movie or show that could go. Reason: watched, started or unplayed. Since: when it was last played, or for an unplayed
 /// one added. Continuing: a show that still gets episodes.
-/// LeavesOn: CLEAN-08; KeptBy: the account that did (CLEAN-10), of one that is kept.</summary>
+/// LeavesOn: CLEAN-08; Auto: the rule said so (CLEAN-12); Path: where it is, as its app sees it; KeptBy: the account that did (CLEAN-10), of one that is kept.</summary>
 public sealed record CleanupTitle(string Kind, Guid InstanceId, string? InstanceName, int Id, string Title, int Year, string Reason, DateTimeOffset? Since,
-    long Size, int Files, bool Continuing, bool Kept, DateTimeOffset? LeavesOn = null, string? KeptBy = null);
+    long Size, int Files, bool Continuing, bool Kept, DateTimeOffset? LeavesOn = null, string? KeptBy = null, bool Auto = false,
+    [property: System.Text.Json.Serialization.JsonIgnore] string? Path = null);
 /// <summary>Unchecked: played shows left out, as their episodes couldn't be read (CLEAN-02).</summary>
 public sealed record CleanupTitles(List<CleanupTitle> Titles, List<MediaUnreachable> Unreachable, int Unchecked);
 
@@ -23,7 +25,7 @@ public static class CleanupPlan
         {
             var rows = played[m.Id].ToList();
             return new CleanupTitle("movie", i.Id, name, m.Id, m.Title, m.Year, Reason(rows.Count > 0, rows.All(p => p.Watched)),
-                Last(rows) ?? m.MovieFile?.DateAdded ?? m.Added, m.SizeOnDisk, 1, false, kept.Contains(m.Id));
+                Last(rows) ?? m.MovieFile?.DateAdded ?? m.Added, m.SizeOnDisk, 1, false, kept.Contains(m.Id), Path: m.MovieFile?.Path);
         })];
     }
 
@@ -38,8 +40,35 @@ public static class CleanupPlan
             var finished = rows.GroupBy(p => p.UserId).All(user => episodes[s.Id].IsSubsetOf(user.Where(p => p.Watched).Select(p => p.ItemId)));
             return new CleanupTitle("show", i.Id, name, s.Id, s.Title, s.Year, Reason(rows.Count > 0, finished),
                 Last(rows) ?? (s.PreviousAiring > s.Added ? s.PreviousAiring : s.Added ?? s.PreviousAiring), s.Statistics!.SizeOnDisk, s.Statistics.EpisodeFileCount,
-                s.Status is "continuing" or "upcoming", kept.Contains(s.Id));
+                s.Status is "continuing" or "upcoming", kept.Contains(s.Id), Path: s.Path);
         })];
+    }
+
+    /// <summary>
+    /// CLEAN-12: what the rule picks, the longest ago first: finished by everyone who began it, last played before <paramref name="before"/>, not kept,
+    /// and no show that still gets episodes. With <paramref name="low"/> only what lies on those root folders, and no more than makes room there.
+    /// </summary>
+    public static List<CleanupTitle> Rule(IEnumerable<CleanupTitle> titles, DateTimeOffset before, List<(Guid Instance, DiskFolder Folder)>? low, int limitGb)
+    {
+        var fit = titles.Where(t => t is { Reason: "watched", Kept: false, Continuing: false } && t.Since < before).OrderBy(t => t.Since).ThenBy(t => t.InstanceId).ThenBy(t => t.Id).ToList();
+        if (low is null) return fit;
+        var picked = new List<CleanupTitle>();
+        var folders = low.OrderBy(l => l.Folder.Free).ToList();
+        while (folders.Count > 0)
+        {
+            // Root folders with as good as the same space free are taken for one disk: if they aren't, too little goes, and never too much.
+            var free = folders[0].Folder.Free;
+            var disk = folders.TakeWhile(l => l.Folder.Free - free < 1L << 30).ToList();
+            folders.RemoveRange(0, disk.Count);
+            var need = limitGb * (1L << 30) * 1.1 - free; // DISK-02: it counts as low until then
+            foreach (var t in fit.Where(t => t.Path is not null && disk.Exists(l => l.Instance == t.InstanceId && DiskSpace.Holds(l.Folder.Path, t.Path))))
+            {
+                if (need <= 0) break;
+                picked.Add(t);
+                need -= t.Size;
+            }
+        }
+        return [.. picked.DistinctBy(t => (t.InstanceId, t.Id))]; // one root folder can be in another
     }
 
     private static string Reason(bool played, bool finished) => !played ? "unplayed" : finished ? "watched" : "started";

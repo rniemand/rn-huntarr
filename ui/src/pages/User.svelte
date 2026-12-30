@@ -8,6 +8,7 @@
   import { date } from '../lib/library';
   import { navigate } from '../lib/router.svelte';
   import { addPasskey, whyNot } from '../lib/passkeys';
+  import RecoveryCodes from '../components/RecoveryCodes.svelte';
   import TwoFactorSetup from '../components/TwoFactorSetup.svelte';
   import Tabs from '../components/Tabs.svelte';
   import Modal from '../components/Modal.svelte';
@@ -26,7 +27,7 @@
   import PushToggle from '../components/media/PushToggle.svelte';
 
   // AUTH-04: change username, change password, 2FA on/off. UI-12: Account / Two-factor tabs; each change in a static modal.
-  interface User { username: string; two_factor_enabled: boolean }
+  interface User { username: string; two_factor_enabled: boolean; recovery_codes_left: number }
 
   let user = $state<User | null>(null);
   let loadError = $state('');
@@ -41,18 +42,20 @@
   let confirmPassword = $state('');
   let offPassword = $state('');
   let offCode = $state('');
+  let newCodes = $state<string[]>([]); // AUTH-16
   let notes = $state<Record<string, { ok: boolean; text: string; fields?: Record<string, string[]> }>>({});
   let busy = $state(false);
 
   const tabs = [['account', 'Account'], ['twofa', 'Two-factor'], ['passkeys', 'Passkeys'], ['devices', 'Devices'], ['news', 'What’s new']] as const;
   let tab = $state<(typeof tabs)[number][0]>('account');
-  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'passkey' | 'passkey-off' | 'device' | 'devices' | 'look' | 'pin'>('');
-  const titles = { pin: 'PIN', look: 'Your colour and picture', name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
+  let modal = $state<'' | 'name' | 'password' | 'twofa-on' | 'twofa-off' | 'twofa-codes' | 'passkey' | 'passkey-off' | 'device' | 'devices' | 'look' | 'pin'>('');
+  const titles = { pin: 'PIN', look: 'Your colour and picture', name: 'Change username', password: 'Change password', 'twofa-on': 'Set up two-factor sign-in', 'twofa-off': 'Turn off two-factor sign-in', 'twofa-codes': 'New recovery codes', passkey: 'Add a passkey', 'passkey-off': 'Remove passkey', device: 'Sign out a device', devices: 'Sign out the others' };
 
   function openModal(which: typeof modal) {
     notes = {};
     if (user) newName = user.username;
     namePassword = currentPassword = newPassword = confirmPassword = offPassword = offCode = passkeyName = passkeyPassword = pin = pinPassword = '';
+    newCodes = [];
     modal = which;
   }
   // USERS-44
@@ -183,6 +186,20 @@
     });
   }
 
+  async function makeCodes(event: SubmitEvent) {
+    event.preventDefault();
+    busy = true;
+    notes = {};
+    try {
+      const made = await post<User & { recovery_codes: string[] }>('/api/user/2fa/recovery-codes', { password: offPassword, code: offCode });
+      [user, newCodes, offPassword, offCode] = [made, made.recovery_codes, '', ''];
+    } catch (e) {
+      notes.twofa = { ok: false, text: message(e), fields: e instanceof ApiError ? e.fields : {} };
+    } finally {
+      busy = false;
+    }
+  }
+
   async function enabled() {
     await load();
     done('Two-factor sign-in is on. You will need a code each time you sign in.');
@@ -290,12 +307,21 @@
             <button class="primary" onclick={() => openModal('twofa-on')}>Set up</button>
           {/if}
         </div>
+        {#if user.two_factor_enabled}
+          <div class="row">
+            <div>
+              <span class="label">Recovery codes</span>
+              <span><span class={['badge', user.recovery_codes_left > 2 ? 'good' : 'warn']}>{user.recovery_codes_left} left</span> For when you don't have your phone. Each signs you in once.</span>
+            </div>
+            <button onclick={() => openModal('twofa-codes')}>Make new ones</button>
+          </div>
+        {/if}
       </section>
     {/if}
   </div>
 {/if}
 
-<Modal bind:open={() => modal !== '', (v) => { if (!v) modal = ''; }} title={modal ? titles[modal] : ''}>
+<Modal bind:open={() => modal !== '', (v) => { if (!v) { if (modal === 'twofa-on') load(); modal = ''; } }} title={modal ? titles[modal] : ''}>
   {#if modal === 'look'}
     <form onsubmit={saveLook}>
       <p class="preview"><Who name={user!.username} as={chosen} /></p>
@@ -375,17 +401,19 @@
     </form>
   {:else if modal === 'twofa-on'}
     <TwoFactorSetup autostart ondone={enabled} oncancel={() => (modal = '')} />
-  {:else if modal === 'twofa-off'}
-    <form onsubmit={disable}>
-      <p class="small muted">Enter your password and a current code from your authenticator app.</p>
+  {:else if modal === 'twofa-codes' && newCodes.length}
+    <RecoveryCodes codes={newCodes} ondone={() => (modal = '')} />
+  {:else if modal === 'twofa-off' || modal === 'twofa-codes'}
+    <form onsubmit={modal === 'twofa-off' ? disable : makeCodes}>
+      <p class="small muted">Enter your password and a current code from your authenticator app, or a recovery code.{#if modal === 'twofa-codes' && user?.recovery_codes_left}{' '}The codes you have now stop working.{/if}</p>
       <PasswordField label="Password" bind:value={offPassword} autocomplete="current-password" />
       {#if fieldError('twofa', 'password')}<p class="error small">{fieldError('twofa', 'password')}</p>{/if}
-      <label>Code <input bind:value={offCode} inputmode="numeric" autocomplete="one-time-code" maxlength="7" required /></label>
+      <label>Code <input bind:value={offCode} autocomplete="one-time-code" spellcheck="false" maxlength="20" required /></label>
       {#if fieldError('twofa', 'code')}<p class="error small">{fieldError('twofa', 'code')}</p>{/if}
       {#if notes.twofa && !notes.twofa.fields?.password && !notes.twofa.fields?.code}<p class="error small" role="alert">{notes.twofa.text}</p>{/if}
       <div class="actions">
         <button type="button" onclick={() => (modal = '')}>Cancel</button>
-        <button class="danger" disabled={busy}>Turn off</button>
+        {#if modal === 'twofa-off'}<button class="danger" disabled={busy}>Turn off</button>{:else}<button class="primary" disabled={busy}>Make new codes</button>{/if}
       </div>
     </form>
   {/if}

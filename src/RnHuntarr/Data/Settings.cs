@@ -34,6 +34,16 @@ public sealed class GeneralSettings : IValidatableObject
     public bool HealthNotices { get; set; }
     /// <summary>DISK-02: warn when a root folder's disk has less than this many GB free; 0 = off.</summary>
     [Range(0, 100000, ErrorMessage = RangeMsg)] public int DiskSpaceLowGb { get; set; } = 50;
+    /// <summary>CLEAN-12: Clean up gives a day by itself to what everyone finished at least so many days ago.</summary>
+    public bool CleanupAuto { get; set; }
+    [Range(7, 3650, ErrorMessage = RangeMsg)] public int CleanupAutoDays { get; set; } = 90;
+    /// <summary>How many days ahead that day is.</summary>
+    [Range(3, 90, ErrorMessage = RangeMsg)] public int CleanupAutoNotice { get; set; } = 14;
+    /// <summary>Only on disks that are low (DISK-02), and no more than makes room.</summary>
+    public bool CleanupAutoLowOnly { get; set; } = true;
+    /// <summary>OPS-09: how many scheduled backups are kept. OPS-16: a second folder they are copied to; empty: none.</summary>
+    [Range(1, 365, ErrorMessage = RangeMsg)] public int BackupKeep { get; set; } = 7;
+    [StringLength(500, ErrorMessage = "At most {1} characters.")] public string BackupFolder { get; set => field = value.Trim(); } = "";
     /// <summary>UPD-01: ask Docker Hub once a day whether a newer RnHuntarr is out.</summary>
     public bool CheckForUpdates { get; set; } = true;
     /// <summary>NOTIFY-06: RnHuntarr's own address as the user reaches it, for links in notifications; empty: no links.</summary>

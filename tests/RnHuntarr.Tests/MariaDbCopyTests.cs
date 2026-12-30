@@ -121,7 +121,7 @@ public sealed class MariaDbCopyTests : IDisposable
         File.Delete(Sqlite); // so that nothing can come from there
         Directory.CreateDirectory(Path.Combine(_dir, "data-protection"));
 
-        var (status, message) = Backup.Save(config, new AppPaths(_dir), TimeProvider.System);
+        var (status, message) = Backup.Save(config, new AppPaths(_dir), TimeProvider.System, 7, "");
 
         Assert.True(status == "success", message);
         System.IO.Compression.ZipFile.ExtractToDirectory(Assert.Single(Directory.GetFiles(Path.Combine(_dir, "backups"))), _dir);

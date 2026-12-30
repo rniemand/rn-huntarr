@@ -67,6 +67,9 @@ public sealed class User
     /// <summary>AUTH-04: base32 TOTP secret, set once a code has been verified. Null = 2FA off.</summary>
     public string? TotpSecret { get; set; }
 
+    /// <summary>AUTH-16: what is left of the recovery codes, as <see cref="RnHuntarr.RecoveryCodes"/> keeps them; null: never made.</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string? RecoveryCodes { get; set; }
+
     /// <summary>A secret handed out by 2FA setup that hasn't been verified yet.</summary>
     public string? TotpPendingSecret { get; set; }
 

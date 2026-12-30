@@ -9,7 +9,7 @@ namespace RnHuntarr.Media;
 public sealed record LeaveBody(int? Days);
 
 /// <summary>CLEAN-08..10: titles with a date on which they are deleted. Until then everyone sees them on Home, and anyone can keep one.</summary>
-public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, WebPush push, TitleAges ages, TimeProvider clock, BackgroundJobs jobs, ILogger<LeavingTitles> log) : BackgroundService
+public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, WebPush push, TitleAges ages, Health.HealthMonitor health, TimeProvider clock, BackgroundJobs jobs, ILogger<LeavingTitles> log) : BackgroundService
 {
     public static readonly TimeSpan Interval = TimeSpan.FromMinutes(30);
     /// <summary>The apps and their first look at the libraries come first after a start.</summary>
@@ -44,9 +44,10 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
                 await db.LeavingTitles.Where(l => l.InstanceId == id && l.ItemId == itemId).ExecuteDeleteAsync(ct);
                 return Results.Json(new { error = $"{title} stays: it is kept, a favourite or on someone's list." }, statusCode: StatusCodes.Status409Conflict);
             }));
-        app.MapDelete("/api/cleanup/{id:guid}/{itemId:int}/leaving", async (Guid id, int itemId, HuntarrDb db, CancellationToken ct) =>
+        app.MapDelete("/api/cleanup/{id:guid}/{itemId:int}/leaving", async (Guid id, int itemId, HttpContext ctx, HuntarrDb db, TimeProvider clock, CancellationToken ct) =>
         {
-            await db.LeavingTitles.Where(l => l.InstanceId == id && l.ItemId == itemId).ExecuteDeleteAsync(ct);
+            if (await db.LeavingTitles.AnyAsync(l => l.InstanceId == id && l.ItemId == itemId && l.Auto, ct)) await Keep(db, id, itemId, LikeEndpoints.UserId(ctx), clock, ct); // CLEAN-12: else it is back at the next pass
+            else await db.LeavingTitles.Where(l => l.InstanceId == id && l.ItemId == itemId).ExecuteDeleteAsync(ct);
             return Results.NoContent();
         });
 
@@ -134,22 +135,45 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
         }
     }
 
+    /// <summary>CLEAN-12: gives a day to what the rule picks now, and takes it off what it doesn't pick any more. Returns what it picks.</summary>
+    private async Task<HashSet<(Guid, int)>> Rule(HuntarrDb db, GeneralSettings settings, DateTime now, CancellationToken ct)
+    {
+        var marked = await db.LeavingTitles.AsNoTracking().ToListAsync(ct);
+        if (!settings.CleanupAuto)
+        {
+            if (marked.Exists(l => l.Auto)) await db.LeavingTitles.Where(l => l.Auto).ExecuteDeleteAsync(ct);
+            return [];
+        }
+        var (picked, known, _) = await CleanupEndpoints.Picks(settings, db, arr, cache, health, clock, ct);
+        var keys = picked.Select(t => (t.InstanceId, t.Id)).ToHashSet();
+        var off = marked.Where(l => l.Auto && known.Contains(l.InstanceId) && !keys.Contains((l.InstanceId, l.ItemId))).Select(l => l.Id).ToList();
+        if (off.Count > 0) await db.LeavingTitles.Where(l => off.Contains(l.Id)).ExecuteDeleteAsync(ct);
+        var had = marked.Select(l => (l.InstanceId, l.ItemId)).ToHashSet();
+        var fresh = picked.Where(t => !had.Contains((t.InstanceId, t.Id))).ToList();
+        db.LeavingTitles.AddRange(fresh.Select(t => new LeavingTitle { InstanceId = t.InstanceId, App = t.Kind == "movie" ? ArrApp.Radarr : ArrApp.Sonarr, ItemId = t.Id, Title = t.Title,
+            CreatedAt = now, LeavesOn = now.AddDays(settings.CleanupAutoNotice), Auto = true }));
+        await db.SaveChangesAsync(ct);
+        if (fresh.Count + off.Count > 0) log.LogInformation("Clean up by itself: {New} more leaving soon, {Off} not any more", fresh.Count, off.Count);
+        return keys;
+    }
+
     /// <summary>Deletes what is due. One that can't be asked about or deleted now is tried again; returns how many went.</summary>
     public async Task<int> Pass(CancellationToken ct)
     {
         using var scope = scopes.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
         var now = clock.GetUtcNow().UtcDateTime;
+        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
+        var picked = await Rule(db, settings, now, ct);
         await Tell(db, now, ct);
         var due = await db.LeavingTitles.AsNoTracking().Where(l => l.LeavesOn <= now).ToListAsync(ct);
         if (due.Count == 0) return 0;
-        var settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct);
         var gone = 0;
         foreach (var l in due)
         {
             Task Forget() => db.LeavingTitles.Where(x => x.Id == l.Id).ExecuteDeleteAsync(ct);
             if (await db.Instances.AsNoTracking().SingleOrDefaultAsync(i => i.Id == l.InstanceId && i.DeletedAt == null, ct) is not { } instance) { await Forget(); continue; }
-            if (!instance.Enabled) continue;
+            if (!instance.Enabled || l.Auto && !picked.Contains((l.InstanceId, l.ItemId))) continue; // CLEAN-12: its app or disk can't be asked now
             // asked for each, right before: somebody may have pressed Keep meanwhile
             if (!await Going(db).AnyAsync(x => x.Id == l.Id, ct))
             {

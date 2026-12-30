@@ -86,10 +86,12 @@ saves a backup in `./config/backups` first, as `before-update-to-….zip`, and k
 with the older version. You can also make a backup yourself: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
 
 For automatic backups, press **RnHuntarr isn't backed up** on Home and then **Back up every night**, or add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
-`./config/backups`, and the last 7 are kept. To have them on another disk, mount a folder at `/config/backups`; use one of its own,
-as RnHuntarr takes ownership of everything in it. If RnHuntarr
+`./config/backups`, and the last 7 are kept; change that under **Settings → General → Backup**.
+
+To survive a broken disk, copy them to a second one, such as a NAS: mount a folder into the container that RnHuntarr can write to,
+for example `- /mnt/nas/rn-huntarr:/backups`, and enter `/backups` as **Second folder** there. If RnHuntarr
 isn't running at that time, it makes one backup when it starts again. The page's History tab shows whether each one worked. To be told when one
-fails, tick **Backup failed** on a [notification target](dashboard.md#notifications).
+fails, tick **Backup or schedule failed** on a [notification target](dashboard.md#notifications).
 
 To restore a saved one, pick it under **Settings → General → Saved backups**, where you can also download or delete it. For a file from
 elsewhere, or on a new install, use **Restore backup** there. Restoring replaces all of RnHuntarr's data, so

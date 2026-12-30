@@ -463,6 +463,16 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("auth_mode");
 
+                    b.Property<string>("BackupFolder")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("varchar(500)")
+                        .HasColumnName("backup_folder");
+
+                    b.Property<int>("BackupKeep")
+                        .HasColumnType("int")
+                        .HasColumnName("backup_keep");
+
                     b.Property<string>("CalendarKey")
                         .IsRequired()
                         .HasColumnType("longtext")
@@ -500,6 +510,22 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<bool>("CheckForUpdates")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("check_for_updates");
+
+                    b.Property<bool>("CleanupAuto")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("cleanup_auto");
+
+                    b.Property<int>("CleanupAutoDays")
+                        .HasColumnType("int")
+                        .HasColumnName("cleanup_auto_days");
+
+                    b.Property<bool>("CleanupAutoLowOnly")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("cleanup_auto_low_only");
+
+                    b.Property<int>("CleanupAutoNotice")
+                        .HasColumnType("int")
+                        .HasColumnName("cleanup_auto_notice");
 
                     b.Property<int>("CommandWaitAttempts")
                         .HasColumnType("int")
@@ -1307,6 +1333,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .IsRequired()
                         .HasColumnType("longtext")
                         .HasColumnName("app");
+
+                    b.Property<bool>("Auto")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("auto");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime(6)")
@@ -3200,6 +3230,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<TimeSpan?>("QuietStart")
                         .HasColumnType("time(6)")
                         .HasColumnName("quiet_start");
+
+                    b.Property<string>("RecoveryCodes")
+                        .HasColumnType("longtext")
+                        .HasColumnName("recovery_codes");
 
                     b.Property<int?>("RequestsPerMonth")
                         .HasColumnType("int")

@@ -5,7 +5,8 @@ using RnHuntarr.Data;
 
 namespace RnHuntarr;
 
-public sealed record UserDto(string Username, bool TwoFactorEnabled);
+/// <summary>AUTH-16: RecoveryCodesLeft; RecoveryCodes: new ones, given this once.</summary>
+public sealed record UserDto(string Username, bool TwoFactorEnabled, int RecoveryCodesLeft = 0, List<string>? RecoveryCodes = null);
 
 /// <summary>USERS-44.</summary>
 public sealed record Look(string? Colour, string? Icon);
@@ -52,7 +53,7 @@ public static partial class UserEndpoints
         user.MapGet("", async (HttpContext ctx, HuntarrDb db) =>
         {
             var u = await db.Users.AsNoTracking().SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
-            return new UserDto(u.Username, u.TotpSecret is not null);
+            return new UserDto(u.Username, u.TotpSecret is not null, RecoveryCodes.Left(u.RecoveryCodes));
         });
 
         user.MapPut("/username", async (UsernameChange body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
@@ -66,7 +67,7 @@ public static partial class UserEndpoints
             u.Username = username;
             await db.SaveChangesAsync();
             await Auth.SignIn(ctx, u, clock); // the session carries the name
-            return Results.Ok(new UserDto(u.Username, u.TotpSecret is not null));
+            return Results.Ok(new UserDto(u.Username, u.TotpSecret is not null, RecoveryCodes.Left(u.RecoveryCodes)));
         }).RequireRateLimiting(Auth.LoginLimit);
 
         user.MapPut("/look", async (Look body, HttpContext ctx, HuntarrDb db, CancellationToken ct) =>
@@ -193,9 +194,21 @@ public static partial class UserEndpoints
             if (u.TotpPendingSecret is null) return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["Start the setup first."] });
             if (Totp.Verify(u.TotpPendingSecret, body.Code, clock.GetUtcNow(), 0) is not { } step)
                 return Results.ValidationProblem(new Dictionary<string, string[]> { ["code"] = ["That code is not valid. Check the time on your phone and try the current code."] });
+            (var codes, u.RecoveryCodes) = RecoveryCodes.New(); // AUTH-16
             (u.TotpSecret, u.TotpPendingSecret, u.TotpLastStep) = (u.TotpPendingSecret, null, step);
             await db.SaveChangesAsync();
-            return Results.Ok(new UserDto(u.Username, true));
+            return Results.Ok(new UserDto(u.Username, true, codes.Count, codes));
+        }).RequireRateLimiting(Auth.LoginLimit);
+
+        // AUTH-16: new ones in place of those there were. Asks for as much as turning it off, which they could be used for.
+        user.MapPost("/2fa/recovery-codes", async (TwoFactorDisable body, HttpContext ctx, HuntarrDb db, TimeProvider clock) =>
+        {
+            var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
+            if (u.TotpSecret is null) return Results.Conflict(new { error = "Two-factor sign-in is not on." });
+            if (Wrong(u, body, clock) is { } errors) return Results.ValidationProblem(errors);
+            (var codes, u.RecoveryCodes) = RecoveryCodes.New();
+            await db.SaveChangesAsync();
+            return Results.Ok(new UserDto(u.Username, true, codes.Count, codes));
         }).RequireRateLimiting(Auth.LoginLimit);
 
         // Needs the password and a current code (AUTH-04).
@@ -203,14 +216,19 @@ public static partial class UserEndpoints
         {
             var u = await db.Users.SingleAsync(x => x.Id == LikeEndpoints.UserId(ctx));
             if (u.TotpSecret is null) return Results.Conflict(new { error = "Two-factor sign-in is not on." });
-            var errors = new Dictionary<string, string[]>();
-            if (!Auth.Verify(body.Password ?? "", u.PasswordHash)) errors["password"] = ["Wrong password."];
-            var step = Totp.Verify(u.TotpSecret, body.Code, clock.GetUtcNow(), u.TotpLastStep);
-            if (step is null) errors["code"] = ["That code is not valid."];
-            if (errors.Count > 0) return Results.ValidationProblem(errors);
-            (u.TotpSecret, u.TotpPendingSecret, u.TotpLastStep) = (null, null, 0);
+            if (Wrong(u, body, clock) is { } errors) return Results.ValidationProblem(errors);
+            (u.TotpSecret, u.TotpPendingSecret, u.TotpLastStep, u.RecoveryCodes) = (null, null, 0, null);
             await db.SaveChangesAsync();
             return Results.Ok(new UserDto(u.Username, false));
         }).RequireRateLimiting(Auth.LoginLimit);
+    }
+
+    /// <summary>What is wrong with the password and the code, from the app or a recovery code (AUTH-16); null: nothing.</summary>
+    private static Dictionary<string, string[]>? Wrong(User u, TwoFactorDisable body, TimeProvider clock)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (!Auth.Verify(body.Password ?? "", u.PasswordHash)) errors["password"] = ["Wrong password."];
+        if (Totp.Verify(u.TotpSecret!, body.Code, clock.GetUtcNow(), u.TotpLastStep) is null && RecoveryCodes.Use(u.RecoveryCodes, body.Code) is null) errors["code"] = ["That code is not valid."];
+        return errors.Count > 0 ? errors : null;
     }
 }

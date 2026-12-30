@@ -347,14 +347,18 @@ public static partial class Auth
                 if (string.IsNullOrWhiteSpace(body.Code))
                     return Results.Json(new { error = "Enter the code from your authenticator app.", two_factor_required = true },
                         statusCode: StatusCodes.Status401Unauthorized);
-                if (Totp.Verify(secret, body.Code, clock.GetUtcNow(), user.TotpLastStep) is not { } step)
+                if (Totp.Verify(secret, body.Code, clock.GetUtcNow(), user.TotpLastStep) is { } step)
+                    await db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.TotpLastStep, step));
+                else if (RecoveryCodes.Use(user.RecoveryCodes, body.Code) is { } left // AUTH-16; only while they are as read, so none works twice at once
+                    && await db.Users.Where(u => u.Id == user.Id && u.RecoveryCodes == user.RecoveryCodes).ExecuteUpdateAsync(u => u.SetProperty(x => x.RecoveryCodes, left)) == 1)
+                    logs.CreateLogger("RnHuntarr.Auth").LogWarning("{Username} signed in with a recovery code; {Left} left", user.Username, RecoveryCodes.Left(left));
+                else
                 {
                     logs.CreateLogger("RnHuntarr.Auth").LogWarning("Wrong two-factor code from {Address}", ctx.Connection.RemoteIpAddress);
                     notify.SignInFailed(ctx.Connection.RemoteIpAddress?.ToString() ?? "an unknown address");
                     return Results.Json(new { error = "That code is not valid. Try the current one.", two_factor_required = true },
                         statusCode: StatusCodes.Status401Unauthorized);
                 }
-                await db.Users.Where(u => u.Id == user.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.TotpLastStep, step));
             }
             await SignIn(ctx, user!, clock);
             return Results.Ok(new { username = user!.Username });

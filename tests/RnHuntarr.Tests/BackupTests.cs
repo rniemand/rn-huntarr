@@ -120,7 +120,7 @@ public sealed class BackupTests
             for (var day = 1; day <= 9; day++) File.WriteAllText(Path.Combine(folder, $"rn-huntarr-0.2.1-2026-12-0{day}-0300.zip"), "");
             Directory.CreateDirectory(Path.Combine(dir.FullName, "rn-huntarr.db")); // can't be opened as a database
 
-            var (status, message) = Backup.Save(DatabaseConfig.From(new ConfigurationBuilder().Build(), dir.FullName), new AppPaths(dir.FullName), TimeProvider.System);
+            var (status, message) = Backup.Save(DatabaseConfig.From(new ConfigurationBuilder().Build(), dir.FullName), new AppPaths(dir.FullName), TimeProvider.System, 7, "");
 
             Assert.Equal("error", status);
             Assert.StartsWith("The backup failed: ", message);
@@ -148,6 +148,52 @@ public sealed class BackupTests
         var m = System.Text.Json.Nodes.JsonNode.Parse(Assert.Single(Sent()))!;
         Assert.Equal(("backup_failed", "warning"), (m["event"]!.GetValue<string>(), m["level"]!.GetValue<string>()));
         Assert.StartsWith("The backup failed: ", m["body"]!.GetValue<string>());
+    }
+
+    [Fact] // OPS-16
+    public async Task Scheduled_backups_are_copied_to_a_second_folder_that_is_there()
+    {
+        var clock = new FakeTimeProvider(new DateTimeOffset(2026, 12, 9, 3, 0, 0, TimeSpan.Zero));
+        await using var app = new TestApp(clock: clock, settings: Sqlite);
+        var http = app.Api();
+        var second = Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", Guid.NewGuid().ToString("N"));
+        async Task<HttpStatusCode> Set(object body) => (await http.PutAsJsonAsync("/api/settings/general", body)).StatusCode;
+        foreach (var bad in new[] { "backups", second, Path.Combine(app.ConfigDir, "backups") }) Assert.Equal(HttpStatusCode.BadRequest, await Set(new { backup_folder = bad }));
+        Directory.CreateDirectory(second);
+        Assert.Equal(HttpStatusCode.OK, await Set(new { backup_folder = second, backup_keep = 2 }));
+        Assert.Empty(Directory.GetFiles(second)); // what it tried with is gone
+        File.WriteAllText(Path.Combine(second, "notes.txt"), "");
+        (string, string) Save() => Backup.Save(app.Services.GetRequiredService<DatabaseConfig>(), new AppPaths(app.ConfigDir), clock, 2, second);
+        for (var n = 0; n < 3; n++) { Assert.Equal("success", Save().Item1); clock.Advance(TimeSpan.FromDays(1)); }
+
+        static List<string> Zips(string folder) => [.. Directory.GetFiles(folder, "*.zip").Select(f => Path.GetFileName(f)!).Order()];
+        Assert.Equal((2, 3), (Zips(second).Count, Directory.GetFiles(second).Length));
+        Assert.Equal(Zips(Path.Combine(app.ConfigDir, "backups")), Zips(second));
+
+        Directory.Delete(second, recursive: true); // the NAS is away
+        var (status, message) = Save();
+        Assert.Equal("error", status);
+        Assert.Contains("but not in", message);
+        Assert.False(Directory.Exists(second));
+    }
+
+    [Fact] // NOTIFY-28
+    public async Task Another_schedule_that_fails_is_told_too()
+    {
+        await using var app = new TestApp(settings: Sqlite);
+        var http = app.Api();
+        (await http.PostAsJsonAsync("/api/notifications/targets", new { name = "Hook", kind = "webhook", url = "https://hooks.example/in" })).EnsureSuccessStatusCode();
+        var id = Guid.NewGuid();
+        using (var scope = app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            db.Schedules.Add(new() { Id = id, Hour = 3, Action = "pause", Target = $"instance:{Guid.NewGuid()}" });
+            await db.SaveChangesAsync();
+        }
+        await app.Services.GetRequiredService<Scheduler>().RunNow(id, default);
+        List<string> Sent() => [.. app.Arr.Requests.Where(r => r.Url == "https://hooks.example/in").Select(r => r.Body!)];
+        for (var until = DateTime.UtcNow.AddSeconds(10); Sent().Count == 0 && DateTime.UtcNow < until;) await Task.Delay(20);
+        Assert.Contains("schedule_failed", Assert.Single(Sent()));
     }
 
     [Fact] // SCHED-12
@@ -362,7 +408,7 @@ public sealed class BackupTests
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode); // OPS-13, DB-14
         Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Restore(app.Api(), zip)).Status);
         Assert.Empty(Directory.GetDirectories(app.ConfigDir, "restore-*"));
-        Assert.Equal(("error", "The backup failed: RnHuntarr can't reach its database."), Backup.Save(maria, new AppPaths(app.ConfigDir), TimeProvider.System));
+        Assert.Equal(("error", "The backup failed: RnHuntarr can't reach its database."), Backup.Save(maria, new AppPaths(app.ConfigDir), TimeProvider.System, 7, ""));
         Assert.Empty(Directory.GetFiles(Path.Combine(app.ConfigDir, "backups")));
     }
 }

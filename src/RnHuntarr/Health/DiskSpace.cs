@@ -73,7 +73,7 @@ public static class DiskSpace
         catch (Exception) when (!ct.IsCancellationRequested) { return default; } // only the total is missing then
     }
 
-    private static bool Holds(string disk, string folder)
+    internal static bool Holds(string disk, string folder)
     {
         var root = disk.TrimEnd('/', '\\');
         return folder.StartsWith(root, StringComparison.OrdinalIgnoreCase) && (folder.Length == root.Length || folder[root.Length] is '/' or '\\');

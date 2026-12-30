@@ -440,6 +440,16 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("auth_mode");
 
+                    b.Property<string>("BackupFolder")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("backup_folder");
+
+                    b.Property<int>("BackupKeep")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("backup_keep");
+
                     b.Property<string>("CalendarKey")
                         .IsRequired()
                         .HasColumnType("TEXT")
@@ -477,6 +487,22 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<bool>("CheckForUpdates")
                         .HasColumnType("INTEGER")
                         .HasColumnName("check_for_updates");
+
+                    b.Property<bool>("CleanupAuto")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("cleanup_auto");
+
+                    b.Property<int>("CleanupAutoDays")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("cleanup_auto_days");
+
+                    b.Property<bool>("CleanupAutoLowOnly")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("cleanup_auto_low_only");
+
+                    b.Property<int>("CleanupAutoNotice")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("cleanup_auto_notice");
 
                     b.Property<int>("CommandWaitAttempts")
                         .HasColumnType("INTEGER")
@@ -1259,6 +1285,10 @@ namespace RnHuntarr.Data.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT")
                         .HasColumnName("app");
+
+                    b.Property<bool>("Auto")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("auto");
 
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("TEXT")
@@ -3066,6 +3096,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<TimeOnly?>("QuietStart")
                         .HasColumnType("TEXT")
                         .HasColumnName("quiet_start");
+
+                    b.Property<string>("RecoveryCodes")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("recovery_codes");
 
                     b.Property<int?>("RequestsPerMonth")
                         .HasColumnType("INTEGER")

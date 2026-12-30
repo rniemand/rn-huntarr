@@ -173,6 +173,28 @@ public sealed class UserApiTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, (await Login(client)).StatusCode); // no code needed any more
     }
 
+    [Fact] // AUTH-16
+    public async Task A_recovery_code_stands_in_for_the_app_once()
+    {
+        async Task<List<string>> Codes(HttpResponseMessage r) => [.. (await Body(r)).GetProperty("recovery_codes").EnumerateArray().Select(c => c.GetString()!)];
+        async Task<int> Left() => (await _http.GetFromJsonAsync<JsonElement>("/api/user")).GetProperty("recovery_codes_left").GetInt32();
+        var secret = (await Body(await _http.PostAsync("/api/user/2fa/setup", null))).GetProperty("secret").GetString()!;
+        var codes = await Codes(await _http.PostAsJsonAsync("/api/user/2fa/verify", new { code = Code(secret) }));
+        Assert.Equal((10, 10), (codes.Distinct().Count(), await Left()));
+        _clock.Advance(TimeSpan.FromSeconds(30));
+
+        using var client = Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Login(client, "wrong-password", codes[0])).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await Login(client, code: codes[0].ToLowerInvariant().Replace('-', ' '))).StatusCode);
+        Assert.Equal((HttpStatusCode.Unauthorized, 9), ((await Login(client, code: codes[0])).StatusCode, await Left()));
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.PostAsJsonAsync("/api/user/2fa/recovery-codes", new { password = TestApp.Password, code = codes[0] })).StatusCode);
+        var more = await Codes(await _http.PostAsJsonAsync("/api/user/2fa/recovery-codes", new { password = TestApp.Password, code = Code(secret) }));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await Login(client, code: codes[1])).StatusCode); // the old ones are gone
+        Assert.Equal(HttpStatusCode.OK, (await _http.PostAsJsonAsync("/api/user/2fa/disable", new { password = TestApp.Password, code = more[0] })).StatusCode);
+        Assert.Equal(0, await Left());
+    }
+
     [Fact]
     public async Task Changing_the_password_needs_the_current_one_and_ends_other_sessions()
     {

@@ -3,6 +3,7 @@
   import { post, message, ApiError } from '../lib/api';
   import { copyText } from '../lib/toast.svelte';
   import LoadError from './LoadError.svelte';
+  import RecoveryCodes from './RecoveryCodes.svelte';
 
   // AUTH-04: QR code + secret with copy, then a code to switch it on. Used by the User page (in a modal, started at
   // once, with Cancel) and the setup wizard.
@@ -10,6 +11,7 @@
 
   let setup = $state<{ secret: string; otpauth_uri: string; qr_code: string } | null>(null);
   let code = $state('');
+  let codes = $state<string[]>([]); // AUTH-16
   let error = $state('');
   let copied = $state(false);
   let busy = $state(false);
@@ -40,8 +42,7 @@
     busy = true;
     error = '';
     try {
-      await post('/api/user/2fa/verify', { code });
-      ondone();
+      codes = (await post<{ recovery_codes: string[] }>('/api/user/2fa/verify', { code })).recovery_codes;
     } catch (e) {
       error = e instanceof ApiError ? (e.fields.code?.[0] ?? e.message) : message(e);
       code = '';
@@ -51,7 +52,9 @@
   }
 </script>
 
-{#if !setup && autostart}
+{#if codes.length}
+  <RecoveryCodes {codes} {ondone} />
+{:else if !setup && autostart}
   <p class="muted small">{busy ? 'Preparing…' : ''}</p>
 {:else if !setup}
   <div class="actions">

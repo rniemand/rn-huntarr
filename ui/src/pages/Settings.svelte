@@ -6,7 +6,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { session, refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
-  import { system, stateful, security, advanced, notify, retention, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingWait, encodingLimits, encodingDepth, videoTracks, removals, allFields,
+  import { system, stateful, security, advanced, notify, retention, backups, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingWait, encodingLimits, encodingDepth, videoTracks, removals, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
@@ -362,6 +362,7 @@
             <input type="file" accept=".zip,application/zip" hidden aria-label="Backup to restore" bind:this={backupInput} onchange={pickBackup} /></div>
           {#if info.restore_problem}<p class="error small" role="alert">The backup wasn't restored: {info.restore_problem}</p>{/if}<!-- OPS-14 -->
           <p class="muted small">For automatic backups, add a schedule in <a href="/scheduling">Scheduling</a>.</p>
+          <SearchFields fields={backups} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
           {#if savedError}<LoadError small text={`Can't list the saved backups: ${savedError}`} retry={loadSaved} />{/if}
           {#if savedBackups.length}
             <h3 class="sub">Saved backups</h3>

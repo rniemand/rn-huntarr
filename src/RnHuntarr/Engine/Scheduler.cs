@@ -107,13 +107,19 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
     private async Task<ScheduleRun> Fire(HuntarrDb db, Schedule schedule, IServiceProvider services, CancellationToken ct, DateTime? missed = null)
     {
         var backup = schedule.Action == "backup";
-        var (status, message) = backup
-            ? Backup.Save(services.GetRequiredService<DatabaseConfig>(), services.GetRequiredService<AppPaths>(), clock)
+        var kept = backup ? await db.GeneralSettings.Select(g => new { g.BackupKeep, g.BackupFolder }).SingleAsync(ct) : null;
+        var (status, message) = kept is not null
+            ? Backup.Save(services.GetRequiredService<DatabaseConfig>(), services.GetRequiredService<AppPaths>(), clock, kept.BackupKeep, kept.BackupFolder)
             : ParseSpeedLimit(schedule.Action) is { } kb ? await Sabnzbd.SabnzbdLimits.Schedule(db, services.GetRequiredService<IHttpClientFactory>(), clock, kb, ct)
             : schedule.Action is EncodePause or EncodeResume ? await Encoding(db, services.GetRequiredService<Transcode.Encoder>(), schedule.Action == EncodePause, ct)
             : Apply(db, schedule.Action, schedule.Target);
         if (missed is { } due) message += $" It was due at {due:yyyy-MM-dd HH:mm}, when RnHuntarr wasn't running.";
-        if (backup && status == "error") services.GetRequiredService<Notify.NotifyRules>().BackupFailed(message); // before the save below: a full disk fails that too
+        if (status == "error") // before the save below: a full disk fails that too
+        {
+            var notify = services.GetService<Notify.NotifyRules>();
+            if (backup) notify?.BackupFailed(message);
+            else notify?.ScheduleFailed(message);
+        }
         var run = new ScheduleRun
         {
             Timestamp = clock.GetUtcNow().UtcDateTime, ScheduleId = schedule.Id, Action = schedule.Action, Target = schedule.Target,

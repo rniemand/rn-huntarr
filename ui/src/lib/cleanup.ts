@@ -5,7 +5,7 @@ export type CleanupTab = Reason | 'leaving' | 'kept';
 /** CLEAN-01/03: a movie or show that could be deleted; since: last played, or for an unplayed one added. */
 export interface CleanupTitle { kind: 'movie' | 'show'; instance_id: string; instance_name: string | null; id: number; title: string; year: number; reason: Reason;
   since: string | null; size: number; files: number; continuing: boolean; kept: boolean;
-  leaves_on: string | null; kept_by: string | null } // CLEAN-08, 10
+  leaves_on: string | null; kept_by: string | null; auto: boolean } // CLEAN-08, 10, 12
 export interface CleanupTitles { titles: CleanupTitle[]; unreachable: Unreachable[]; unchecked: number }
 
 export const keyOf = (t: CleanupTitle) => `${t.instance_id}/${t.id}`;

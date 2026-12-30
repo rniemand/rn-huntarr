@@ -19,6 +19,12 @@ export interface General {
   weekly_summary_day: number;
   weekly_summary_hour: number;
   history_retention_days: number;
+  backup_keep: number;
+  backup_folder: string;
+  cleanup_auto: boolean;
+  cleanup_auto_days: number;
+  cleanup_auto_notice: number;
+  cleanup_auto_low_only: boolean;
   daily_download_limit_gb: number;
   has_tmdb_api_key: boolean;
   has_open_subtitles_api_key: boolean; // SUBS-02
@@ -111,6 +117,12 @@ export const retention: Field<Key>[] = [
   { key: 'history_retention_days', label: 'Keep history for (days)', type: 'int', min: 1, max: 3650,
     help: 'History older than this is deleted once a day (1 to 3650 days).' },
 ];
+export const backups: Field<Key>[] = [
+  { key: 'backup_keep', label: 'Scheduled backups to keep', type: 'int', min: 1, max: 365,
+    help: 'Once there are more, the oldest scheduled ones are deleted. Those you put there yourself stay.' },
+  { key: 'backup_folder', label: 'Second folder', type: 'text', placeholder: '/backups',
+    help: 'Scheduled backups are copied here too, best on another disk or a NAS. In Docker, mount the folder into the container first, read-write. Empty: no copies.' },
+];
 export const downloads: Field<Key>[] = [
   { key: 'daily_download_limit_gb', label: 'Daily download limit (GB)', type: 'int', min: 0, max: 100000,
     help: 'Stop searching for the rest of the day once your SABnzbd instances have downloaded this much today (SABnzbd\'s own "today" total). Searching resumes at midnight. 0 turns the limit off.' },
@@ -198,14 +210,14 @@ export const removals: Field<Key>[] = [
     help: 'When Sonarr or Radarr imports a file, remove its subtitles in languages you don\'t keep, in the file and beside it.' },
 ];
 
-export const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads]; // checked before a save
+export const allFields = [...system, ...stateful, ...security, ...advanced, ...retention, ...downloads, ...backups]; // checked before a save
 
 // UI-07: one form split into tabs
 export type Tab = 'general' | 'state' | 'discover' | 'subtitles' | 'encoding' | 'notifications' | 'security' | 'advanced';
 export const tabs = [['general', 'General'], ['state', 'Search state'], ['discover', 'Discover'], ['subtitles', 'Subtitles'], ['encoding', 'Encoding'],
   ['notifications', 'Notifications'], ['security', 'Security'], ['advanced', 'Advanced']] as const;
 export const tabOf: Record<string, Tab> = Object.fromEntries([
-  ...[...system, ...retention, ...downloads, ...playing].map((f) => [f.key, 'general']),
+  ...[...system, ...retention, ...backups, ...downloads, ...playing].map((f) => [f.key, 'general']),
   ['tmdb_api_key', 'discover'],
   ...['open_subtitles_api_key', 'open_subtitles_username', 'open_subtitles_password'].map((k) => [k, 'subtitles']),
   ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_hold_watching', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
@@ -227,7 +239,7 @@ const perApp = (app: string, title: string, what: string) => [
   { key: `video_local_path_${app}`, label: `${title}'s folder in RnHuntarr`, help: 'Path mapping, mounted folder' },
 ];
 const index: { key: string; label: string; help: string }[] = [
-  ...system, ...downloads, ...retention, ...playing, ...encodingOn,
+  ...system, ...downloads, ...retention, ...backups, ...playing, ...encodingOn,
   { key: 'encoding_format', label: 'Music encoding format', help: 'The format files are encoded to: MP3, AAC, Opus, ALAC' },
   { key: 'encoding_quality', label: 'Music encoding quality', help: 'The quality preset for the chosen format, bitrate' },
   ...encodingLimits, ...encodingDepth, ...encodingAuto, ...encodingWait, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),

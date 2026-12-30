@@ -47,6 +47,95 @@ public sealed class CleanupTests : IAsyncDisposable
         Assert.Equal((5000, 2), (found[0].Size, found[0].Files));
     }
 
+    [Fact] // CLEAN-12
+    public void The_rule_picks_what_was_finished_longest_ago_and_only_what_makes_room()
+    {
+        const long gb = 1L << 30;
+        static CleanupTitle T(int id, int day, string path = "/a", string reason = "watched", bool continuing = false, bool kept = false) =>
+            new("movie", I.Id, null, id, $"m{id}", 2000, reason, Day(day), 30 * gb, 1, continuing, kept, Path: $"{path}/m{id}/m.mkv");
+        List<CleanupTitle> all = [T(1, 9), T(2, 3), T(3, 5), T(4, 2, "/b"), T(5, 1, reason: "started"), T(6, 1, reason: "unplayed"), T(7, 1, continuing: true), T(8, 1, kept: true), T(9, 20), T(10, 4)];
+        List<int> Pick(params (string Path, long Free)[] low) => [.. CleanupPlan.Rule(all, Day(10), [.. low.Select(l => (I.Id, new Health.DiskFolder(l.Path, l.Free * gb, null, true)))], 50).Select(t => t.Id)];
+
+        Assert.Equal([4, 2, 10, 3, 1], CleanupPlan.Rule(all, Day(10), null, 50).Select(t => t.Id));
+        Assert.Empty(Pick());
+        Assert.Equal([2, 10], Pick(("/a", 5))); // 50 more until it isn't low any more (55)
+        Assert.Equal([4], Pick(("/b", 5))); // all there is on that one
+        Assert.Equal([4, 2], Pick(("/a", 5), ("/b", 5))); // the same disk
+    }
+
+    [Fact] // CLEAN-12
+    public async Task The_rule_gives_a_day_and_deletes_only_what_it_still_picks()
+    {
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        await using var app = new TestApp(clock: clock);
+        var http = app.Api();
+        static string Movie(int id) => $$"""{"id": {{id}}, "title": "T{{id}}", "hasFile": true, "sizeOnDisk": 5}""";
+        app.Arr.Respond = (path, _) => Task.FromResult(path.Split('?')[0] switch
+        {
+            "movie" => Json($"[{string.Join(",", Enumerable.Range(1, 5).Select(Movie))}]"),
+            ['m', 'o', 'v', 'i', 'e', '/', var n] => Json(Movie(n - '0')),
+            _ => Json("[]"),
+        });
+        using var made = await http.PostAsJsonAsync("/api/apps/radarr/instances", new { name = "movies", api_url = "http://movies:1", api_key = "0123456789abcdef0123456789abcdef" });
+        var id = JsonNode.Parse(await made.Content.ReadAsStringAsync())!["id"]!.GetValue<Guid>();
+        async Task Change(Action<HuntarrDb> change)
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            change(db);
+            await db.SaveChangesAsync();
+        }
+        async Task<List<int>> Leaving()
+        {
+            List<int> found = [];
+            await Change(db => found = [.. db.LeavingTitles.OrderBy(l => l.ItemId).Select(l => l.ItemId)]);
+            return found;
+        }
+        Task Set(bool auto, bool lowOnly) => Change(db => // not by the API: the session ends as the days go by
+        {
+            var s = db.GeneralSettings.Single();
+            (s.CleanupAuto, s.CleanupAutoLowOnly, s.CleanupAutoNotice) = (auto, lowOnly, 7);
+        });
+        List<string> Deleted() => [.. app.Arr.Requests.Where(r => r.Method == HttpMethod.Delete).Select(r => r.Url.Split('?')[0].Split('/')[^1])];
+        var job = app.Services.GetRequiredService<LeavingTitles>();
+        await job.StopAsync(default);
+        var now = clock.GetUtcNow().UtcDateTime;
+        await Change(db =>
+        {
+            for (var n = 1; n <= 5; n++) db.WatchProgress.Add(new() { UserId = 1, InstanceId = id, ItemId = n, Watched = true, UpdatedAt = now.AddDays(n == 5 ? -5 : -100) });
+        });
+
+        await job.Pass(default);
+        Assert.Empty(await Leaving()); // off by default
+        var preview = JsonNode.Parse(await http.GetStringAsync("/api/cleanup/auto?days=90&lowOnly=false"))!;
+        Assert.Equal((4, 0), (preview["titles"]!.AsArray().Count, preview["unknown"]!.AsArray().Count));
+        preview = JsonNode.Parse(await http.GetStringAsync("/api/cleanup/auto?days=90&lowOnly=true"))!;
+        Assert.Equal((0, "movies"), (preview["titles"]!.AsArray().Count, (string)preview["unknown"]![0]!)); // no free space known
+        Assert.Empty(await Leaving()); // it only looked
+
+        await Set(true, lowOnly: false);
+        Assert.Equal(0, await job.Pass(default));
+        Assert.Equal([1, 2, 3, 4], await Leaving());
+        Assert.Equal(HttpStatusCode.NoContent, (await http.DeleteAsync($"/api/cleanup/{id}/2/leaving")).StatusCode); // for good
+        await job.Pass(default);
+        Assert.Equal([1, 3, 4], await Leaving());
+        await Change(db => db.WatchProgress.Single(p => p.ItemId == 3).UpdatedAt = now); // seen again
+
+        clock.AdjustTime(clock.GetUtcNow().AddDays(8)); // moves no timers
+        await Set(true, lowOnly: true);
+        Assert.Equal(0, await job.Pass(default)); // whether the disk is low can't be said, so nothing goes
+        Assert.Equal([1, 3, 4], await Leaving());
+        await Set(false, lowOnly: true);
+        await job.Pass(default);
+        Assert.Empty(await Leaving());
+
+        await Set(true, lowOnly: false);
+        Assert.Equal(0, await job.Pass(default));
+        clock.AdjustTime(clock.GetUtcNow().AddDays(7)); // moves no timers
+        Assert.Equal(2, await job.Pass(default));
+        Assert.Equal(["1", "4"], Deleted().Order());
+    }
+
     private readonly TestApp _app = new();
     public ValueTask DisposeAsync() => _app.DisposeAsync();
 

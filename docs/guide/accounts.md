@@ -13,7 +13,8 @@ You choose this at setup, and can change it under **Settings → Security**.
 | **No login** | RnHuntarr sits behind a reverse proxy that does its own sign-in (Authelia, Authentik, …). |
 
 Turn on **two-factor** sign-in with any authenticator app at setup, or later on the **Account** page. That's also where you change
-your user name and password.
+your user name and password. Save the **recovery codes** you get then: each signs you in once when you don't have your phone. Turned it on before
+there were any? Make them on the Account page, under **Two-factor**.
 
 - **Passkeys:** add one under **Account → Passkeys** to sign in with your fingerprint, face or device PIN, without password or code. It needs an https
   address, and works only at the address where you added it.
@@ -68,6 +69,7 @@ under **Configuration → Users**, in one of two ways:
 
 ## A lost password or phone
 
+- **Your phone:** after your password, choose **Use a recovery code**. Then turn two-factor off on the Account page, or set it up again.
 - **Someone else's:** an admin resets the password or turns off two-factor on the Users page.
 - **The first account's:** start the container once with `RESET_AUTH=true`, then take it out again. Setup runs again and makes
   a new first account. Everything else is kept, other accounts too.

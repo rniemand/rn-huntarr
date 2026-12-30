@@ -95,6 +95,9 @@ public sealed class NotifyRules(Notifier notifier, IServiceScopeFactory scopes, 
     /// <summary>NOTIFY-16: a scheduled backup failed. A warning, so quiet hours hold it: backups run at night.</summary>
     public void BackupFailed(string message, string title = "Scheduled backup failed") => Fire(() => Raise(NotifyEvents.BackupFailed, NotifyLevel.Warning, title, message, "/scheduling"));
 
+    /// <summary>NOTIFY-28: any other schedule failed, so what it was to change is as it was.</summary>
+    public void ScheduleFailed(string message) => Fire(() => Raise(NotifyEvents.ScheduleFailed, NotifyLevel.Warning, "A schedule failed", message, "/scheduling"));
+
     /// <summary>NOTIFY-27: told once it is back, as the targets are in the database. Shorter than the offline delay: nothing.</summary>
     public void DatabaseBack(TimeSpan away) => Fire(async () =>
     {

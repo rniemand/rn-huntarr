@@ -169,7 +169,7 @@ public static class UsersEndpoints
 
         users.MapDelete("/{id:int}/two-factor", (int id, HttpContext ctx, HuntarrDb db, ILoggerFactory logs) => Change(id, ctx, db, async user =>
         {
-            (user.TotpSecret, user.TotpPendingSecret, user.TotpLastStep) = (null, null, 0);
+            (user.TotpSecret, user.TotpPendingSecret, user.TotpLastStep, user.RecoveryCodes) = (null, null, 0, null);
             await db.SaveChangesAsync();
             Log(logs).LogInformation("{Admin} turned off two-factor sign-in for {Username}", Admin(ctx), user.Username);
             return Results.NoContent();

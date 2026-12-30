@@ -18,6 +18,7 @@
   import * as icons from '../lib/icons';
   import { date, matches } from '../lib/library';
   import { onDay } from '../lib/media';
+  import CleanupRule from '../components/CleanupRule.svelte';
   import { session } from '../lib/session.svelte';
   import { byTitle } from '../lib/titleSort';
   import { pickPage, pickRows } from '../lib/pick';
@@ -135,7 +136,7 @@
         const key = keeping = keyOf(t);
         const url = `/api/cleanup/${key}/leaving`;
         await (on ? put(url, { days: whole }) : api('DELETE', url));
-        data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === key ? { ...x, leaves_on: on ? leaves : null } : x)) };
+        data = data && { ...data, titles: data.titles.map((x) => (keyOf(x) === key ? { ...x, leaves_on: on ? leaves : null, kept: !on && x.auto, kept_by: !on && x.auto ? session.username : null, auto: false } : x)) };
         picked = new Set([...picked].filter((k) => k !== key));
         done.push(t);
       }
@@ -163,14 +164,16 @@
     }, titles, 'deleted');
     await load();
   }
+  let ruling = $state(false); // CLEAN-12
   const open = (t: CleanupTitle) => `/${t.kind === 'movie' ? 'radarr' : 'sonarr'}/${t.instance_id}/${t.id}`;
 </script>
 
 <div class="section-head">
   <h1>Clean up</h1>
+  <button type="button" onclick={() => (ruling = true)}>Clean up by itself…</button>
   <IconButton icon={icons.refresh} label="Reload from Sonarr and Radarr" busy={read.reloading} onclick={() => load(true)} />
 </div>
-<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so, now or on a day you set. Favourites and anything on someone's list aren't suggested.</p>
+<p class="muted">Movies and shows you may not need any more. Nothing is deleted until you say so: now, on a day you set, or by a rule you turn on. Favourites and anything on someone's list aren't suggested.</p>
 {#if disks.length}
   <!-- DISK-03 -->
   <ul class="disks small" aria-label="Free disk space">
@@ -240,7 +243,7 @@
               <td class="title primary"><a href={open(t)}>{t.title}</a>{t.year ? ` (${t.year})` : ''}
                 <span class="muted">{[t.kind === 'movie' ? 'Movie' : `Show, ${formatCount(t.files)} episode${t.files === 1 ? '' : 's'}`, t.instance_name].filter(Boolean).join(' · ')}</span>
                 {#if t.continuing}<span class="badge warn">New episodes coming</span>{/if}
-                {#if t.leaves_on}<span class="badge warn">Deleted on {onDay(t.leaves_on)}</span>{:else if t.kept_by}<span class="badge">Kept by {t.kept_by}</span>{/if}</td>
+                {#if t.leaves_on}<span class="badge warn">Deleted on {onDay(t.leaves_on)}{t.auto ? ", by the rule" : ""}</span>{:else if t.kept_by}<span class="badge">Kept by {t.kept_by}</span>{/if}</td>
               <td class="num">{bytes(t.size)}</td>
               <td class="muted" data-label={sinceText}>{date(t.since)}</td>
               <td class="row-action">
@@ -260,6 +263,8 @@
     {#if pages > 1}<Pager bind:page {pages} />{/if}
   </div>
 {/if}
+
+<CleanupRule bind:open={ruling} />
 
 <Modal bind:open={() => dating !== null, (v) => { if (!v) dating = null; }} title="Leaving soon">
   {@const rows = dating ?? []}

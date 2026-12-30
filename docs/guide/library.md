@@ -70,6 +70,10 @@ aren't suggested at all.
 **Leaving soon…** deletes on a later day instead, from a week to 60 days ahead. Until then the title is in a **Leaving soon** row on My Media's Home, where
 anyone can press **Keep it**. Three days before, who is partway through it or follows it gets a message, if they [turned those on](accounts.md). It also stays if somebody plays it, puts it on My List or makes it a favourite. On the day itself nobody is asked again, and the files are gone for good.
 
+**Clean up by itself…** does this by a rule. It picks what everyone finished at least 90 days ago, gives it 14 days under **Leaving soon**, and then deletes it.
+Unless you change that, it only does so on disks that are [low on space](settings.md#general), and only as much as makes room. Shows that still get new
+episodes are never picked. It's off until you turn it on, and shows first what it would pick. **Don't delete** on one of its titles keeps it for good.
+
 ## Release calendars
 
 **Calendar**, under **Apps** in the side panel, shows what's coming out, and what you already have, month by month from Sonarr, Radarr and Lidarr
