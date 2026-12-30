@@ -154,6 +154,7 @@ public sealed class NightsAndPlayersTests : IAsyncLifetime
         _clock.Advance(TimeSpan.FromHours(8) - TimeSpan.FromMinutes(5));
         await Remind();
         await Remind(); // once
+        for (var i = 0; i < 100 && (await Told("kid")).Count < 2; i++) await Task.Delay(50); // the app's own check may have been first, and still be writing
         Assert.Equal(2, (await Told("kid")).Count);
         Assert.StartsWith("Up (2009) at ", (await Told("kid"))[^1]);
         Assert.Single(await Told("anna"), t => t.StartsWith("Up (2009) at ")); // the answers can come in after it

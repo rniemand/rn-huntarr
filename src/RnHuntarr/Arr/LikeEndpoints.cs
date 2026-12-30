@@ -31,9 +31,13 @@ public static class LikeEndpoints
     /// <summary>PLAY-44: how long a device can have been away.</summary>
     public static readonly TimeSpan LatePlay = TimeSpan.FromDays(365);
 
+    private static readonly Lock Counting = new();
+
     /// <summary>PLAY-29: one more play of a song, at <paramref name="now"/>.</summary>
-    internal static void CountPlay(HuntarrDb db, TimeProvider clock, int user, Guid id, int trackId, DateTime now)
+    public static void CountPlay(HuntarrDb db, TimeProvider clock, int user, Guid id, int trackId, DateTime now)
     {
+        // One at a time: a play counted but not yet put on its day looks like one from before the days were kept, and would be put there twice.
+        using var turn = Counting.EnterScope();
         var mine = db.TrackPlays.Where(p => p.UserId == user && p.InstanceId == id && p.TrackId == trackId);
         // Added to in the database, so plays from two browsers at once both count.
         bool Bump() => mine.ExecuteUpdate(s => s.SetProperty(p => p.Count, p => p.Count + 1).SetProperty(p => p.LastPlayedAt, p => p.LastPlayedAt > now ? p.LastPlayedAt : now)) > 0;

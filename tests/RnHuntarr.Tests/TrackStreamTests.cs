@@ -779,6 +779,27 @@ public sealed class TrackStreamTests : IAsyncLifetime
     }
 
     [Fact] // PLAY-39
+    public async Task First_plays_at_the_same_moment_count_once_each()
+    {
+        var id = Guid.Parse(await Create("lidarr"));
+        using var together = new Barrier(4);
+        await Task.WhenAll(Enumerable.Range(0, 4).Select(device => Task.Factory.StartNew(() =>
+        {
+            for (var track = 1; track <= 60; track++)
+            {
+                using var own = _app.Services.CreateScope();
+                var db = own.ServiceProvider.GetRequiredService<HuntarrDb>();
+                db.Instances.Any(); // connected
+                together.SignalAndWait(TimeSpan.FromSeconds(10));
+                Thread.Sleep(device * (track % 6)); // each a little after the other
+                RnHuntarr.Arr.LikeEndpoints.CountPlay(db, TimeProvider.System, 1, id, track, DateTime.UtcNow);
+            }
+        }, TaskCreationOptions.LongRunning)));
+        using var scope = _app.Services.CreateScope();
+        Assert.Equal(Enumerable.Repeat(4, 60), scope.ServiceProvider.GetRequiredService<HuntarrDb>().ListenedDays.Where(d => d.InstanceId == id).ToList().GroupBy(d => d.TrackId).Select(g => g.Sum(d => d.Count)));
+    }
+
+    [Fact] // PLAY-39
     public async Task Listening_adds_up_a_year()
     {
         var id = Guid.Parse(await Create("lidarr"));
