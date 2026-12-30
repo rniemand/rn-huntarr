@@ -189,7 +189,7 @@ public sealed class DatabaseDumpTests : IAsyncLifetime
     }
 
     /// <summary>The dump with one file changed: null in, it is a new one; null out, it goes.</summary>
-    private static MemoryStream Changed(MemoryStream dump, string file, Func<string, string?> change)
+    internal static MemoryStream Changed(MemoryStream dump, string file, Func<string, string?> change)
     {
         var copy = new MemoryStream();
         copy.Write(dump.ToArray());

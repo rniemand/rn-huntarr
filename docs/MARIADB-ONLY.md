@@ -143,12 +143,13 @@ At the next start:
 2. `Migrate(manifest.migration)`.
 3. Fill the tables in one transaction and compare the row counts. The migration may have put rows in itself: empty each table first.
 4. `Migrate()` to the current schema.
-5. Replace the keys, delete `restore-pending/`.
+5. Copy the backup's keys in, then delete the others, so there is a whole set at any moment. Delete `restore-pending/`, after renaming it: half of it
+   would be taken for an older version's.
 
 **When it fails.** MariaDB can't roll back creating and dropping tables, so "nothing was changed" is no longer free:
 
 - The database can't be reached (`DatabaseOutage.Is`): stop, keep `restore-pending/`; the next start tries again.
-- Anything else: do steps 1–4 with the backup named in `before.txt`, keep the current keys, delete `restore-pending/`, start, and set
+- Anything else: do steps 1–5 with the backup named in `before.txt` (its keys are the current ones), delete `restore-pending/`, start, and set
   `restore_problem`: "… Your data from before was put back."
 - That fails too: stop with an error naming both files; keep `restore-pending/`.
 - Cut short anywhere: the next start begins again at step 1. Every step can be repeated.
@@ -278,7 +279,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 | R1 The tests run on MariaDB | done |
 | R2 `DatabaseDump` | done |
 | R3 Only MariaDB at startup | done |
-| R4 Backups without SQLite | todo |
+| R4 Backups without SQLite | done |
 | R5 One context, one migration set | todo |
 | R6 Leftovers | todo |
 | R7 Documentation and deployment files | todo |
@@ -292,6 +293,10 @@ branch stops with the message of DB-17, as it should.
 
 Newest first: what turned out differently, and test times.
 
+- **R4**: 1547 passed on both versions, 116 s on 11.4 and 103 s on 10.11.
+  - Killing the server while 250,000 history rows were going in: startup stopped with the reason, and the next one restored all of it in 23 s.
+    Such a backup takes 2 s to make and is 6.6 MB.
+  - Restoring goes through all 64 migrations, or as many as the backup has: 11 s on Docker Desktop for a backup with hardly any data.
 - **R3**: 1542 passed on both versions, 116 s on 11.4 and 100 s on 10.11.
   - `/api/system/info` answers a fixed `"mariadb"` for `database` until R6 removes it, as the pages still read it.
   - A backup no longer goes through `VACUUM INTO`: the export is a new SQLite file already.
@@ -308,7 +313,7 @@ Newest first: what turned out differently, and test times.
   - Two tests failed now and then, on races that were there before and that MariaDB's slower answers make likelier. The app is unchanged; the tests
     no longer run into them. `Encoder.RunNext` decides whether someone watches before it waits for its turn, so a file queued in between is still
     taken. `WakeUps.Look` doesn't check that it was the one to mark a wake-up as done, so two calls at once ring twice; only its own loop calls it.
-  - Tests that name their own database (`MariaDbTests`, `MariaDbCopyTests`, `MariaDbStartupTests`, one in `UserAccountTests`) leave it for the
+  - Tests that name their own database (`MariaDbTests`, `MariaDbCopyTests` (gone in R4), `MariaDbStartupTests`, one in `UserAccountTests`) leave it for the
     container's end, as before.
 
 - Before the work (v0.2.345, on the owner's PC): 1526 passed in 52 s on SQLite; 1542 passed in 101 s on MariaDB 11.4.

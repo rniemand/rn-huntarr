@@ -62,12 +62,13 @@ public sealed class DatabaseConfig
     /// Brings the database to the current schema (DB-04), after waiting for the server (DB-03) and creating the database if it's missing.
     /// Stops when it is empty while an older version's data is in CONFIG_DIR (DB-17). Seeding is left to the caller.
     /// </summary>
-    /// <param name="applyRestore">OPS-14: once the tables are there.</param>
+    /// <param name="applyRestore">OPS-14: before anything looks at the tables, as a restore that was cut short leaves only some.</param>
     /// <param name="beforeUpdate">OPS-15: when the tables of an existing install are about to change.</param>
     public void Migrate(HuntarrDb db, ILogger log, Action? applyRestore = null, Action? beforeUpdate = null)
     {
         WaitForServer(_maria, TimeSpan.FromSeconds(60), log);
         EnsureDatabase(_maria);
+        applyRestore?.Invoke();
         var existing = db.Database.GetAppliedMigrations().Any();
         // Seed always adds that row; without it, a copy by the last SQLite version failed after it made the tables.
         if (HasSqliteFile(_configDir) && !(existing && db.GeneralSettings.Any())) throw new DatabaseConfigException(MoveOver(_configDir, _maria.Database));
@@ -78,7 +79,6 @@ public sealed class DatabaseConfig
             db.Database.Migrate();
         }
         log.LogInformation("Using {Database}", Describe());
-        applyRestore?.Invoke();
     }
 
     /// <summary>DB-03: the server may start alongside RnHuntarr (one compose file). Wrong credentials fail at once.</summary>
