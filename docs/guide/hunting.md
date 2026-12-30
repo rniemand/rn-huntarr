@@ -65,6 +65,7 @@ instance:
 
 - pause or resume hunting;
 - change the hourly search cap, and put it back;
+- [limit SABnzbd's speed](downloads.md), and lift the limit;
 - [back up](installation.md#updating-and-backups) RnHuntarr itself.
 
 Times use the container's `TZ`. A History tab shows what ran.

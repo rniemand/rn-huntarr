@@ -68,7 +68,8 @@ public sealed class DatabaseConfig
     /// the database if it's missing, then copying rn-huntarr.db into it while it is empty (DB-07). Seeding is left to the
     /// caller: seeded rows would make the database look in use.
     /// </summary>
-    public void Migrate(HuntarrDb db, ILogger log)
+    /// <param name="applyRestore">OPS-14: MariaDB only, once the tables are there.</param>
+    public void Migrate(HuntarrDb db, ILogger log, Action? applyRestore = null)
     {
         if (_maria is { } m)
         {
@@ -78,6 +79,7 @@ public sealed class DatabaseConfig
         // Migrate() takes a lock in the database and compares the whole model even when there is nothing to do; the tests do the comparing.
         if (db.Database.GetPendingMigrations().Any()) db.Database.Migrate();
         log.LogInformation("Using {Database}", Describe());
+        if (IsMariaDb) applyRestore?.Invoke();
         if (!IsMariaDb || !File.Exists(SqlitePath)) return;
         if (SqliteImport.IsEmpty(db)) SqliteImport.Copy(SqlitePath, db, log);
         else log.LogInformation("MariaDB already holds RnHuntarr's data, so {File} is not used.", SqlitePath); // DB-10

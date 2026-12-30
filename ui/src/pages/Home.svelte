@@ -165,6 +165,28 @@
     const { items } = await get<{ items: EncodeJob[] }>('/api/encoding/history?status=failed&size=100');
     failedJobs = items.filter((j) => j.finished_at && Date.now() - Date.parse(j.finished_at) < 86_400_000).length;
   }
+  // OPS-15: read once a page visit
+  const backupKey = 'rn-huntarr.home.no-backup-reminder';
+  let unsaved = $state(false);
+  let askBackup = $state(false);
+  let restoreProblem = $state(''); // OPS-14
+  get<{ action: string; enabled: boolean }[]>('/api/schedules')
+    .then((all) => (unsaved = !localStorage.getItem(backupKey) && !all.some((s) => s.action === 'backup' && s.enabled))).catch(() => {});
+  get<{ restore_problem: string | null }>('/api/system/info').then((i) => (restoreProblem = i.restore_problem ?? '')).catch(() => {});
+  function noBackups() {
+    localStorage.setItem(backupKey, 'off');
+    unsaved = askBackup = false;
+  }
+  async function backUpNightly(e: SubmitEvent) {
+    e.preventDefault();
+    try {
+      await post('/api/schedules', { hour: 3, minute: 0, days: [], action: 'backup', target: 'global' });
+      unsaved = askBackup = false;
+      toast('RnHuntarr is backed up every night at 03:00.');
+    } catch (err) {
+      toast(message(err), false);
+    }
+  }
   const loadProwlarr = () => get<typeof prowlarr>('/api/prowlarr/status').then((s) => (prowlarr = s)).catch(() => {});
 
   async function load() {
@@ -366,6 +388,8 @@
     }
     if (failedJobs)
       out.push({ key: 'encodes', tone: 'bad', text: `${plural(failedJobs, 'job')} failed in the last day`, open: () => navigate('/jobs?enc=history&status=failed') });
+    if (restoreProblem) out.push({ key: 'restore', tone: 'bad', text: `The backup wasn't restored: ${restoreProblem}`, open: () => navigate('/settings') });
+    if (unsaved && hasRun) out.push({ key: 'backup', tone: 'warn', text: 'RnHuntarr isn\'t backed up', open: () => (askBackup = true) });
     return out;
   });
 </script>
@@ -437,7 +461,7 @@
   {#if shown === 'history'}
     <History />
   {:else if shown === 'sabnzbd'}
-    {#if sabPrimary}{#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} />{/key}{/if}
+    {#if sabPrimary}{#key sabPrimary.id}<SabnzbdQueue instance={sabPrimary} onchange={loadSab} />{/key}{/if}
   {:else if shown === 'profilarr'}
     {#if profilarr?.configured}
       {#if profilarr.databases?.length || profilarr.arrs?.length}
@@ -675,6 +699,17 @@
     <div class="actions">
       <button type="button" onclick={() => (resetting = null)}>Cancel</button>
       <button class="danger">Reset</button>
+    </div>
+  </form>
+</Modal>
+
+<Modal bind:open={askBackup} title="Back up RnHuntarr">
+  <form onsubmit={backUpNightly}>
+    <p>No automatic backup is on. If RnHuntarr's data is lost, so are your settings, accounts, playlists and history.</p>
+    <p class="muted small">A backup is made every night at 03:00 in the <code>backups</code> folder of RnHuntarr's config folder, and the last 7 are kept. For another time, use <a href="/scheduling">Scheduling</a>.</p>
+    <div class="actions">
+      <button type="button" onclick={noBackups}>Don't remind me</button>
+      <button class="primary">Back up every night</button>
     </div>
   </form>
 </Modal>

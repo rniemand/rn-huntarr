@@ -31,7 +31,7 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
 
     public static readonly BackgroundJob[] All =
     [
-        new(Schedules, "Schedules", "Pauses and resumes hunting, changes hourly caps and saves backups at the times you set.", Scheduler.Interval),
+        new(Schedules, "Schedules", "Pauses and resumes hunting, changes hourly caps and SABnzbd's speed limit, and saves backups at the times you set.", Scheduler.Interval),
         new(History, "Changes in Sonarr, Radarr and Lidarr", "Reads what they imported, deleted or renamed, to keep the library current and encode new imports.", HistoryWatcher.Interval),
         new(Notices, "New media notifications", "Sends the \"ready to watch\" messages and the weekly summary when they are due.", MediaNotices.Interval),
         new(Health, "App health", "Asks every connected app for its problems and disk space.", HealthMonitor.Interval, "HEALTH_BACKGROUND"),

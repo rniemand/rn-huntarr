@@ -6,6 +6,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using RnHuntarr.Data;
 
@@ -140,6 +141,65 @@ public sealed class MariaDbCopyTests : IDisposable
                 MariaDbTests.AssertSame(type, from[i], saved[i]);
                 MariaDbTests.AssertSame(type, from[i], to[i]);
             }
+        }
+    }
+
+    [MariaDbFact] // OPS-14
+    public async Task A_backup_is_restored_from_the_page_or_changes_nothing()
+    {
+        var (_, connection) = await Config("restore");
+        Dictionary<string, string> settings = new() { ["DB_ENGINE"] = "mariadb", ["DB_CONNECTION_STRING"] = connection };
+        var jar = new CookieContainer();
+        async Task<string> Instances(HttpClient http) => await http.GetStringAsync("/api/status");
+        static async Task Add(HttpClient http, string name) => (await http.PostAsJsonAsync("/api/apps/sonarr/instances", new { name, enabled = false })).EnsureSuccessStatusCode();
+        static async Task<byte[]> Restore(TestApp app, HttpClient http, byte[] zip)
+        {
+            using var response = await http.PostAsync("/api/system/restore", new ByteArrayContent(zip));
+            Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync());
+            var stopping = app.Services.GetRequiredService<Microsoft.Extensions.Hosting.IHostApplicationLifetime>().ApplicationStopping;
+            Assert.True(SpinWait.SpinUntil(() => stopping.IsCancellationRequested, TimeSpan.FromSeconds(10)));
+            return zip;
+        }
+        byte[] zip;
+        string dir;
+        await using (var app = new TestApp(settings: settings) { MakesOwnKey = true, KeepConfigDir = true })
+        {
+            dir = app.ConfigDir;
+            var http = app.Api(jar: jar);
+            await Add(http, "Backed up");
+            zip = await http.GetByteArrayAsync("/api/system/backup");
+            await Add(http, "Added later");
+            await File.WriteAllTextAsync(Path.Combine(dir, "data-protection", "key-of-now.xml"), "<key/>");
+            await Restore(app, http, zip);
+        }
+
+        await using (var app = new TestApp(settings: settings, configDir: dir) { MakesOwnKey = true, KeepConfigDir = true })
+        {
+            var http = app.Api(signIn: false, jar); // the keys came along
+            Assert.Contains("Backed up", await Instances(http));
+            Assert.DoesNotContain("Added later", await Instances(http));
+            Assert.Null(JsonNode.Parse(await http.GetStringAsync("/api/system/info"))!["restore_problem"]);
+            Assert.False(File.Exists(Path.Combine(dir, "data-protection", "key-of-now.xml")));
+            Assert.Empty(Directory.GetDirectories(dir, "restore-*"));
+            Assert.Single(Directory.GetFiles(Path.Combine(dir, "backups"), "before-restore-*.zip"));
+            await Add(http, "After the restore"); // ids go on after the restored ones
+            await Restore(app, http, zip);
+        }
+
+        // it can't be read any more by the time it starts, in the last table
+        using (var pending = new SqliteConnection($"Data Source={Path.Combine(dir, "restore-pending", "rn-huntarr.db")};Pooling=False"))
+        {
+            pending.Open();
+            using var spoil = pending.CreateCommand();
+            spoil.CommandText = "UPDATE \"user\" SET created_at = 'not a date'";
+            Assert.Equal(1, spoil.ExecuteNonQuery());
+        }
+        await using (var app = new TestApp(settings: settings, configDir: dir) { MakesOwnKey = true })
+        {
+            var http = app.Api(signIn: false, jar);
+            Assert.Contains("After the restore", await Instances(http));
+            Assert.Contains("Nothing in MariaDB was changed.", JsonNode.Parse(await http.GetStringAsync("/api/system/info"))!["restore_problem"]!.GetValue<string>());
+            Assert.Empty(Directory.GetDirectories(dir, "restore-*"));
         }
     }
 

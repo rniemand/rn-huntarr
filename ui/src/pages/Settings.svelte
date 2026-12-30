@@ -32,7 +32,7 @@
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
-  interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number; database: 'sqlite' | 'mariadb' }
+  interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number; database: 'sqlite' | 'mariadb'; restore_problem: string | null }
 
   get<EncodingStatus>('/api/encoding/status').then((s) => (encodingStatus = s)).catch(() => {});
 
@@ -358,13 +358,9 @@
           <p class="muted small">A zip of the database (settings, accounts, history, playlists) and the keys that keep you signed in. Media, covers and logs aren't in it.</p>
           <p class="warning small">Keep it private: it holds the API keys and passwords of your apps.</p>
           <div class="actions"><IconButton labelled icon={saveFile} text="Download backup" label="Download a backup of RnHuntarr's database and keys" href="/api/system/backup" />
-            {#if info.database !== 'mariadb'}
-              <button type="button" onclick={() => backupInput?.click()}>Restore backup</button>
-              <input type="file" accept=".zip,application/zip" hidden aria-label="Backup to restore" bind:this={backupInput} onchange={pickBackup} />
-            {/if}</div>
-          {#if info.database === 'mariadb'}
-            <p class="muted small">To put a backup back into MariaDB, see <a href="https://github.com/rniemand/rn-huntarr/blob/main/docs/guide/mariadb.md#backups" target="_blank" rel="noopener noreferrer">the guide</a>.</p>
-          {/if}
+            <button type="button" onclick={() => backupInput?.click()}>Restore backup</button>
+            <input type="file" accept=".zip,application/zip" hidden aria-label="Backup to restore" bind:this={backupInput} onchange={pickBackup} /></div>
+          {#if info.restore_problem}<p class="error small" role="alert">The backup wasn't restored: {info.restore_problem}</p>{/if}<!-- OPS-14 -->
           <p class="muted small">For automatic backups, add a schedule in <a href="/scheduling">Scheduling</a>.</p>
           {#if savedError}<LoadError small text={`Can't list the saved backups: ${savedError}`} retry={loadSaved} />{/if}
           {#if savedBackups.length}
@@ -381,7 +377,7 @@
                       <td data-label="Size">{bytes(b.size)}</td>
                       <td><div class="actions">
                         <IconButton plain icon={saveFile} text="Download" label={`Download ${b.name}`} href={`/api/system/backups/${encodeURIComponent(b.name)}`} />
-                        {#if info.database !== 'mariadb'}<button type="button" aria-label={`Restore ${b.name}`} onclick={() => { restoreError = ''; backupFile = b; }}>Restore</button>{/if}
+                        <button type="button" aria-label={`Restore ${b.name}`} onclick={() => { restoreError = ''; backupFile = b; }}>Restore</button>
                         <button type="button" class="danger" aria-label={`Delete ${b.name}`} onclick={() => { deleteBackupError = ''; deletingBackup = b; }}>Delete</button>
                       </div></td>
                     </tr>
@@ -640,7 +636,7 @@
   <form onsubmit={restoreBackup}>
     {#if restoring === 'restarting'}
       <p role="status">Restoring. RnHuntarr is restarting, and this page reloads when it's back.</p>
-      <p class="muted small">If it doesn't come back within a minute, start RnHuntarr yourself.</p>
+      <p class="muted small">{info?.database === 'mariadb' ? 'A lot of data can take some minutes to go into MariaDB. If RnHuntarr stays away' : "If it doesn't come back within a minute"}, start RnHuntarr yourself.</p>
     {:else}
       <p>Replace everything in RnHuntarr with <strong>{backupFile?.name}</strong> ({bytes(backupFile?.size ?? 0)})?</p>
       <p class="muted small">Settings, accounts, history and playlists go back to that backup, and you may have to sign in with its password.

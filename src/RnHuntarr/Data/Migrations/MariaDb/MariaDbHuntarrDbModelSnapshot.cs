@@ -2444,6 +2444,18 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("primary");
 
+                    b.Property<int>("SlowedFromKb")
+                        .HasColumnType("int")
+                        .HasColumnName("slowed_from_kb");
+
+                    b.Property<int?>("SlowedToKb")
+                        .HasColumnType("int")
+                        .HasColumnName("slowed_to_kb");
+
+                    b.Property<int>("WatchingLimitKb")
+                        .HasColumnType("int")
+                        .HasColumnName("watching_limit_kb");
+
                     b.HasKey("Id");
 
                     b.ToTable("sabnzbd_instances", (string)null);

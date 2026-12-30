@@ -112,8 +112,6 @@ public static partial class Backup
     public static async Task<IResult> Restore(string? name, HttpContext ctx, DatabaseConfig database, AppPaths paths, TimeProvider clock,
         IHostApplicationLifetime lifetime, ILoggerFactory logs)
     {
-        if (database.Engine != DatabaseConfig.Sqlite)
-            return Results.Json(new { error = "RnHuntarr's data is in MariaDB. The guide says how to restore a backup into it." }, statusCode: StatusCodes.Status409Conflict);
         var saved = name is null ? null : Find(paths, name);
         if (name is not null && saved is null) return Gone();
         var log = logs.CreateLogger("RnHuntarr.Backup");
@@ -127,6 +125,12 @@ public static partial class Backup
                 await using (var file = File.Create(upload)) await ctx.Request.Body.CopyToAsync(file, ctx.RequestAborted);
             if (Unpack(saved ?? upload, staged) is { } problem) return Results.Json(new { error = problem }, statusCode: StatusCodes.Status400BadRequest);
             File.Delete(upload);
+            if (database.IsMariaDb)
+            {
+                using var maria = database.OpenMariaDb();
+                try { SqliteImport.Check(Path.Combine(staged, "rn-huntarr.db"), maria); } // OPS-14: said now, not at the next start
+                catch (DatabaseConfigException e) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest); }
+            }
 
             var before = $"before-restore-{SystemEndpoints.Version.Split('+')[0]}-{clock.GetLocalNow():yyyy-MM-dd-HHmmss}.zip";
             SaveAs(Folder(paths), before, database, paths);
@@ -137,10 +141,11 @@ public static partial class Backup
             ctx.Response.OnCompleted(() => { lifetime.StopApplication(); return Task.CompletedTask; });
             return Results.Ok(new { saved = before });
         }
-        catch (Exception e) when (!ctx.RequestAborted.IsCancellationRequested && e is IOException or UnauthorizedAccessException or SqliteException)
+        catch (Exception e) when (!ctx.RequestAborted.IsCancellationRequested && !DatabaseOutage.Is(e) // DB-14: that has its own answer
+            && e is IOException or UnauthorizedAccessException or System.Data.Common.DbException or DbUpdateException or InvalidOperationException)
         {
             log.LogWarning(e, "Restoring a backup failed");
-            return Results.Json(new { error = $"The restore failed, and nothing was changed: {e.Message}" }, statusCode: StatusCodes.Status500InternalServerError);
+            return Results.Json(new { error = $"The restore failed, and nothing was changed: {Logging.Redact(e.Message)}" }, statusCode: StatusCodes.Status500InternalServerError);
         }
         finally
         {
@@ -188,7 +193,7 @@ public static partial class Backup
     /// </summary>
     public static bool ApplyRestore(string configDir)
     {
-        foreach (var left in Directory.EnumerateDirectories(configDir, Unfinished + "*").ToList()) Directory.Delete(left, recursive: true);
+        ClearUnfinished(configDir);
         var pending = Path.Combine(configDir, Pending);
         if (!Directory.Exists(pending)) return false;
         var (newDb, db) = (Path.Combine(pending, "rn-huntarr.db"), Path.Combine(configDir, "rn-huntarr.db"));
@@ -198,14 +203,49 @@ public static partial class Backup
             File.Delete(db + "-shm");
             File.Move(newDb, db, overwrite: true);
         }
+        TakeKeys(pending, configDir);
+        Directory.Delete(pending, recursive: true);
+        return true;
+    }
+
+    /// <summary>
+    /// OPS-14: the same on MariaDB, whose tables are filled from the backup in one transaction, once they are there and before anything reads
+    /// the data or the keys. A start cut short here does it again. Returns why it couldn't be done (all is as it was then), or null.
+    /// </summary>
+    public static string? ApplyRestore(HuntarrDb db, string configDir, ILogger log)
+    {
+        ClearUnfinished(configDir);
+        var pending = Path.Combine(configDir, Pending);
+        if (!Directory.Exists(pending)) return null;
+        string? problem = null;
+        try
+        {
+            if (File.Exists(Path.Combine(pending, "rn-huntarr.db"))) SqliteImport.Copy(Path.Combine(pending, "rn-huntarr.db"), db, log, replace: true);
+            TakeKeys(pending, configDir);
+            log.LogWarning("Restored the backup into MariaDB");
+        }
+        catch (DatabaseConfigException e)
+        {
+            problem = e.Message;
+            log.LogError("The backup wasn't restored: {Problem}", problem);
+        }
+        Directory.Delete(pending, recursive: true); // also when it failed: it would at every start
+        return problem;
+    }
+
+    private static void ClearUnfinished(string configDir)
+    {
+        foreach (var left in Directory.EnumerateDirectories(configDir, Unfinished + "*").ToList()) Directory.Delete(left, recursive: true);
+    }
+
+    private static void TakeKeys(string pending, string configDir)
+    {
         var (newKeys, keys) = (Path.Combine(pending, "data-protection"), Path.Combine(configDir, "data-protection"));
         if (Directory.Exists(newKeys))
         {
             if (Directory.Exists(keys)) Directory.Delete(keys, recursive: true);
             Directory.Move(newKeys, keys);
         }
-        Directory.Delete(pending, recursive: true);
-        return true;
     }
 
     [GeneratedRegex(@"^rn-huntarr-\d+\.\d+\.\d+-(\d{4}-\d\d-\d\d-\d{4})\.zip$")]

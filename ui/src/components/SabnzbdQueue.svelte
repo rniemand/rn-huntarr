@@ -2,7 +2,7 @@
   import HealthBadge from './HealthBadge.svelte';
   import { untrack } from 'svelte';
   import { get, post, put, message } from '../lib/api';
-  import { bytes, isBadLabel, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
+  import { bytes, isBadLabel, limitChoices, speed, type SabInstance, type SabQueueResult, type SabStats, type SabStatsResult, type SabHistoryResult, type DailyLimit, type SabItem } from '../lib/sabnzbd';
   import IconButton from './IconButton.svelte';
   import Modal from './Modal.svelte';
   import LoadError from './LoadError.svelte';
@@ -21,7 +21,7 @@
   import { formatCount } from '../lib/count';
 
   // SAB-02..04, SAB-06: the queue of one saved instance, polled every 3 s while the card is on screen.
-  let { instance }: { instance: SabInstance } = $props();
+  let { instance, onchange }: { instance: SabInstance; onchange: () => unknown } = $props();
 
   let result = $state<SabQueueResult | null>(null);
   let busy = $state(false);
@@ -146,8 +146,15 @@
   }
 
   // SAB-26: what SABnzbd has now may not be listed here
-  const limitOptions = $derived([...new Set([1, 2, 5, 10, 20, 50, 100].map((mb) => mb * 1024).concat(result?.queue?.limit_kb || []))].sort((a, b) => a - b));
+  const listed = (now = 0) => [...new Set(limitChoices.concat(now || []))].sort((a, b) => a - b);
+  const limitOptions = $derived(listed(result?.queue?.limit_kb));
   const setLimit = (kb: string) => run(() => post(`/api/sabnzbd/instances/${instance.id}/speed-limit?kb=${Math.round(Number(kb))}`));
+
+  // SAB-27
+  const setWatching = (kb: string) => run(async () => {
+    await put(`/api/sabnzbd/instances/${instance.id}`, { watching_limit_kb: Number(kb) });
+    await onchange();
+  });
 
   // SAB-19: the download speed card folds to its heading.
   const speedKey = 'rn-huntarr.home.sab-speed-collapsed';
@@ -344,6 +351,12 @@
           {#each limitOptions as kb (kb)}<option value={String(kb)}>{speed(kb)}</option>{/each}
         </select>
       </label>
+      <label class="inline small" title="Slows SABnzbd down while anyone watches a video in RnHuntarr">While watching
+        <select disabled={busy} bind:value={() => String(instance.watching_limit_kb ?? 0), (kb) => void setWatching(kb)}>
+          <option value="0">No change</option>
+          {#each listed(instance.watching_limit_kb) as kb (kb)}<option value={String(kb)}>{speed(kb)}</option>{/each}
+        </select>
+      </label>
     {/if}
     <label class="inline small">Refresh every
       <select value={String(seconds)} onchange={setSpeed}>
@@ -354,6 +367,7 @@
   </header>
   {#if !speedCollapsed}
   {#if result && queue}<SabnzbdSpeed samples={result.speeds} />{/if}
+  {#if instance.slowed}<p class="muted small">Slowed down while someone is watching. The limit from before comes back about two minutes after.</p>{/if}
   {#if limit && limit.limit_gb > 0 && limit.downloaded !== null}
     <div class="cap small daily-limit">
       <span>

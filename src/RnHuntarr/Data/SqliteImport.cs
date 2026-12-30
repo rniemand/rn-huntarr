@@ -19,7 +19,8 @@ public static class SqliteImport
     public static bool IsEmpty(DbContext db) => Tables(db).All(t => Count(db, t) == 0);
 
     /// <summary>Copies <paramref name="sqlitePath"/> into <paramref name="target"/>; throws (with nothing committed) when it can't.</summary>
-    public static void Copy(string sqlitePath, HuntarrDb target, ILogger log)
+    /// <param name="replace">OPS-14: what is in <paramref name="target"/> goes, in the same transaction.</param>
+    public static void Copy(string sqlitePath, HuntarrDb target, ILogger log, bool replace = false)
     {
         var watch = Stopwatch.StartNew();
         var source = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={sqlitePath}").Options);
@@ -32,10 +33,12 @@ public static class SqliteImport
             log.LogInformation("Copying {Source} into MariaDB…", sqlitePath);
             var rows = 0L;
             target.ChangeTracker.AutoDetectChangesEnabled = false;
+            if (replace) target.Database.SetCommandTimeout(TimeSpan.FromMinutes(30)); // emptying a big table takes longer than a query may
             using var transaction = target.Database.BeginTransaction();
             foreach (var type in Tables(target))
             {
                 table = type.GetTableName();
+                if (replace) EmptyOf.MakeGenericMethod(type.ClrType).Invoke(null, [target]);
                 var copied = (long)CopyOf.MakeGenericMethod(type.ClrType).Invoke(null, [source, target, type])!;
                 var count = Count(target, type);
                 if (count != copied)
@@ -51,15 +54,23 @@ public static class SqliteImport
         {
             var at = table is null ? "" : $" at table {table}";
             throw new DatabaseConfigException($"Copying {Path.GetFileName(sqlitePath)} into MariaDB failed{at}: {Logging.Redact(Innermost(e).Message)} "
-                + "Nothing was kept in MariaDB; the next start tries again.");
+                + (replace ? "Nothing in MariaDB was changed." : "Nothing was kept in MariaDB; the next start tries again."));
         }
         finally
         {
             target.ChangeTracker.Clear();
             target.ChangeTracker.AutoDetectChangesEnabled = true;
+            if (replace) target.Database.SetCommandTimeout((int?)null);
             source.Dispose();
             SqliteConnection.ClearAllPools(); // don't hold the file open
         }
+    }
+
+    /// <summary>OPS-14: throws, as <see cref="Copy"/> would, when a value in the file doesn't fit MariaDB.</summary>
+    public static void Check(string sqlitePath, HuntarrDb target)
+    {
+        using var source = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={sqlitePath};Pooling=False").Options);
+        TooLong(source, target);
     }
 
     /// <summary>OPS-13: the other way, for a backup: every row of <paramref name="source"/>, as of one moment, into a new SQLite file.</summary>
@@ -104,9 +115,11 @@ public static class SqliteImport
     }
 
     private static readonly MethodInfo CopyOf = typeof(SqliteImport).GetMethod(nameof(CopyTable), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo EmptyOf = typeof(SqliteImport).GetMethod(nameof(EmptyTable), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo CountOf = typeof(SqliteImport).GetMethod(nameof(CountTable), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     private static long Count(DbContext db, IEntityType type) => (long)CountOf.MakeGenericMethod(type.ClrType).Invoke(null, [db])!;
+    private static int EmptyTable<T>(DbContext db) where T : class => db.Set<T>().ExecuteDelete();
     private static long CountTable<T>(DbContext db) where T : class => db.Set<T>().LongCount();
 
     /// <summary>One table, a page at a time in key order, ids and all.</summary>

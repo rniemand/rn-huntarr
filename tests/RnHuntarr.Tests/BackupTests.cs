@@ -318,12 +318,15 @@ public sealed class BackupTests
     {
         var maria = DatabaseConfig.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
             { ["DB_ENGINE"] = "mariadb", ["DB_CONNECTION_STRING"] = "Server=127.0.0.1;Port=1;Database=x;User=x;Password=x" }).Build(), ".");
+        byte[] zip;
+        await using (var other = new TestApp(settings: Sqlite)) zip = await other.Api().GetByteArrayAsync("/api/system/backup");
         await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton(maria)), settings: Sqlite);
 
         using var response = await app.Api().GetAsync("/api/system/backup");
 
         Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode); // OPS-13, DB-14
-        Assert.Equal(HttpStatusCode.Conflict, (await Restore(app.Api(), [])).Status);
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, (await Restore(app.Api(), zip)).Status);
+        Assert.Empty(Directory.GetDirectories(app.ConfigDir, "restore-*"));
         Assert.Equal(("error", "The backup failed: RnHuntarr can't reach its database."), Backup.Save(maria, new AppPaths(app.ConfigDir), TimeProvider.System));
         Assert.Empty(Directory.GetFiles(Path.Combine(app.ConfigDir, "backups")));
     }

@@ -19,7 +19,6 @@ var configDir = builder.Configuration["CONFIG_DIR"]
     ?? (builder.Environment.IsDevelopment() ? "config" : "/config");
 configDir = Path.GetFullPath(configDir, builder.Environment.ContentRootPath);
 Directory.CreateDirectory(configDir);
-var restored = Backup.ApplyRestore(configDir); // OPS-10: before the database and keys are opened
 
 var port = builder.Configuration.GetValue("PORT", 9705);
 builder.WebHost.UseUrls($"http://*:{port}");
@@ -37,6 +36,7 @@ builder.Services.AddSingleton(new RnHuntarr.Transcode.EncodePaths(Path.GetFullPa
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
 var database = DatabaseConfig.From(builder.Configuration, configDir); // DB-01/02: SQLite unless DB_ENGINE=mariadb
+var restored = !database.IsMariaDb && Backup.ApplyRestore(configDir); // OPS-10: before the database and keys are opened
 database.Register(builder.Services);
 builder.Services.AddSingleton<SettingsChanged>();
 Auth.Register(builder.Services, configDir);
@@ -69,6 +69,7 @@ builder.Services.AddSingleton<SystemLoad>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SystemLoad>());
 builder.Services.AddSingleton<SabnzbdSpeedHistory>(); // SAB-15
 builder.Services.AddHostedService(sp => sp.GetRequiredService<SabnzbdSpeedHistory>());
+builder.Services.AddHostedService<SabnzbdLimits>(); // SAB-27
 builder.Services.AddSingleton<RnHuntarr.Engine.Scheduler>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Engine.Scheduler>());
 builder.Services.AddSingleton<RnHuntarr.Transcode.Ffmpeg>();
@@ -155,7 +156,7 @@ app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>(); // WATCH-12: e
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-    database.Migrate(db, app.Logger);
+    database.Migrate(db, app.Logger, applyRestore: () => app.Services.GetRequiredService<StartupInfo>().RestoreProblem = Backup.ApplyRestore(db, configDir, app.Logger)); // OPS-14: before the keys are read
     db.Seed();
     Auth.ResetIfRequested(app.Configuration, db, app.Logger);
     levelSwitch.ApplyDebugMode(db.GeneralSettings.Single().DebugMode);

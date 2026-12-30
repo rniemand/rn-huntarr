@@ -4,9 +4,13 @@ namespace RnHuntarr;
 
 public sealed record AppPaths(string ConfigDir);
 
-public sealed record StartupInfo(DateTimeOffset StartedAt);
+public sealed record StartupInfo(DateTimeOffset StartedAt)
+{
+    /// <summary>OPS-14: why the backup that was to be restored at this start wasn't.</summary>
+    public string? RestoreProblem { get; set; }
+}
 
-public sealed record SystemInfo(string Version, DateTimeOffset ServerTime, string Timezone, long UptimeSeconds, string Database);
+public sealed record SystemInfo(string Version, DateTimeOffset ServerTime, string Timezone, long UptimeSeconds, string Database, string? RestoreProblem);
 
 /// <param name="Done">How far a run is, out of <paramref name="Total"/>, where that is known (the media scan's titles, the songs without lyrics).</param>
 public sealed record BackgroundJobInfo(string Id, string Name, string Description, int EverySeconds, string? Setting, bool Enabled, bool Running,
@@ -31,7 +35,7 @@ public static class SystemEndpoints
                 TimeZoneInfo.ConvertTime(now, tz),
                 tz.Id,
                 (long)(now - startup.StartedAt).TotalSeconds,
-                database.Engine); // DB-12
+                database.Engine, startup.RestoreProblem); // DB-12
         });
 
         app.MapGet("/api/system/new-version", (NewVersion check, RnHuntarr.Data.HuntarrDb db, CancellationToken ct) => check.Get(db, ct)); // UPD-01

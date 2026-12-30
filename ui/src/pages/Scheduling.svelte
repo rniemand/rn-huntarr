@@ -10,6 +10,7 @@
   import Modal from '../components/Modal.svelte';
   import Count from '../components/Count.svelte';
   import { formatCount } from '../lib/count';
+  import { limitChoices, speed } from '../lib/sabnzbd';
 
   // SCHED-08: add/list/delete schedules, execution history; SCHED-09 server time and zone; SCHED-02 active overrides.
   interface Schedule { id: string; hour: number; minute: number; days: string[]; action: string; target: string; enabled: boolean; last_fired_on: string | null }
@@ -19,14 +20,23 @@
 
   const dayShort = (d: string) => d[0].toUpperCase() + d.slice(1, 3);
   const limits = [5, 10, 20, 30, 50, 100];
-  const actions: [string, string][] = [
-    ['pause', 'Disable hunting'],
-    ['resume', 'Enable hunting'],
-    ...limits.map((n): [string, string] => [`api-${n}`, `API limit ${formatCount(n)}`]),
-    ['restore-cap', 'Restore configured API limit'],
-    ['backup', 'Back up RnHuntarr'], // OPS-09
+  const groups: [string, [string, string][]][] = [
+    ['Hunting', [
+      ['pause', 'Disable hunting'],
+      ['resume', 'Enable hunting'],
+      ...limits.map((n): [string, string] => [`api-${n}`, `API limit ${formatCount(n)}`]),
+      ['restore-cap', 'Restore configured API limit'],
+    ]],
+    // SCHED-18
+    ['SABnzbd', [...limitChoices.map((kb): [string, string] => [`sab-limit-${kb}`, `Limit SABnzbd to ${speed(kb)}`]), ['sab-limit-0', 'Lift SABnzbd\'s limit']]],
+    ['RnHuntarr', [['backup', 'Back up RnHuntarr']]], // OPS-09
   ];
-  const actionLabel = (a: string) => actions.find(([v]) => v === a)?.[1] ?? (a.startsWith('api-') ? `API limit ${a.slice(4)}` : a);
+  const actions = groups.flatMap(([, list]) => list);
+  const isLimit = (a: string) => a.startsWith('sab-limit-');
+  const actionLabel = (a: string) => actions.find(([v]) => v === a)?.[1]
+    ?? (a.startsWith('api-') ? `API limit ${a.slice(4)}` : isLimit(a) ? `Limit SABnzbd to ${speed(Number(a.slice(10)))}` : a);
+  /** Those that aren't about hunting have nothing to pick. */
+  const hasTarget = (a: string) => a !== 'backup' && !isLimit(a);
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
   const fieldNames: Record<string, string> = { hour: 'Time', minute: 'Time', days: 'Days', action: 'Action', target: 'Applies to' };
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -56,9 +66,8 @@
   let editing = $state<Schedule | null>(null);
   let from = $state<Schedule | null>(null); // the one the form was filled from: edited, or copied (SCHED-16)
   const formTitle = $derived(editing ? 'Edit schedule' : 'Add a schedule');
-  // an API limit set outside this page (D-25: any from 1 to 500) is offered as it is
-  const formActions = $derived([...actions,
-    ...(from && !actions.some(([v]) => v === from!.action) ? [[from.action, actionLabel(from.action)]] : [])]);
+  // a limit set outside this page (D-25: any from 1 to 500) is offered as it is
+  const other = $derived(from && !actions.some(([v]) => v === from!.action) ? from.action : null);
   function openAdd() {
     if (from) [hour, minute, picked, action, target] = [(serverNow.getUTCHours() + 1) % 24, 0, [], 'pause', 'global'];
     open(null, null);
@@ -140,7 +149,7 @@
     busy = true;
     [errors, formError] = [{}, ''];
     try {
-      const body = { hour, minute, days: picked, action, target: action === 'backup' ? 'global' : target };
+      const body = { hour, minute, days: picked, action, target: hasTarget(action) ? target : 'global' };
       await (editing ? put(`/api/schedules/${editing.id}`, body) : post('/api/schedules', body));
       toast(`${editing ? 'Saved' : 'Added'}: ${actionLabel(action)} at ${pad(hour)}:${pad(minute)}.`);
       closeAdd();
@@ -220,7 +229,7 @@
                   <td class="lead">{pad(s.hour)}:{pad(s.minute)}</td>
                   <td class="primary">{dayLabel(s.days)}</td>
                   <td>{actionLabel(s.action)}</td>
-                  <td>{s.action === 'backup' ? '—' : targetLabel(s.target)}</td>
+                  <td>{hasTarget(s.action) ? targetLabel(s.target) : isLimit(s.action) ? 'SABnzbd' : '—'}</td>
                   <td data-label="Next run">{nextLabel(s)}</td>
                   <td data-label="Last run">{#if lastRun(s)}{@const r = lastRun(s)!}{when(r.timestamp)} {@render result(r)}{:else}{s.last_fired_on ?? '—'}{/if}</td>
                   <td data-label="On"><label class="check"><input type="checkbox" checked={s.enabled} onchange={() => toggle(s)} aria-label="Schedule enabled" /></label></td>
@@ -268,7 +277,7 @@
                 <tr>
                   <td>{when(r.timestamp)}</td>
                   <td>{actionLabel(r.action)}</td>
-                  <td>{r.action === 'backup' ? '—' : targetLabel(r.target)}</td>
+                  <td>{hasTarget(r.action) ? targetLabel(r.target) : isLimit(r.action) ? 'SABnzbd' : '—'}</td>
                   <td>{@render result(r)}</td>
                   <td class="full">{r.message}</td>
                 </tr>
@@ -302,10 +311,13 @@
       </label>
       <label>Action
         <select bind:value={action}>
-          {#each formActions as [value, label] (value)}<option {value}>{label}</option>{/each}
+          {#each groups as [name, list] (name)}
+            <optgroup label={name}>{#each list as [value, label] (value)}<option {value}>{label}</option>{/each}</optgroup>
+          {/each}
+          {#if other}<option value={other}>{actionLabel(other)}</option>{/if}
         </select>
       </label>
-      {#if action !== 'backup'}<label>Applies to
+      {#if hasTarget(action)}<label>Applies to
         <select bind:value={target}>
           <option value="global">All instances</option>
           {#if configuredApps.length > 0}
@@ -322,6 +334,8 @@
     </div>
     {#if action === 'backup'}
       <p class="muted small">Saved in the <code>backups</code> folder of RnHuntarr's config folder; the last 7 are kept. Keep them private: they hold the API keys and passwords of your apps.</p>
+    {:else if isLimit(action)}
+      <p class="muted small">For every SABnzbd that is on. It stays until another schedule, or you on Home, change it, or SABnzbd restarts.</p>
     {/if}
     <fieldset class="days">
       <legend>Days <span class="muted">(none = every day)</span></legend>

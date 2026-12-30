@@ -42,7 +42,11 @@ history, the library cache), all or nothing, before it starts. From then on it u
 **Settings → General → Download backup** and the **Back up RnHuntarr** schedule work as they do without MariaDB: a zip with
 all of RnHuntarr's data as an `rn-huntarr.db`, and the keys that keep you signed in.
 
-To put one back into MariaDB:
+To put one back, use **Restore backup** there, or **Restore** at a saved one. Any RnHuntarr backup works, also one made without MariaDB.
+RnHuntarr stops, and replaces everything in its MariaDB database as it starts again; with a lot of data that takes some minutes. If it
+fails, nothing is changed, and Home says why. Your data from before is saved in `./config/backups` first.
+
+If RnHuntarr doesn't start, restore by hand:
 
 1. Stop RnHuntarr.
 2. In `./config`, move `rn-huntarr.db`, `rn-huntarr.db-wal` and `rn-huntarr.db-shm` away if they are there, then unzip the backup into it.

@@ -2,6 +2,10 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.334', date: '2026-12-30', title: 'Smooth videos while downloading', text: 'Choose While watching on SABnzbd’s Download speed card, and it slows down while anyone watches.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.334', date: '2026-12-30', title: 'Full speed at night', text: 'Schedules can limit SABnzbd’s speed, and lift the limit again.', link: ['/scheduling', 'Scheduling'], admin: true },
+  { version: '0.2.334', date: '2026-12-30', title: 'Backups in one click', text: 'Home tells you when RnHuntarr isn’t backed up, and can do it every night.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.334', date: '2026-12-30', title: 'Restore with MariaDB', text: 'Put a backup back right from the Settings page.', link: ['/settings', 'Settings'], admin: true },
   { version: '0.2.333', date: '2026-12-30', title: 'Your plays on ListenBrainz', text: 'Connect your account, and the songs you play here show up there.', link: ['/user', 'Account'] },
   { version: '0.2.333', date: '2026-12-30', title: 'Never lose your place', text: 'If RnHuntarr goes away while you watch, your place is saved once it is back.' },
   { version: '0.2.333', date: '2026-12-30', title: 'Ask for it in 4K', text: 'With more than one Radarr or Sonarr, choose which one to ask.', link: ['/media/requests', 'Requests'] },

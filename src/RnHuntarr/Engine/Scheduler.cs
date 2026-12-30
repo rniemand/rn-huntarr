@@ -109,6 +109,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         var backup = schedule.Action == "backup";
         var (status, message) = backup
             ? Backup.Save(services.GetRequiredService<DatabaseConfig>(), services.GetRequiredService<AppPaths>(), clock)
+            : ParseSpeedLimit(schedule.Action) is { } kb ? await Sabnzbd.SabnzbdLimits.Schedule(db, services.GetRequiredService<IHttpClientFactory>(), clock, kb, ct)
             : Apply(db, schedule.Action, schedule.Target);
         if (missed is { } due) message += $" It was due at {due:yyyy-MM-dd HH:mm}, when RnHuntarr wasn't running.";
         if (backup && status == "error") services.GetRequiredService<Notify.NotifyRules>().BackupFailed(message); // before the save below: a full disk fails that too
@@ -128,7 +129,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
             jobs.Problem(BackgroundJobs.Schedules, message);
         }
         else log.LogInformation("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
-        if (status == "success" && !backup) changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
+        if (status == "success" && !backup && ParseSpeedLimit(schedule.Action) is null) changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
         return run;
     }
 
@@ -166,6 +167,13 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
     /// <summary><c>api-N</c> with N in 1..500 (the hourly cap range); null otherwise.</summary>
     public static int? ParseApiLimit(string action) =>
         ApiLimit().Match(action) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var n) && n is >= 1 and <= 500 ? n : null;
+
+    /// <summary>SCHED-18: <c>sab-limit-N</c>, SABnzbd's speed limit in KB/s, 0 for none; null otherwise.</summary>
+    public static int? ParseSpeedLimit(string action) =>
+        SpeedLimit().Match(action) is { Success: true } m && int.TryParse(m.Groups[1].Value, out var kb) && SabnzbdInstance.IsLimit(kb) ? kb : null;
+
+    [GeneratedRegex(@"^sab-limit-(0|[1-9]\d{2,7})\z")]
+    private static partial Regex SpeedLimit();
 
     [GeneratedRegex(@"^api-([1-9]\d{0,2})$")]
     private static partial Regex ApiLimit();

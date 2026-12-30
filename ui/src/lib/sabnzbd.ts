@@ -7,6 +7,8 @@ export interface SabInstance {
   has_api_key: boolean;
   enabled: boolean;
   primary: boolean; // SAB-06: shown on Home; set via POST .../primary
+  watching_limit_kb?: number; // SAB-27: 0: none
+  slowed?: boolean; // SAB-27: it has that limit now
 }
 
 export interface SabItem {
@@ -65,6 +67,9 @@ export interface SabStatsResult {
   error: string | null;
   stats: SabStats | null;
 }
+
+/** SAB-26, SAB-27, SCHED-18: the speed limits to choose from, in KB/s. */
+export const limitChoices = [1, 2, 5, 10, 20, 50, 100].map((mb) => mb * 1024);
 
 /** LIMIT-03: today's SABnzbd downloads (all enabled instances) against the daily limit; 0 GB is off. */
 export interface DailyLimit { limit_gb: number; downloaded: number | null; reached: boolean; resumes_at: string | null; error: string | null }

@@ -84,7 +84,7 @@ docker compose pull && docker compose up -d
 Database changes are applied on start, and an older version can't read a newer database. **Back up first** if you may want
 to go back: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
 
-For automatic backups, add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
+For automatic backups, press **RnHuntarr isn't backed up** on Home and then **Back up every night**, or add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
 `./config/backups`, and the last 7 are kept. To have them on another disk, mount a folder at `/config/backups`; use one of its own,
 as RnHuntarr takes ownership of everything in it. If RnHuntarr
 isn't running at that time, it makes one backup when it starts again. The page's History tab shows whether each one worked. To be told when one
@@ -104,7 +104,7 @@ If RnHuntarr doesn't start, restore by hand:
 3. Unzip the backup into `./config`.
 4. Start the version the backup was made with (its number is in the file's name) or a newer one.
 
-With MariaDB, back up its database, e.g. with `mariadb-dump`, and copy `./config`.
+With MariaDB, the steps by hand are in [its guide](mariadb.md#backups).
 
 After an update, everybody sees once **What’s new** for them, above the page. It stays under **Account → What’s new**.
 

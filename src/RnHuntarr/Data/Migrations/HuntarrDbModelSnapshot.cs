@@ -2346,6 +2346,18 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("primary");
 
+                    b.Property<int>("SlowedFromKb")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("slowed_from_kb");
+
+                    b.Property<int?>("SlowedToKb")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("slowed_to_kb");
+
+                    b.Property<int>("WatchingLimitKb")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("watching_limit_kb");
+
                     b.HasKey("Id");
 
                     b.ToTable("sabnzbd_instances", (string)null);

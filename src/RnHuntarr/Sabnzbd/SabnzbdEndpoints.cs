@@ -63,7 +63,7 @@ public static class SabnzbdEndpoints
         g.MapPut("/instances/{id:guid}", (Guid id, JsonObject body, HuntarrDb db, Json json, Health.HealthMonitor health) =>
         {
             if (db.SabnzbdInstances.Find(id) is not { } current) return Results.NotFound();
-            var errors = SettingsEndpoints.Merge(current, body, json, out var merged, m => (m.Id, m.Primary) = (id, current.Primary));
+            var errors = SettingsEndpoints.Merge(current, body, json, out var merged, m => (m.Id, m.Primary, m.SlowedToKb, m.SlowedFromKb) = (id, current.Primary, current.SlowedToKb, current.SlowedFromKb));
             if (errors.Count == 0) errors = CheckUnique(merged, db.SabnzbdInstances.Where(i => i.Id != id).ToList());
             if (errors.Count > 0) return Results.ValidationProblem(errors);
             db.Entry(current).CurrentValues.SetValues(merged);
@@ -229,7 +229,7 @@ public static class SabnzbdEndpoints
 
         // SAB-26
         g.MapPost("/instances/{id:guid}/speed-limit", (Guid id, int? kb, HuntarrDb db, IHttpClientFactory http, TimeProvider clock, ILoggerFactory logs, CancellationToken ct) =>
-            kb is not (0 or >= 100 and <= 10_000_000)
+            kb is null || !SabnzbdInstance.IsLimit(kb.Value)
                 ? Task.FromResult(Results.ValidationProblem(new Dictionary<string, string[]> { ["kb"] = ["From 100 KB/s, or 0 for no limit."] }))
                 : Act(id, db, http, clock, logs, (c, ct) => c.SetSpeedLimit(kb.Value, ct), kb == 0 ? "lifted the speed limit" : $"limited the speed to {kb} KB/s", ct));
 
