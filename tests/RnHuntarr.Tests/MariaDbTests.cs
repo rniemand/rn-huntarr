@@ -6,22 +6,10 @@ using Testcontainers.MariaDb;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>Runs only with RNH_MARIADB=1: needs Docker. RNH_MARIADB_IMAGE picks the server (default mariadb:11.4).</summary>
-public sealed class MariaDbFactAttribute : FactAttribute
-{
-    public MariaDbFactAttribute()
-    {
-        if (Environment.GetEnvironmentVariable("RNH_MARIADB") != "1") Skip = "Set RNH_MARIADB=1 to run against a MariaDB container.";
-    }
-}
-
-/// <summary><see cref="MariaDbFactAttribute"/>, with data.</summary>
-public sealed class MariaDbTheoryAttribute : TheoryAttribute
-{
-    public MariaDbTheoryAttribute() => Skip = new MariaDbFactAttribute().Skip;
-}
-
-/// <summary>One MariaDB container for the whole test run (Testcontainers' reaper removes it); each test uses its own database.</summary>
+/// <summary>
+/// One MariaDB container for the whole test run (needs Docker; Testcontainers' reaper removes it); each test uses its own
+/// database. RNH_MARIADB_IMAGE picks the server (default mariadb:11.4).
+/// </summary>
 public static class MariaDb
 {
     private static readonly Lazy<Task<MariaDbContainer>> Server = new(async () =>
@@ -30,7 +18,7 @@ public static class MariaDb
             .WithUsername("root") // creates a database per test
             .WithTmpfsMount("/var/lib/mysql") // in memory: the data lives only as long as the run
             .WithCommand(
-                "--max-connections=2000", // RNH_TEST_DB=mariadb: every TestApp keeps its own connection pool
+                "--max-connections=2000", // every TestApp keeps its own connection pool
                 // Nothing here has to survive a crash: no flushing to disk, no doublewrite, no binary log.
                 "--innodb-flush-log-at-trx-commit=0", "--innodb-doublewrite=0", "--skip-log-bin", "--innodb-buffer-pool-size=512M")
             .Build();
@@ -44,7 +32,7 @@ public static class MariaDb
 
     /// <summary>
     /// A connection string to a database of that name (not created yet: migrations create it). With
-    /// <paramref name="maxPool"/> (every TestApp on RNH_TEST_DB=mariadb), its pool stays small: hundreds of apps' idle
+    /// <paramref name="maxPool"/> (every TestApp and HuntHarness), its pool stays small: hundreds of apps' idle
     /// pools would exhaust the server. (No pooling at all exhausts Docker's port forwarding instead, and clearing pools
     /// while other tests use theirs corrupts the connector's pool list.)
     /// </summary>
@@ -142,7 +130,7 @@ public sealed class MariaDbTests
     /// P1 go/no-go: every entity round-trips through MariaDB with every property intact: unicode, the longest key values,
     /// a DateTime to the µs (still UTC), DateTimeOffset, DateOnly, TimeOnly, enums, ArrApp, the JSON lists.
     /// </summary>
-    [MariaDbFact]
+    [Fact]
     public async Task Every_entity_round_trips()
     {
         await using var db = await MariaDb.Fresh("roundtrip");
@@ -169,7 +157,7 @@ public sealed class MariaDbTests
         Assert.Equal(60, Timeout("Server=x;Database=y;Default Command Timeout=60"));
     }
 
-    [MariaDbFact] // DB-15
+    [Fact] // DB-15
     public async Task A_query_that_times_out_while_its_rows_are_read_is_named_in_the_log()
     {
         var log = new ListLogger();
@@ -185,7 +173,7 @@ public sealed class MariaDbTests
         await MariaDb.Drop(name);
     }
 
-    [MariaDbFact] // DB-15: the connector's own limit loses what it had just read, and then that query or the next on its connection waited forever
+    [Fact] // DB-15: the connector's own limit loses what it had just read, and then that query or the next on its connection waited forever
     public async Task Queries_that_time_out_end_and_leave_their_connections_usable()
     {
         var name = $"rnh_limit_{Guid.NewGuid():N}"[..40];
@@ -210,7 +198,7 @@ public sealed class MariaDbTests
         public void Dispose() { }
     }
 
-    [MariaDbFact]
+    [Fact]
     public async Task Queries_behave_as_on_SQLite()
     {
         await using var db = await MariaDb.Fresh("queries");

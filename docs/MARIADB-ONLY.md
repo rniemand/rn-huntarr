@@ -244,6 +244,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 
 **R5. One context, one migration set.**
 - §4.2, and the packages (D4).
+- `DatabaseOutageTests`: `ConfigureDbContext<HuntarrDb>` again (§9, R1).
 - `Both_contexts_have_a_migration_…` becomes one check; `Upgrading_sqlite_…` goes.
 - *Done when:* the check in §4.2 holds; a database made by `main` starts on the branch with nothing pending; and
   `dotnet ef migrations add Try --project src/RnHuntarr --output-dir Data/Migrations` gives an empty migration (delete it again).
@@ -274,7 +275,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 
 | Part | Status |
 |---|---|
-| R1 The tests run on MariaDB | todo |
+| R1 The tests run on MariaDB | done |
 | R2 `DatabaseDump` | todo |
 | R3 Only MariaDB at startup | todo |
 | R4 Backups without SQLite | todo |
@@ -290,6 +291,17 @@ branch stops with the message of DB-17, as it should.
 ## 9. Notes
 
 Newest first: what turned out differently, and test times.
+
+- **R1**: 1542 passed in 90 to 108 s, on 11.4 and on 10.11; only the three `ArrIntegrationTests` are skipped.
+  - One run at a time: a run uses about 16,000 to 17,000 sockets at its peak (Windows has 16,384 ports for outgoing connections). Two runs side by
+    side fail with "lacked sufficient buffer space". If a single run ever does, have harnesses reuse databases (§5).
+  - `DatabaseOutageTests` add their interceptor with `ConfigureDbContext<MariaDbHuntarrDb>`: on `HuntarrDb` it isn't used. R5 changes it back.
+  - `CleanupTests` never stopped its app or dropped its database: xUnit 2 doesn't call a test class's `IAsyncDisposable`.
+  - Two tests failed now and then, on races that were there before and that MariaDB's slower answers make likelier. The app is unchanged; the tests
+    no longer run into them. `Encoder.RunNext` decides whether someone watches before it waits for its turn, so a file queued in between is still
+    taken. `WakeUps.Look` doesn't check that it was the one to mark a wake-up as done, so two calls at once ring twice; only its own loop calls it.
+  - Tests that name their own database (`MariaDbTests`, `MariaDbCopyTests`, `MariaDbStartupTests`, one in `UserAccountTests`) leave it for the
+    container's end, as before.
 
 - Before the work (v0.2.345, on the owner's PC): 1526 passed in 52 s on SQLite; 1542 passed in 101 s on MariaDB 11.4.
 

@@ -72,7 +72,7 @@ public sealed class MariaDbCopyTests : IDisposable
     private static string Key(IEntityType type, object row) =>
         string.Join("|", type.FindPrimaryKey()!.Properties.Select(p => p.PropertyInfo!.GetValue(row)));
 
-    [MariaDbFact]
+    [Fact]
     public async Task Copies_every_row_of_every_table_exactly_once_and_leaves_the_file_alone()
     {
         SqliteWith(EveryTable);
@@ -110,7 +110,7 @@ public sealed class MariaDbCopyTests : IDisposable
             Assert.Equal(2503, await maria.History.CountAsync());
     }
 
-    [MariaDbFact] // OPS-13
+    [Fact] // OPS-13
     public async Task A_backup_holds_every_row_and_fills_an_empty_database_again()
     {
         SqliteWith(EveryTable);
@@ -154,7 +154,7 @@ public sealed class MariaDbCopyTests : IDisposable
         Assert.Equal(theirs, Names(sqlite)[^theirs.Count..]);
     }
 
-    [MariaDbTheory] // OPS-15
+    [Theory] // OPS-15
     [InlineData(1)]
     [InlineData(int.MaxValue)] // from the first version with MariaDB
     public async Task An_update_backs_MariaDB_up_as_it_was(int behind)
@@ -183,7 +183,7 @@ public sealed class MariaDbCopyTests : IDisposable
             (s.Id, s.Enabled, s.LastFiredOn!.Value, s.CreatedAt));
     }
 
-    [MariaDbFact] // OPS-14
+    [Fact] // OPS-14
     public async Task A_backup_is_restored_from_the_page_or_changes_nothing()
     {
         var (_, connection) = await Config("restore");
@@ -242,7 +242,7 @@ public sealed class MariaDbCopyTests : IDisposable
         }
     }
 
-    [MariaDbFact]
+    [Fact]
     public async Task An_existing_install_moves_over_with_its_account_and_settings()
     {
         string dir;
@@ -260,7 +260,7 @@ public sealed class MariaDbCopyTests : IDisposable
         Assert.Equal("mariadb", JsonNode.Parse(await api.GetStringAsync("/api/system/info"))!["database"]!.GetValue<string>());
     }
 
-    [MariaDbFact]
+    [Fact]
     public async Task A_database_already_in_use_is_left_alone()
     {
         var (config, connection) = await Config("inuse");
@@ -274,7 +274,7 @@ public sealed class MariaDbCopyTests : IDisposable
         Assert.NotEqual(42, maria.GeneralSettings.Single().HistoryRetentionDays);
     }
 
-    [MariaDbFact]
+    [Fact]
     public async Task A_value_too_long_for_MariaDB_stops_the_copy_before_it_starts()
     {
         SqliteWith(db => db.ArrCache.Add(new ArrCacheEntry { InstanceId = Guid.NewGuid(), Key = new string('k', 300) }));
@@ -287,7 +287,7 @@ public sealed class MariaDbCopyTests : IDisposable
         Assert.True(SqliteImport.IsEmpty(maria));
     }
 
-    [MariaDbFact]
+    [Fact]
     public async Task A_failure_mid_copy_keeps_nothing_and_the_next_start_copies_everything()
     {
         SqliteWith(EveryTable);

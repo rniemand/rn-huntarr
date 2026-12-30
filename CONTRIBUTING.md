@@ -49,8 +49,7 @@ For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` 
    dotnet ef migrations add <Name> --project src/RnHuntarr --context MariaDbHuntarrDb --output-dir Data/Migrations/MariaDb
    ```
 
-   A test fails if either is missing. To run the tests on MariaDB too (needs Docker), set `RNH_MARIADB=1` and
-   `RNH_TEST_DB=mariadb`.
+   A test fails if either is missing. The tests run on MariaDB, in a container they start themselves, so Docker must be running.
 6. **Check it all passes** before you open the pull request. `./scripts/check.ps1` (PowerShell) runs all of this, side by
    side where it can:
 

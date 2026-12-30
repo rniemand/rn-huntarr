@@ -36,13 +36,11 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     public FakeArr Arr { get; } = new(clock);
 
     /// <summary>
-    /// DB-13: with RNH_TEST_DB=mariadb (and RNH_MARIADB=1) every TestApp runs on MariaDB, in a database named after its
-    /// CONFIG_DIR so a restart on the same directory finds its data. A test that sets DB_ENGINE itself keeps its choice.
+    /// DB-13: every TestApp runs on MariaDB, in a database named after its CONFIG_DIR so a restart on the same directory
+    /// finds its data. A test that sets DB_ENGINE itself keeps its choice.
     /// </summary>
-    public static bool OnMariaDb => Environment.GetEnvironmentVariable("RNH_TEST_DB") == "mariadb";
-
     private string Database => "rnh_" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(ConfigDir)))[..16].ToLowerInvariant();
-    private bool UsesMariaDb => OnMariaDb && settings?.ContainsKey("DB_ENGINE") != true;
+    private bool UsesMariaDb => settings?.ContainsKey("DB_ENGINE") != true;
     public FakeHttpClientFactory Clients => field ??= new(Arr);
 
     /// <summary>
@@ -59,14 +57,6 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
         AppDomain.CurrentDomain.ProcessExit += (_, _) => File.Delete(path);
         return path;
     });
-
-    /// <summary>Fills an in-memory database with the migrated one.</summary>
-    public static void CopyMigrated(SqliteConnection memory)
-    {
-        using var source = new SqliteConnection($"Data Source={new Uri(MigratedSqlite.Value)}?immutable=1;Pooling=False"); // no locks: many tests copy it at once
-        source.Open();
-        source.BackupDatabase(memory);
-    }
 
     /// <summary>One data-protection key for the whole run: each app would otherwise make its own as it starts.</summary>
     private static readonly Lazy<(string Name, byte[] Xml)> Key = new(() =>
@@ -85,7 +75,7 @@ public sealed class TestApp(Action<IServiceCollection>? configureServices = null
     {
         builder.UseSetting("CONFIG_DIR", ConfigDir);
         var file = Path.Combine(ConfigDir, "rn-huntarr.db");
-        if (!UsesMariaDb && settings?.GetValueOrDefault("DB_ENGINE") is null or "" or "sqlite" && !File.Exists(file))
+        if (settings?.GetValueOrDefault("DB_ENGINE") == "sqlite" && !File.Exists(file))
         {
             Directory.CreateDirectory(ConfigDir);
             File.Copy(MigratedSqlite.Value, file); // startup then has no migration to apply

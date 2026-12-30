@@ -17,7 +17,7 @@ using Serilog.Extensions.Logging;
 
 namespace RnHuntarr.Tests;
 
-/// <summary>DB-14: MariaDB goes away while RnHuntarr runs. Needs no server: the errors come from the real connector.</summary>
+/// <summary>DB-14: MariaDB goes away while RnHuntarr runs. The errors come from the real connector.</summary>
 public sealed class DatabaseOutageTests
 {
     private static async Task<Exception> ConnectTo(int port) => await Assert.ThrowsAnyAsync<Exception>(async () =>
@@ -61,7 +61,7 @@ public sealed class DatabaseOutageTests
     public async Task Requests_say_so_and_work_again_afterwards()
     {
         var outage = new Outage();
-        await using var app = new TestApp(s => s.ConfigureDbContext<HuntarrDb>(o => o.AddInterceptors(outage)), settings: new() { ["DB_ENGINE"] = "" });
+        await using var app = new TestApp(s => s.ConfigureDbContext<MariaDbHuntarrDb>(o => o.AddInterceptors(outage)));
         var api = app.Api();
         (await api.GetAsync("/api/system/info")).EnsureSuccessStatusCode();
 
@@ -82,8 +82,8 @@ public sealed class DatabaseOutageTests
     public async Task The_scanner_of_changed_files_outlives_it()
     {
         var (outage, clock) = (new Outage(), new FakeTimeProvider(DateTimeOffset.UtcNow));
-        await using var app = new TestApp(s => s.ConfigureDbContext<HuntarrDb>(o => o.AddInterceptors(outage)), clock,
-            settings: new() { ["DB_ENGINE"] = "", ["MEDIA_SCAN_BACKGROUND"] = "true" });
+        await using var app = new TestApp(s => s.ConfigureDbContext<MariaDbHuntarrDb>(o => o.AddInterceptors(outage)), clock,
+            settings: new() { ["MEDIA_SCAN_BACKGROUND"] = "true" });
         var (scanner, cache) = (app.Services.GetRequiredService<MediaScanner>(), app.Services.GetRequiredService<ArrCache>());
         for (var i = 0; scanner.Status.FinishedAt is null && i < 200; i++) // its first pass, which finds nothing
         {
@@ -106,7 +106,7 @@ public sealed class DatabaseOutageTests
     public async Task An_outage_is_told_once_it_is_over_if_it_was_long(int minutes, bool told)
     {
         var (outage, clock) = (new Outage(), new FakeTimeProvider(DateTimeOffset.UtcNow));
-        await using var app = new TestApp(s => s.ConfigureDbContext<HuntarrDb>(o => o.AddInterceptors(outage)), clock, settings: new() { ["DB_ENGINE"] = "" });
+        await using var app = new TestApp(s => s.ConfigureDbContext<MariaDbHuntarrDb>(o => o.AddInterceptors(outage)), clock);
         var api = app.Api();
         using (var added = await api.PostAsJsonAsync("/api/notifications/targets", new { name = "Hook", kind = "webhook", url = "https://hooks.example/in" })) added.EnsureSuccessStatusCode();
         var jobs = app.Services.GetRequiredService<BackgroundJobs>();

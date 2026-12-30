@@ -361,7 +361,7 @@ public sealed class UserAccountTests : IAsyncLifetime
         finally { dir.Delete(true); }
     }
 
-    [MariaDbFact]
+    [Fact]
     public async Task Upgrading_mariadb_makes_the_account_an_admin()
     {
         await using var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>()

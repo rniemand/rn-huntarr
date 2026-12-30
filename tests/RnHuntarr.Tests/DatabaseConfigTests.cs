@@ -69,7 +69,7 @@ public sealed class DatabaseConfigTests
     [Fact]
     public async Task System_info_names_the_database()
     {
-        await using var app = new TestApp(settings: new() { ["DB_ENGINE"] = "" }); // the default, also in RNH_TEST_DB=mariadb runs
+        await using var app = new TestApp(settings: new() { ["DB_ENGINE"] = "sqlite" });
         Assert.Equal("sqlite", JsonNode.Parse(await app.Api().GetStringAsync("/api/system/info"))!["database"]!.GetValue<string>()); // DB-12
     }
 }
@@ -77,7 +77,7 @@ public sealed class DatabaseConfigTests
 /// <summary>DB-02/04: a fresh install on MariaDB, no SQLite file involved.</summary>
 public sealed class MariaDbStartupTests
 {
-    [MariaDbFact]
+    [Fact]
     public async Task Starts_on_an_empty_MariaDB_sets_up_and_keeps_its_data_across_a_restart()
     {
         var settings = new Dictionary<string, string> { ["DB_ENGINE"] = "mariadb", ["DB_CONNECTION_STRING"] = await MariaDb.ConnectionString($"rnh_start_{Guid.NewGuid():N}"[..30]) };
@@ -96,7 +96,7 @@ public sealed class MariaDbStartupTests
         Assert.False(File.Exists(Path.Combine(dir, "rn-huntarr.db"))); // nothing went to SQLite
     }
 
-    [MariaDbFact]
+    [Fact]
     public async Task Says_how_to_create_the_database_when_the_user_may_not()
     {
         var root = new MySqlConnectionStringBuilder(await MariaDb.ConnectionString(""));
