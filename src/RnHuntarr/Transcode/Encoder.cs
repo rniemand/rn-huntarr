@@ -190,7 +190,7 @@ public sealed record EncodePaths(string BackupDir, string VideoDir = "")
 /// folder (or deleted) and the temp file put in its place. When an album has nothing left queued, Lidarr rescans its folders.
 /// </summary>
 public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrake handBrake, ArrClientFactory arr, EncodePaths paths, TimeProvider clock,
-    ILogger<Encoder> log, ArrCache cache, EncodeMemory memory, Subtitles.TrackRemover remover, Notify.NotifyRules? notify = null) : BackgroundService
+    ILogger<Encoder> log, ArrCache cache, EncodeMemory memory, Subtitles.TrackRemover remover, Notify.NotifyRules? notify = null, Watch.WatchSessions? sessions = null) : BackgroundService
 {
     /// <summary>
     /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
@@ -269,8 +269,8 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// <summary>VENC-21/22: another file could be encoding, but there isn't enough free memory, or there are too few threads left.</summary>
     public bool LowMemory => Lanes.Any(l => l.Waiting);
 
-    /// <summary>In memory: a restart resumes the queue.</summary>
-    public bool Paused { get; private set; }
+    /// <summary>ENC-47: encodes wait until nobody watches; subtitles and audio are still removed, as that is only copying.</summary>
+    public bool HeldForViewers(GeneralSettings s) => s.EncodingHoldWatching && sessions?.Watched(Sabnzbd.SabnzbdLimits.Linger) == true;
 
     public void Wake()
     {
@@ -278,12 +278,11 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             if (lane.Wake.CurrentCount == 0) lane.Wake.Release();
     }
 
-    public void Pause() => Paused = true;
-
-    public void Resume()
+    /// <summary>ENC-07, SCHED-19: kept in the database, so a restart doesn't resume it.</summary>
+    public async Task SetPaused(HuntarrDb db, bool paused, CancellationToken ct)
     {
-        Paused = false;
-        Wake();
+        await db.GeneralSettings.ExecuteUpdateAsync(s => s.SetProperty(g => g.EncodingPaused, paused), ct);
+        if (!paused) Wake();
     }
 
     /// <summary>
@@ -697,14 +696,16 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         List<ArrApp> apps = [.. new[] { (ArrApp.Lidarr, settings.EncodingEnabled), (ArrApp.Sonarr, settings.VideoEncodingSonarr),
             (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => (a.Item2 || lane.Removals) && lane.Apps.Contains(a.Item1)).Select(a => a.Item1)];
         var video = !lane.Apps.Contains(ArrApp.Lidarr);
+        var held = !lane.Removals && HeldForViewers(settings);
         EncodeJob? job;
         var (entered, claimed) = (false, false);
         // VENC-21: one lane at a time picks a file, so a lane is only short of memory for a file no other lane is taking.
         await _pick.WaitAsync(ct);
         try
         {
-            job = apps.Count > 0 && !Paused
+            job = apps.Count > 0 && !held
                 ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App) && EncodeJob.Removals.Contains(j.Format) == lane.Removals
+                        && !db.GeneralSettings.Any(g => g.EncodingPaused)
                         // SUBS-13: a file can wait for both its subtitles and its audio to go: never at once, as each rewrites it
                         && !(lane.Removals && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath))
                         // SUBS-21: encoded once they are gone, so that the copy is without them too
@@ -736,7 +737,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             if (lane.Apps.Contains(ArrApp.Lidarr)) await FlushRescans(db, ct);
             if (lane.Removals) return false;
             // The kind's last lane to run dry reports for all of them: nothing of its apps is queued or running.
-            if (await db.EncodeJobs.AnyAsync(j => j.Status == EncodeStatus.Running && lane.Apps.Contains(j.App) && !EncodeJob.Removals.Contains(j.Format), ct)) return false;
+            if (await db.EncodeJobs.AnyAsync(j => (j.Status == EncodeStatus.Running || held && j.Status == EncodeStatus.Queued) && lane.Apps.Contains(j.App) && !EncodeJob.Removals.Contains(j.Format), ct)) return false;
             int encoded, failed;
             long saved;
             lock (lane.Tally)
@@ -1065,7 +1066,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         {
             if (await db.EncodeJobs.AnyAsync(j => j.InstanceId == key.Instance && j.AlbumId == key.Album
                     && (j.Status == EncodeStatus.Queued || j.Status == EncodeStatus.Running), ct)
-                && !Paused)
+                && !await db.GeneralSettings.AnyAsync(g => g.EncodingPaused, ct))
                 continue;
             if (_rescan.TryRemove(key, out var dirs)) await Rescan(db, key.Instance, key.Album, dirs.Keys, ct);
         }

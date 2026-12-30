@@ -14,6 +14,12 @@ public sealed class MariaDbFactAttribute : FactAttribute
     }
 }
 
+/// <summary><see cref="MariaDbFactAttribute"/>, with data.</summary>
+public sealed class MariaDbTheoryAttribute : TheoryAttribute
+{
+    public MariaDbTheoryAttribute() => Skip = new MariaDbFactAttribute().Skip;
+}
+
 /// <summary>One MariaDB container for the whole test run (Testcontainers' reaper removes it); each test uses its own database.</summary>
 public static class MariaDb
 {

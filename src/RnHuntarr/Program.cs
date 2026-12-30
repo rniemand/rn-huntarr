@@ -156,8 +156,11 @@ app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>(); // WATCH-12: e
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
-    database.Migrate(db, app.Logger, applyRestore: () => app.Services.GetRequiredService<StartupInfo>().RestoreProblem = Backup.ApplyRestore(db, configDir, app.Logger)); // OPS-14: before the keys are read
+    string? unsaved = null;
+    database.Migrate(db, app.Logger, applyRestore: () => app.Services.GetRequiredService<StartupInfo>().RestoreProblem = Backup.ApplyRestore(db, configDir, app.Logger), // OPS-14: before the keys are read
+        beforeUpdate: () => unsaved = Backup.BeforeUpdate(database, app.Services.GetRequiredService<AppPaths>(), app.Services.GetRequiredService<TimeProvider>(), app.Logger)); // OPS-15
     db.Seed();
+    if (unsaved is not null) app.Services.GetRequiredService<RnHuntarr.Notify.NotifyRules>().BackupFailed(unsaved, "Updated without a backup");
     Auth.ResetIfRequested(app.Configuration, db, app.Logger);
     levelSwitch.ApplyDebugMode(db.GeneralSettings.Single().DebugMode);
 }

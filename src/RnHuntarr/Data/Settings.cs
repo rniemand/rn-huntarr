@@ -90,6 +90,11 @@ public sealed class GeneralSettings : IValidatableObject
     /// <summary>ENC-15: how many audio files encode at once (video stays one at a time).</summary>
     [Range(1, 14, ErrorMessage = RangeMsg)] public int EncodingParallel { get; set; } = 1;
 
+    /// <summary>ENC-47: no file starts to encode while someone watches a video.</summary>
+    public bool EncodingHoldWatching { get; set; } = true;
+    /// <summary>ENC-07: the queue is paused; by hand or by a schedule (SCHED-19).</summary>
+    [JsonIgnore] public bool EncodingPaused { get; set; }
+
     /// <summary>ENC-25: the highest sample rate (Hz) an encoded file keeps; 0 keeps the original's.</summary>
     public int EncodingMaxRate { get; set; }
     /// <summary>ENC-25: FLAC and ALAC files are written as 16-bit.</summary>

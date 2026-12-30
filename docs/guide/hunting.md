@@ -51,6 +51,7 @@ Add up to 9 instances of each app, each with its own settings. **App defaults** 
 - **Hourly search cap,** per instance. It counts from the top of the hour. Searches you start yourself don't count.
 - **Daily download limit** (Settings → General): hunting stops for the day once SABnzbd has downloaded this many GB, and
   goes on at midnight. Needs [SABnzbd](downloads.md#sabnzbd) connected. Handy on a capped connection.
+- **Low disk space** (Settings → General): an app doesn't hunt while all its root folders have less than this free.
 - **Max download queue:** hunting waits while the queue is full.
 - **Search an item again after** (Settings → Search state): 168 hours by default. An item that searches keep not
   finding waits longer each time: 2, 4, then at most 8 times as long, until it is imported or a download of it fails.
@@ -66,6 +67,7 @@ instance:
 - pause or resume hunting;
 - change the hourly search cap, and put it back;
 - [limit SABnzbd's speed](downloads.md), and lift the limit;
+- pause or resume [encoding](encoding.md#the-jobs-page), for example to encode only at night;
 - [back up](installation.md#updating-and-backups) RnHuntarr itself.
 
 Times use the container's `TZ`. A History tab shows what ran.

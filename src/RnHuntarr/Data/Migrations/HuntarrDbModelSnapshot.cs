@@ -515,6 +515,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("TEXT")
                         .HasColumnName("encoding_format");
 
+                    b.Property<bool>("EncodingHoldWatching")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_hold_watching");
+
                     b.Property<int>("EncodingMaxRate")
                         .HasColumnType("INTEGER")
                         .HasColumnName("encoding_max_rate");
@@ -522,6 +526,10 @@ namespace RnHuntarr.Data.Migrations
                     b.Property<int>("EncodingParallel")
                         .HasColumnType("INTEGER")
                         .HasColumnName("encoding_parallel");
+
+                    b.Property<bool>("EncodingPaused")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("encoding_paused");
 
                     b.Property<string>("EncodingQuality")
                         .IsRequired()

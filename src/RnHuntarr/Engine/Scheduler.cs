@@ -110,6 +110,7 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
         var (status, message) = backup
             ? Backup.Save(services.GetRequiredService<DatabaseConfig>(), services.GetRequiredService<AppPaths>(), clock)
             : ParseSpeedLimit(schedule.Action) is { } kb ? await Sabnzbd.SabnzbdLimits.Schedule(db, services.GetRequiredService<IHttpClientFactory>(), clock, kb, ct)
+            : schedule.Action is EncodePause or EncodeResume ? await Encoding(db, services.GetRequiredService<Transcode.Encoder>(), schedule.Action == EncodePause, ct)
             : Apply(db, schedule.Action, schedule.Target);
         if (missed is { } due) message += $" It was due at {due:yyyy-MM-dd HH:mm}, when RnHuntarr wasn't running.";
         if (backup && status == "error") services.GetRequiredService<Notify.NotifyRules>().BackupFailed(message); // before the save below: a full disk fails that too
@@ -129,8 +130,19 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
             jobs.Problem(BackgroundJobs.Schedules, message);
         }
         else log.LogInformation("Schedule {Action} on {Target}: {Message}", schedule.Action, schedule.Target, message);
-        if (status == "success" && !backup && ParseSpeedLimit(schedule.Action) is null) changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
+        if (status == "success" && !ForEverything(schedule.Action)) changed.Publish(); // loops reload: a resumed one wakes, a paused one stops after its cycle
         return run;
+    }
+
+    public const string EncodePause = "encode-pause", EncodeResume = "encode-resume"; // SCHED-19
+
+    /// <summary>OPS-09, SCHED-18, 19: not about hunting, so without a target.</summary>
+    public static bool ForEverything(string action) => action is "backup" or EncodePause or EncodeResume || ParseSpeedLimit(action) is not null;
+
+    private static async Task<(string Status, string Message)> Encoding(HuntarrDb db, Transcode.Encoder encoder, bool pause, CancellationToken ct)
+    {
+        await encoder.SetPaused(db, pause, ct);
+        return ("success", pause ? "Paused encoding. What runs now finishes." : "Resumed encoding.");
     }
 
     /// <summary>Changes the targeted instances (tracked, saved by the caller). Returns the run status and message.</summary>

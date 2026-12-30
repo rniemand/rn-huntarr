@@ -3,6 +3,7 @@ using System.Reflection;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata;
+using Microsoft.EntityFrameworkCore.Storage;
 
 namespace RnHuntarr.Data;
 
@@ -73,21 +74,68 @@ public static class SqliteImport
         TooLong(source, target);
     }
 
-    /// <summary>OPS-13: the other way, for a backup: every row of <paramref name="source"/>, as of one moment, into a new SQLite file.</summary>
+    /// <summary>
+    /// OPS-13: the other way, for a backup: every row of <paramref name="source"/>, as of one moment, into a new SQLite file. OPS-15: with the
+    /// tables as they are in <paramref name="source"/>, which may be behind the code, so the rows are read without the model.
+    /// </summary>
     public static void Export(HuntarrDb source, string sqlitePath)
     {
-        using var target = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={sqlitePath};Pooling=False").Options);
-        target.Database.Migrate();
-        target.ChangeTracker.AutoDetectChangesEnabled = false;
         using var moment = source.Database.BeginTransaction(System.Data.IsolationLevel.RepeatableRead); // what is written meanwhile isn't seen
-        using var transaction = target.Database.BeginTransaction();
-        foreach (var type in Tables(target))
+        using var target = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={sqlitePath};Pooling=False").Options);
+        target.Database.Migrate(SameAs(target, source));
+        // MariaDB keeps both kinds of time as datetime; SQLite's text has the offset too.
+        var offsets = source.Model.GetEntityTypes().SelectMany(t => t.GetProperties()
+            .Where(p => (Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(DateTimeOffset)).Select(p => (t.GetTableName(), p.GetColumnName()))).ToHashSet();
+        target.Database.OpenConnection();
+        var (from, to) = (source.Database.GetDbConnection(), (SqliteConnection)target.Database.GetDbConnection());
+        using var transaction = to.BeginTransaction();
+        foreach (var table in Texts("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite!_%' ESCAPE '!' AND name NOT LIKE '!_!_EF%' ESCAPE '!'"))
         {
-            CopyOf.MakeGenericMethod(type.ClrType).Invoke(null, BindingFlags.DoNotWrapExceptions, null, [source, target, type], null);
-            var (from, to) = (Count(source, type), Count(target, type));
-            if (from != to) throw new InvalidOperationException($"{type.GetTableName()} has {from} rows, but {to} were copied.");
+            var columns = Texts($"SELECT name FROM pragma_table_info('{table}')");
+            using var read = from.CreateCommand();
+            read.Transaction = moment.GetDbTransaction();
+            read.CommandTimeout = 1800;
+            read.CommandText = $"SELECT {string.Join(", ", columns.Select(c => $"`{c}`"))} FROM `{table}`";
+            using var rows = read.ExecuteReader();
+            using var write = to.CreateCommand();
+            write.Transaction = transaction;
+            write.CommandText = $"INSERT INTO \"{table}\" ({string.Join(", ", columns.Select(c => $"\"{c}\""))}) VALUES ({string.Join(", ", columns.Select((_, i) => $"$p{i}"))})";
+            var values = columns.Select((_, i) => write.Parameters.AddWithValue($"$p{i}", DBNull.Value)).ToList();
+            while (rows.Read())
+            {
+                for (var i = 0; i < columns.Count; i++)
+                    values[i].Value = rows.GetValue(i) switch // SQLite's provider writes each kind as EF does
+                    {
+                        DateTime d when offsets.Contains((table, columns[i])) => new DateTimeOffset(DateTime.SpecifyKind(d, DateTimeKind.Utc)),
+                        DateTime d when rows.GetDataTypeName(i).Equals("DATE", StringComparison.OrdinalIgnoreCase) => DateOnly.FromDateTime(d),
+                        TimeSpan t => TimeOnly.FromTimeSpan(t),
+                        var v => v,
+                    };
+                write.ExecuteNonQuery();
+            }
         }
         transaction.Commit();
+
+        List<string> Texts(string sql)
+        {
+            using var command = to.CreateCommand();
+            command.Transaction = transaction;
+            command.CommandText = sql;
+            using var reader = command.ExecuteReader();
+            var found = new List<string>();
+            while (reader.Read()) found.Add(reader.GetString(0));
+            return found;
+        }
+    }
+
+    /// <summary>The SQLite migration with the tables that <paramref name="maria"/> has now. The two sets have grown together since MariaDB's
+    /// first one, so it is as far from the end.</summary>
+    private static string SameAs(HuntarrDb sqlite, HuntarrDb maria)
+    {
+        var (mine, theirs, applied) = (sqlite.Database.GetMigrations().ToList(), maria.Database.GetMigrations().ToList(), maria.Database.GetAppliedMigrations().ToList());
+        var at = applied.Count == 0 ? -1 : theirs.IndexOf(applied[^1]);
+        if (at < 0) throw new InvalidOperationException("The MariaDB database isn't one that this version knows.");
+        return mine[mine.Count - theirs.Count + at];
     }
 
     /// <summary>The model's tables, in a stable order (there are no foreign keys, so any order works).</summary>

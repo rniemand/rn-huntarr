@@ -69,7 +69,8 @@ public sealed class DatabaseConfig
     /// caller: seeded rows would make the database look in use.
     /// </summary>
     /// <param name="applyRestore">OPS-14: MariaDB only, once the tables are there.</param>
-    public void Migrate(HuntarrDb db, ILogger log, Action? applyRestore = null)
+    /// <param name="beforeUpdate">OPS-15: when the tables of an existing install are about to change.</param>
+    public void Migrate(HuntarrDb db, ILogger log, Action? applyRestore = null, Action? beforeUpdate = null)
     {
         if (_maria is { } m)
         {
@@ -77,7 +78,11 @@ public sealed class DatabaseConfig
             EnsureDatabase(m);
         }
         // Migrate() takes a lock in the database and compares the whole model even when there is nothing to do; the tests do the comparing.
-        if (db.Database.GetPendingMigrations().Any()) db.Database.Migrate();
+        if (db.Database.GetPendingMigrations().Any())
+        {
+            if (db.Database.GetAppliedMigrations().Any()) beforeUpdate?.Invoke();
+            db.Database.Migrate();
+        }
         log.LogInformation("Using {Database}", Describe());
         if (IsMariaDb) applyRestore?.Invoke();
         if (!IsMariaDb || !File.Exists(SqlitePath)) return;

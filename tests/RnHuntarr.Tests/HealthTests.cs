@@ -4,6 +4,9 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
+using RnHuntarr.Arr;
+using RnHuntarr.Data;
+using RnHuntarr.Engine;
 using RnHuntarr.Health;
 using static RnHuntarr.Tests.FakeArr;
 
@@ -114,6 +117,31 @@ public sealed class HealthTests : IAsyncLifetime
         Assert.Equal([("/music", tb, 3 * tb), ("/odd", 5 * tb, null), ("/tv", tb, 8 * tb), ("/tv2/kids", 2 * tb, (long?)(4 * tb))],
             disks.Select(d => ((string)d!["path"]!, (long)d["free"]!, (long?)d["total"])));
         Assert.All(disks, d => Assert.False((bool)d!["low"]!));
+    }
+
+    [Fact] // DISK-04
+    public async Task Hunting_stops_while_every_root_folder_is_low()
+    {
+        var id = Guid.Parse(await Sonarr());
+        async Task<string?> Hunt()
+        {
+            using var scope = _app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            var (instance, general) = (db.Instances.Single(i => i.Id == id), db.GeneralSettings.Single());
+            return await _app.Services.GetRequiredService<IHuntStep>().RunAsync(instance, general, _app.Services.GetRequiredService<ArrClientFactory>().Create(instance, general), default);
+        }
+        static string Two(long tv, long more) => $$"""[{"path": "/tv", "freeSpace": {{tv << 30}} }, {"path": "/more", "freeSpace": {{more << 30}} }]""";
+        const string low = "Low disk space (less than 50 GB free); hunting goes on once there is room";
+
+        Assert.NotEqual(low, await Hunt()); // nothing known yet
+        _roots = Two(10, 500);
+        await Check();
+        Assert.NotEqual(low, await Hunt()); // room on the other one
+        _roots = Two(10, 20);
+        await CheckAfter(TimeSpan.FromMinutes(5));
+        Assert.Equal(low, await Hunt());
+        (await _http.PutAsJsonAsync("/api/settings/general", new { disk_space_low_gb = 0 })).EnsureSuccessStatusCode();
+        Assert.NotEqual(low, await Hunt());
     }
 
     [Fact] // DISK-02

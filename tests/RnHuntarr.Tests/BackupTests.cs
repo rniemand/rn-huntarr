@@ -2,6 +2,7 @@ using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -73,6 +74,40 @@ public sealed class BackupTests
         var saved = Assert.Single(files, f => f.EndsWith("-2026-12-09-0300.zip"));
         using (var zip = ZipFile.OpenRead(Path.Combine(folder, saved))) Assert.Contains(zip.Entries, e => e.FullName == "rn-huntarr.db" && e.Length > 0);
         Assert.Contains($"Saved {saved}", await http.GetStringAsync("/api/schedules/history"));
+    }
+
+    [Fact] // OPS-15
+    public async Task An_update_that_changes_the_database_backs_it_up_first()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "rn-huntarr-tests", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        string before;
+        using (var db = Open(Path.Combine(dir, "rn-huntarr.db")))
+        {
+            before = db.Database.GetMigrations().ToList()[^2];
+            db.Database.Migrate(before);
+            db.Database.ExecuteSqlRaw("CREATE TABLE mark (text TEXT); INSERT INTO mark VALUES ('Kept')"); // no entities: they are of the version after
+        }
+        for (var i = 1; i <= 3; i++)
+        {
+            var old = Path.Combine(Directory.CreateDirectory(Path.Combine(dir, "backups")).FullName, $"before-update-to-0.1.{i}-2026-01-0{i}-000000.zip");
+            File.WriteAllText(old, "");
+            File.SetLastWriteTimeUtc(old, new DateTime(2026, 1, i, 0, 0, 0, DateTimeKind.Utc));
+        }
+
+        await using var app = new TestApp(settings: Sqlite, configDir: dir);
+        await app.Api().GetStringAsync("/api/status");
+
+        var made = Directory.GetFiles(Path.Combine(dir, "backups")).Order().ToList();
+        Assert.Equal(3, made.Count); // the oldest went
+        Assert.DoesNotContain(made, f => f.Contains("to-0.1.1-"));
+        var zip = Assert.Single(made, f => !f.Contains("to-0.1."));
+        System.IO.Compression.ZipFile.ExtractToDirectory(zip, Path.Combine(dir, "out"));
+        using var saved = Open(Path.Combine(dir, "out", "rn-huntarr.db"));
+        Assert.Equal(before, saved.Database.GetAppliedMigrations().Last());
+        Assert.Equal("Kept", saved.Database.SqlQueryRaw<string>("SELECT text AS Value FROM mark").AsEnumerable().Single());
+
+        static HuntarrDb Open(string path) => new(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={path};Pooling=False").Options);
     }
 
     [Fact] // OPS-09

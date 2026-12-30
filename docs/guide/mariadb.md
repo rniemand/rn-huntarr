@@ -46,11 +46,11 @@ To put one back, use **Restore backup** there, or **Restore** at a saved one. An
 RnHuntarr stops, and replaces everything in its MariaDB database as it starts again; with a lot of data that takes some minutes. If it
 fails, nothing is changed, and Home says why. Your data from before is saved in `./config/backups` first.
 
-If RnHuntarr doesn't start, restore by hand:
+If RnHuntarr doesn't start, or to go back to an older version with its `before-update-to-….zip`, restore by hand:
 
 1. Stop RnHuntarr.
 2. In `./config`, move `rn-huntarr.db`, `rn-huntarr.db-wal` and `rn-huntarr.db-shm` away if they are there, then unzip the backup into it.
 3. Empty the MariaDB database: `DROP DATABASE rnhuntarr;` and create it again as above. **This deletes what is in it now.**
-4. Start RnHuntarr. It copies the backup into MariaDB, as it did the first time.
+4. Start RnHuntarr, in the version you want. It copies the backup into MariaDB, as it did the first time.
 
 [`docker-compose.yml`](../../docker-compose.yml) has a commented-out MariaDB service to start from.

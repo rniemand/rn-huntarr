@@ -81,8 +81,9 @@ Optional. A graphics card speeds up [encoding video](encoding.md#video) and conv
 docker compose pull && docker compose up -d
 ```
 
-Database changes are applied on start, and an older version can't read a newer database. **Back up first** if you may want
-to go back: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
+Database changes are applied on start, and an older version can't read a newer database. RnHuntarr therefore
+saves a backup in `./config/backups` first, as `before-update-to-….zip`, and keeps the last 3. To go back, [restore it by hand](#restoring-by-hand)
+with the older version. You can also make a backup yourself: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
 
 For automatic backups, press **RnHuntarr isn't backed up** on Home and then **Back up every night**, or add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
 `./config/backups`, and the last 7 are kept. To have them on another disk, mount a folder at `/config/backups`; use one of its own,
@@ -96,7 +97,9 @@ you may have to sign in with the backup's password. RnHuntarr stops to do it, an
 `restart: unless-stopped` line above; without a restart policy, start it yourself. Your current data is first saved in
 `./config/backups` as `before-restore-….zip`. Those aren't deleted automatically; delete the ones you don't need under Saved backups. A backup from a newer version is refused: update first.
 
-If RnHuntarr doesn't start, restore by hand:
+### Restoring by hand
+
+If RnHuntarr doesn't start, or to go back to an older version:
 
 1. Stop the container.
 2. Move everything out of `./config` (keep the backups), including `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. Left behind, those

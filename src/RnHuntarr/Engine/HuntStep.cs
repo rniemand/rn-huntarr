@@ -5,13 +5,13 @@ using RnHuntarr.Data;
 namespace RnHuntarr.Engine;
 
 /// <summary>
-/// The hunt part of a cycle (§6.1 steps 5–7): daily download limit (LIMIT-02), cap gate (HUNT-05), queue gate
+/// The hunt part of a cycle (§6.1 steps 5–7): daily download limit (LIMIT-02), room on the disks (DISK-04), cap gate (HUNT-05), queue gate
 /// (HUNT-06), then the app's missing (HUNT-07) and upgrade (HUNT-08) strategies. An error in one step is logged and
 /// doesn't stop the next.
 /// </summary>
 public sealed class HuntStep(
     IServiceScopeFactory scopes, IEnumerable<IHuntStrategy> strategies, TimeProvider clock, Random random, ILogger<HuntStep> log,
-    DailyDownloadLimit? dailyLimit = null, Notify.NotifyRules? notify = null)
+    DailyDownloadLimit? dailyLimit = null, Notify.NotifyRules? notify = null, Health.HealthMonitor? health = null)
     : IHuntStep
 {
     public async Task<string?> RunAsync(Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)
@@ -55,6 +55,13 @@ public sealed class HuntStep(
     private async Task<string?> Hunt(HuntContext hunt, Instance instance, GeneralSettings general, ArrClient client, CancellationToken ct)
     {
         if (dailyLimit is not null && await dailyLimit.Check(general, ct) is { } limited) return limited;
+
+        // DISK-04: with room on another root folder it goes on; before the first health check, and when that fails, nothing is known.
+        if (general.DiskSpaceLowGb > 0 && health?.Current.FirstOrDefault(h => h.InstanceId == instance.Id)?.Disks is { Count: > 0 } disks && disks.TrueForAll(d => d.Low))
+        {
+            log.LogInformation("{Instance}: less than {Limit} GB free on every root folder; not hunting this cycle", instance.Name, general.DiskSpaceLowGb);
+            return $"Low disk space (less than {general.DiskSpaceLowGb} GB free); hunting goes on once there is room";
+        }
 
         if (!hunt.CanSendCommand())
         {

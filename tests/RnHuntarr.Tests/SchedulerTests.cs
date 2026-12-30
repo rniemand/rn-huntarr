@@ -270,6 +270,7 @@ public sealed class ScheduleApiTests : IAsyncLifetime
     [InlineData("""{"hour":1,"minute":0,"action":"enable","target":"global"}""", "action")]
     [InlineData("""{"hour":1,"minute":0,"action":"sab-limit-99","target":"global"}""", "action")]
     [InlineData("""{"hour":1,"minute":0,"action":"sab-limit-1024","target":"app:sonarr"}""", "target")]
+    [InlineData("""{"hour":1,"minute":0,"action":"encode-pause","target":"app:sonarr"}""", "target")]
     [InlineData("""{"hour":1,"minute":0,"action":"pause","target":"app:readarr"}""", "target")]
     [InlineData("""{"hour":1,"minute":0,"action":"pause","target":"instance:5f0c1b8e-0000-4000-8000-000000000000"}""", "target")]
     [InlineData("""{"hour":1,"minute":0,"action":"pause","target":"sonarr-1"}""", "target")]

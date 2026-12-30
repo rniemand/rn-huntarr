@@ -144,6 +144,45 @@ public sealed class MariaDbCopyTests : IDisposable
         }
     }
 
+    [Fact] // OPS-15: a backup made before an update finds SQLite's migration by its place from the end
+    public void Both_migration_sets_go_on_alike()
+    {
+        static List<string> Names(HuntarrDb db) => [.. db.Database.GetMigrations().Select(m => m[(m.IndexOf('_') + 1)..])];
+        using var maria = new MariaDbDesignFactory().CreateDbContext([]);
+        using var sqlite = SqliteDb();
+        var theirs = Names(maria)[1..];
+        Assert.Equal(theirs, Names(sqlite)[^theirs.Count..]);
+    }
+
+    [MariaDbTheory] // OPS-15
+    [InlineData(1)]
+    [InlineData(int.MaxValue)] // from the first version with MariaDB
+    public async Task An_update_backs_MariaDB_up_as_it_was(int behind)
+    {
+        var (config, connection) = await Config("update");
+        config.Migrate(Maria(connection), _log, beforeUpdate: () => Assert.Fail("a new install has nothing to back up"));
+        await MariaDb.Drop(new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(connection).Database);
+        Directory.CreateDirectory(Path.Combine(_dir, "data-protection"));
+        await using var db = Maria(connection);
+        await using var sqlite = SqliteDb();
+        var (theirs, mine) = (db.Database.GetMigrations().ToList(), sqlite.Database.GetMigrations().ToList());
+        behind = Math.Min(behind, theirs.Count - 1);
+        await db.Database.MigrateAsync(theirs[^(behind + 1)]);
+        await db.Database.ExecuteSqlRawAsync("INSERT INTO schedules (id, hour, minute, days, action, target, enabled, last_fired_on, created_at) VALUES ('5f0c1b8e-0000-4000-8000-000000000abc', 3, 0, '[]', 'backup', 'global', 1, '2026-12-17', '2026-12-17 13:45:12.123456')");
+
+        void Update() => config.Migrate(db, _log, beforeUpdate: () => Assert.Null(Backup.BeforeUpdate(config, new AppPaths(_dir), TimeProvider.System, _log)));
+        Update();
+        Update();
+
+        Assert.Empty(await db.Database.GetPendingMigrationsAsync());
+        System.IO.Compression.ZipFile.ExtractToDirectory(Assert.Single(Directory.GetFiles(Path.Combine(_dir, "backups"))), _dir);
+        Assert.Equal(mine[^(behind + 1)], (await sqlite.Database.GetAppliedMigrationsAsync()).Last());
+        await sqlite.Database.MigrateAsync(); // as restoring it does
+        var s = await sqlite.Schedules.SingleAsync();
+        Assert.Equal((Guid.Parse("5f0c1b8e-0000-4000-8000-000000000abc"), true, new DateOnly(2026, 12, 17), new DateTime(2026, 12, 17, 13, 45, 12, DateTimeKind.Utc).AddTicks(1234560)),
+            (s.Id, s.Enabled, s.LastFiredOn!.Value, s.CreatedAt));
+    }
+
     [MariaDbFact] // OPS-14
     public async Task A_backup_is_restored_from_the_page_or_changes_nothing()
     {

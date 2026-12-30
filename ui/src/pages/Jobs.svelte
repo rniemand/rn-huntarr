@@ -275,6 +275,7 @@
       </div>
     </div>
     {#if queue.paused}<p class="muted small">Paused: what runs now finishes, the rest wait until you resume.</p>
+    {:else if queue.watching}<p class="muted small">Someone is watching a video. New encodes start about two minutes after. Change this in <a href="/settings#encoding_hold_watching">Settings → Encoding</a>.</p>
     {:else if queue.low_memory}<p class="muted small">There isn't enough free memory, or there are too few threads left, to encode another file at the same time. The next one waits.</p>{/if}
     {#if total === 0}
       <p class="muted small">No jobs. Encode an album, episode, season or movie from its page in the library{queue.enabled ? ', or turn on automatic encoding in Settings' : ''}, or remove subtitles or audio on Sonarr's or Radarr's Non-EN tabs.</p>

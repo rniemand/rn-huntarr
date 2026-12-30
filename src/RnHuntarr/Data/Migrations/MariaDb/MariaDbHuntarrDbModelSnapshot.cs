@@ -538,6 +538,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("longtext")
                         .HasColumnName("encoding_format");
 
+                    b.Property<bool>("EncodingHoldWatching")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("encoding_hold_watching");
+
                     b.Property<int>("EncodingMaxRate")
                         .HasColumnType("int")
                         .HasColumnName("encoding_max_rate");
@@ -545,6 +549,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                     b.Property<int>("EncodingParallel")
                         .HasColumnType("int")
                         .HasColumnName("encoding_parallel");
+
+                    b.Property<bool>("EncodingPaused")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("encoding_paused");
 
                     b.Property<string>("EncodingQuality")
                         .IsRequired()

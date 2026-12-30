@@ -233,6 +233,36 @@ public sealed class EncodingTests : IAsyncLifetime
         Assert.Equal("flac", File.ReadAllText(Music("07 Seven.flac")));
     }
 
+    [Fact] // ENC-47, SCHED-19
+    public async Task Encodes_wait_while_someone_watches_or_a_schedule_paused_them()
+    {
+        var id = await Lidarr(new { encoding_enabled = true });
+        _app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>().Opened(1, Guid.Empty, 1, "Heat");
+        await Post($"/api/instances/{id}/albums/20/encode");
+        async Task<JsonNode> Queue() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/queue"))!;
+        await Task.Delay(500);
+        var q = await Queue();
+        Assert.True(q["watching"]!.GetValue<bool>());
+        Assert.True(q["queued"]!.GetValue<int>() > 0);
+        Assert.Equal((0, 0), (q["running"]!.GetValue<int>(), _ffmpeg.Calls));
+
+        async Task Run(string action)
+        {
+            using var made = await _http.PostAsJsonAsync("/api/schedules", new { hour = 1, minute = 0, action, target = "global" });
+            var schedule = JsonNode.Parse(await made.Content.ReadAsStringAsync())!["id"]!.GetValue<string>();
+            Assert.Equal("success", (await Post($"/api/schedules/{schedule}/run"))["status"]!.GetValue<string>());
+        }
+        await Run("encode-pause");
+        (await _http.PutAsJsonAsync("/api/settings/general", new { encoding_hold_watching = false })).EnsureSuccessStatusCode(); // leaves the pause
+        _app.Services.GetRequiredService<Encoder>().Wake();
+        await Task.Delay(500);
+        q = await Queue();
+        Assert.Equal((true, false, 0), (q["paused"]!.GetValue<bool>(), q["watching"]!.GetValue<bool>(), _ffmpeg.Calls));
+
+        await Run("encode-resume");
+        Assert.Equal("done", Outcomes(await Idle())["01 One.flac"]);
+    }
+
     [Fact]
     public async Task Without_backups_the_original_is_replaced_even_at_the_same_path()
     {

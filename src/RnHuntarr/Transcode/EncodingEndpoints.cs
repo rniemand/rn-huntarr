@@ -64,7 +64,8 @@ public static class EncodingEndpoints
                 Sonarr = settings.VideoEncodingSonarr, // VENC-01
                 Radarr = settings.VideoEncodingRadarr,
                 Format = settings.EncodingFormat, // ENC-11: the artist page offers Encode for albums not in it
-                encoder.Paused,
+                Paused = settings.EncodingPaused,
+                Watching = counts.GetValueOrDefault(EncodeStatus.Queued) > 0 && encoder.HeldForViewers(settings), // ENC-47
                 LowMemory = encoder.LowMemory && counts.GetValueOrDefault(EncodeStatus.Queued) > 0, // VENC-21
                 encoder.Progress, // ENC-10
                 Queued = counts.GetValueOrDefault(EncodeStatus.Queued),
@@ -78,8 +79,8 @@ public static class EncodingEndpoints
             });
         });
 
-        app.MapPost("/api/encoding/pause", (Encoder encoder) => { encoder.Pause(); return Results.NoContent(); });
-        app.MapPost("/api/encoding/resume", (Encoder encoder) => { encoder.Resume(); return Results.NoContent(); });
+        app.MapPost("/api/encoding/pause", async (HuntarrDb db, Encoder encoder, CancellationToken ct) => { await encoder.SetPaused(db, true, ct); return Results.NoContent(); });
+        app.MapPost("/api/encoding/resume", async (HuntarrDb db, Encoder encoder, CancellationToken ct) => { await encoder.SetPaused(db, false, ct); return Results.NoContent(); });
         app.MapPost("/api/encoding/cancel", async (string? q, string? kind, string? status, HttpRequest request, HuntarrDb db, Encoder encoder, CancellationToken ct) =>
         {
             var (only, bad) = await Only(request, "job_ids", b => b.JobIds, ct); // ENC-41: just these, if waiting

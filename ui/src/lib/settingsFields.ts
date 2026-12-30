@@ -30,6 +30,7 @@ export interface General {
   encoding_backup: boolean;
   encoding_auto: boolean;
   encoding_parallel: number;
+  encoding_hold_watching: boolean;
   encoding_max_rate: number;
   encoding_sixteen_bit: boolean;
   encoding_stereo: boolean;
@@ -154,6 +155,11 @@ export const encodingBackup: Field<Key>[] = [
   { key: 'encoding_backup', label: 'Back up originals', type: 'bool',
     help: 'Move each original file to the backup folder (same path below it) instead of deleting it, so it can be restored from the Jobs page or the album page.' },
 ];
+// ENC-47: for music and video
+export const encodingWait: Field<Key>[] = [
+  { key: 'encoding_hold_watching', label: 'Wait while someone watches', type: 'bool',
+    help: 'No music or video file starts to encode while anyone watches a video in RnHuntarr, so that it plays smoothly. A file that is being encoded already is finished first.' },
+];
 export const encodingAuto: Field<Key>[] = [
   { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',
     help: 'Every minute, queue the tracks Lidarr imported since the last check (with a backup first, if backups are on). Your existing library is not queued.' },
@@ -202,7 +208,7 @@ export const tabOf: Record<string, Tab> = Object.fromEntries([
   ...[...system, ...retention, ...downloads, ...playing].map((f) => [f.key, 'general']),
   ['tmdb_api_key', 'discover'],
   ...['open_subtitles_api_key', 'open_subtitles_username', 'open_subtitles_password'].map((k) => [k, 'subtitles']),
-  ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
+  ...['encoding_enabled', 'encoding_format', 'encoding_quality', 'encoding_backup', 'encoding_auto', 'encoding_parallel', 'encoding_hold_watching', 'encoding_max_rate', 'encoding_sixteen_bit', 'encoding_stereo', 'video_encoding_sonarr', 'video_preset_sonarr',
     'video_encoding_radarr', 'video_preset_radarr', 'video_all_audio', 'video_all_subtitles',
     'video_keep_smaller', 'video_parallel', 'removal_parallel', 'keep_languages', 'removal_keep_days', 'removal_auto_audio', 'removal_auto_dub', 'removal_auto_subtitles', 'video_auto_sonarr', 'video_auto_radarr', 'video_arr_path_sonarr', 'video_local_path_sonarr',
     'video_arr_path_radarr', 'video_local_path_radarr'].map((k) => [k, 'encoding']),
@@ -224,7 +230,7 @@ const index: { key: string; label: string; help: string }[] = [
   ...system, ...downloads, ...retention, ...playing, ...encodingOn,
   { key: 'encoding_format', label: 'Music encoding format', help: 'The format files are encoded to: MP3, AAC, Opus, ALAC' },
   { key: 'encoding_quality', label: 'Music encoding quality', help: 'The quality preset for the chosen format, bitrate' },
-  ...encodingLimits, ...encodingDepth, ...encodingAuto, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),
+  ...encodingLimits, ...encodingDepth, ...encodingAuto, ...encodingWait, ...encodingBackup, ...perApp('sonarr', 'Sonarr', 'Sonarr episodes'), ...perApp('radarr', 'Radarr', 'Radarr movies'),
   ...videoTracks, ...removals, ...stateful, ...security, { key: 'trusted_proxies', label: 'Trusted proxy IPs/CIDRs', help: 'Reverse proxies, X-Forwarded-For' },
   ...notify, ...advanced, { key: 'tmdb_api_key', label: 'TMDB API key', help: 'Discover suggestions from TMDB' },
   { key: 'open_subtitles_api_key', label: 'OpenSubtitles API key', help: 'Fetch missing subtitles from OpenSubtitles.com' },

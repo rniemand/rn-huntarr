@@ -29,6 +29,7 @@
     ]],
     // SCHED-18
     ['SABnzbd', [...limitChoices.map((kb): [string, string] => [`sab-limit-${kb}`, `Limit SABnzbd to ${speed(kb)}`]), ['sab-limit-0', 'Lift SABnzbd\'s limit']]],
+    ['Encoding', [['encode-pause', 'Pause encoding'], ['encode-resume', 'Resume encoding']]], // SCHED-19
     ['RnHuntarr', [['backup', 'Back up RnHuntarr']]], // OPS-09
   ];
   const actions = groups.flatMap(([, list]) => list);
@@ -36,7 +37,7 @@
   const actionLabel = (a: string) => actions.find(([v]) => v === a)?.[1]
     ?? (a.startsWith('api-') ? `API limit ${a.slice(4)}` : isLimit(a) ? `Limit SABnzbd to ${speed(Number(a.slice(10)))}` : a);
   /** Those that aren't about hunting have nothing to pick. */
-  const hasTarget = (a: string) => a !== 'backup' && !isLimit(a);
+  const hasTarget = (a: string) => a !== 'backup' && !isLimit(a) && !a.startsWith('encode-');
   const appOrder: AppName[] = ['sonarr', 'radarr', 'lidarr'];
   const fieldNames: Record<string, string> = { hour: 'Time', minute: 'Time', days: 'Days', action: 'Action', target: 'Applies to' };
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -336,6 +337,8 @@
       <p class="muted small">Saved in the <code>backups</code> folder of RnHuntarr's config folder; the last 7 are kept. Keep them private: they hold the API keys and passwords of your apps.</p>
     {:else if isLimit(action)}
       <p class="muted small">For every SABnzbd that is on. It stays until another schedule, or you on Home, change it, or SABnzbd restarts.</p>
+    {:else if action.startsWith('encode-')}
+      <p class="muted small">{action === 'encode-pause' ? 'What is being encoded then is finished, and the rest of the queue waits.' : 'The queue goes on.'} It is the same as the button on <a href="/jobs">Jobs</a>, so removing subtitles and audio waits too.</p>
     {/if}
     <fieldset class="days">
       <legend>Days <span class="muted">(none = every day)</span></legend>

@@ -6,7 +6,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { session, refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
-  import { system, stateful, security, advanced, notify, retention, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingLimits, encodingDepth, videoTracks, removals, allFields,
+  import { system, stateful, security, advanced, notify, retention, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingWait, encodingLimits, encodingDepth, videoTracks, removals, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
@@ -476,6 +476,10 @@
 
     <div class="panel" role="tabpanel" id="panel-encoding" aria-labelledby="tab-encoding" hidden={tab !== 'encoding'}>
     <!-- Settings → Encoding: one sub-tab per app, then what Sonarr and Radarr share (ENC-23); hidden, not removed, so Save keeps every field. -->
+    <fieldset class="card">
+      <legend>Music and video</legend>
+      <SearchFields fields={encodingWait} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
     <div class="card app-card tab-card"><Tabs tabs={encTabs} bind:active={encTab} label="Encoding" prefix="enc-settings-" flagged={encFlagged} /></div>
     <div role="tabpanel" id="enc-settings-panel-lidarr" aria-labelledby="enc-settings-tab-lidarr" hidden={encTab !== 'lidarr'}><fieldset class="card">
       <legend>Lidarr · music</legend>

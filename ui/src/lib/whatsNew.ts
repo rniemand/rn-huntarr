@@ -2,6 +2,10 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.335', date: '2026-12-30', title: 'Backed up before updates', text: 'RnHuntarr saves a backup before an update changes its data, so you can go back.', link: ['/settings', 'Settings'], admin: true },
+  { version: '0.2.335', date: '2026-12-30', title: 'Encoding makes way for videos', text: 'New encodes wait while someone watches. You can turn that off under Encoding.', link: ['/settings#encoding_hold_watching', 'Settings'], admin: true },
+  { version: '0.2.335', date: '2026-12-30', title: 'Encode at night', text: 'Schedules can pause encoding and resume it.', link: ['/scheduling', 'Scheduling'], admin: true },
+  { version: '0.2.335', date: '2026-12-30', title: 'No room, no hunting', text: 'An app stops searching while all its disks are nearly full, and goes on once there is room.', link: ['/settings#disk_space_low_gb', 'Settings'], admin: true },
   { version: '0.2.334', date: '2026-12-30', title: 'Smooth videos while downloading', text: 'Choose While watching on SABnzbd’s Download speed card, and it slows down while anyone watches.', link: ['/', 'Home'], admin: true },
   { version: '0.2.334', date: '2026-12-30', title: 'Full speed at night', text: 'Schedules can limit SABnzbd’s speed, and lift the limit again.', link: ['/scheduling', 'Scheduling'], admin: true },
   { version: '0.2.334', date: '2026-12-30', title: 'Backups in one click', text: 'Home tells you when RnHuntarr isn’t backed up, and can do it every night.', link: ['/', 'Home'], admin: true },

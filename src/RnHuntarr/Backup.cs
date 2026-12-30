@@ -14,6 +14,7 @@ public static partial class Backup
 {
     /// <summary>OPS-09: how many scheduled backups are kept.</summary>
     public const int Keep = 7;
+    public const int KeepUpdates = 3;
 
     public static IResult Download(DatabaseConfig database, AppPaths paths, TimeProvider clock, HttpResponse response, ILoggerFactory logs)
     {
@@ -86,6 +87,34 @@ public static partial class Backup
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Data.Common.DbException or DbUpdateException or InvalidOperationException)
         {
             return ("error", $"The backup failed: {(DatabaseOutage.Is(e) ? DatabaseOutage.Message : Logging.Redact(e.Message))}");
+        }
+    }
+
+    /// <summary>
+    /// OPS-15: a backup as the version before can read it, made before an update changes the database; the newest <see cref="KeepUpdates"/> are kept.
+    /// Returns why there is none, or null: the update goes on either way.
+    /// </summary>
+    public static string? BeforeUpdate(DatabaseConfig database, AppPaths paths, TimeProvider clock, ILogger log)
+    {
+        var folder = Folder(paths);
+        List<string> Made() => !Directory.Exists(folder) ? [] : [.. Directory.EnumerateFiles(folder, "before-update-*.zip").OrderByDescending(File.GetLastWriteTimeUtc)];
+        try
+        {
+            var name = $"before-update-to-{SystemEndpoints.Version.Split('+')[0]}-";
+            // An update that fails is tried at every start, and mustn't push out the good one with what it left.
+            if (Made().FirstOrDefault(f => Path.GetFileName(f).StartsWith(name, StringComparison.Ordinal)) is { } last && clock.GetUtcNow().UtcDateTime - File.GetLastWriteTimeUtc(last) < TimeSpan.FromDays(1))
+                return null;
+            name += $"{clock.GetLocalNow():yyyy-MM-dd-HHmmss}.zip";
+            log.LogInformation("This update changes the database: backing it up first");
+            SaveAs(folder, name, database, paths);
+            log.LogInformation("Saved backups/{File}, for going back to the version before", name);
+            foreach (var old in Made().Skip(KeepUpdates)) File.Delete(old);
+            return null;
+        }
+        catch (Exception e)
+        {
+            log.LogError(e, "The backup before the update failed; updating anyway");
+            return $"No backup was made before the update: {Logging.Redact(e.Message)}";
         }
     }
 
