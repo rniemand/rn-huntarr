@@ -2,6 +2,8 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.332', date: '2026-12-30', title: 'Backups with MariaDB', text: 'Download one, or have them made on a schedule.', link: ['/scheduling', 'Scheduling'], admin: true },
+  { version: '0.2.332', date: '2026-12-30', title: 'Run it now', text: 'Start a media scan, Plex sync or another job yourself, on the Background tab of Jobs.', link: ['/jobs', 'Jobs'], admin: true },
   { version: '0.2.330', date: '2026-12-28', title: 'What did I play last week?', text: 'See your songs day by day, and play a day again or keep it as a playlist.', link: ['/media/listening/days', 'What you played'] },
   { version: '0.2.330', date: '2026-12-28', title: 'Wake up to an album', text: 'Pick one in place of a playlist.', link: ['/media/wake-up', 'Wake up to music'] },
   { version: '0.2.330', date: '2026-12-28', title: 'Find it in your history', text: 'Show only movies or shows, or one month. Cleared it by mistake? Press Undo.', link: ['/media/history', 'History'] },

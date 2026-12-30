@@ -62,22 +62,27 @@ public sealed class MediaScanner : BackgroundService
         if (!Enabled) return;
         try
         {
-            await Task.Delay(After, _clock, ct);
+            await _jobs.Wait(BackgroundJobs.MediaScan, After, ct);
             while (true)
             {
                 try { await _jobs.Run(BackgroundJobs.MediaScan, () => Pass(ct), ct); }
                 catch (Win32Exception) { _log.LogWarning("ffprobe isn't installed, so media files can't be scanned. RnHuntarr's Docker image has it."); }
-                catch (Exception e) when (!ct.IsCancellationRequested) { _log.LogError(e, "Scanning the media files failed; trying again in a day"); }
-                var next = _clock.GetUtcNow() + Interval;
-                while (next - _clock.GetUtcNow() is { Ticks: > 0 } left)
+                catch (Exception e) when (!ct.IsCancellationRequested) { _log.LogError(e, "Scanning the media files failed; trying again soon"); }
+                using var over = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var next = _jobs.Wait(BackgroundJobs.MediaScan, Interval, ct);
+                while (await Task.WhenAny(next, _wake.WaitAsync(over.Token)) != next)
                 {
-                    using var due = new CancellationTokenSource(left, _clock);
-                    using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, due.Token);
-                    try { await _wake.WaitAsync(either.Token); }
-                    catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
                     try { await ScanChanged(ct); }
+                    catch (Exception e) when (DatabaseOutage.Is(e)) // DB-14: they are still to be scanned
+                    {
+                        _log.LogError(e, "Scanning the changed media files failed; trying again in a minute");
+                        await Task.Delay(TimeSpan.FromMinutes(1), _clock, ct);
+                        _wake.Release();
+                    }
                     catch (Exception e) when (!ct.IsCancellationRequested) { _log.LogError(e, "Scanning the changed media files failed; the next daily scan reads them"); } // DB-14: thrown on, it would stop RnHuntarr
                 }
+                await over.CancelAsync();
+                await next;
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
@@ -100,7 +105,7 @@ public sealed class MediaScanner : BackgroundService
                     read += await Pass(instance, _arr.Create(instance, settings), settings, ct);
                     _failing.Remove(instance.Id);
                 }
-                catch (Exception e) when (e is not Win32Exception && !ct.IsCancellationRequested)
+                catch (Exception e) when (e is not Win32Exception && !DatabaseOutage.Is(e) && !ct.IsCancellationRequested)
                 {
                     _jobs.Problem(BackgroundJobs.MediaScan, $"{instance.Name}: {ArrErrors.Describe(e, instance.App)}");
                     if (_failing.Add(instance.Id)) // once per outage
@@ -144,15 +149,23 @@ public sealed class MediaScanner : BackgroundService
             changed = [.. _changed];
             _changed.Clear();
         }
-        var (settings, instances) = await Use(async db => (await db.GeneralSettings.AsNoTracking().SingleAsync(ct),
-            await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled).ToListAsync(ct)));
-        foreach (var (id, media) in changed)
-            if (instances.Find(i => i.Id == id) is { App: ArrApp.Sonarr or ArrApp.Radarr, HasApiKey: true } instance)
-                try { await Scan(instance, settings, media, await FilesOf(_arr.Create(instance, settings), instance.App, media, ct), null, ct); }
-                catch (Exception e) when (!ct.IsCancellationRequested)
-                {
-                    _log.LogDebug(e, "Couldn't scan {Media} of {Instance} again", media, instance.Name);
-                }
+        try
+        {
+            var (settings, instances) = await Use(async db => (await db.GeneralSettings.AsNoTracking().SingleAsync(ct),
+                await db.Instances.AsNoTracking().Where(i => i.DeletedAt == null && i.Enabled).ToListAsync(ct)));
+            foreach (var (id, media) in changed)
+                if (instances.Find(i => i.Id == id) is { App: ArrApp.Sonarr or ArrApp.Radarr, HasApiKey: true } instance)
+                    try { await Scan(instance, settings, media, await FilesOf(_arr.Create(instance, settings), instance.App, media, ct), null, ct); }
+                    catch (Exception e) when (!DatabaseOutage.Is(e) && !ct.IsCancellationRequested)
+                    {
+                        _log.LogDebug(e, "Couldn't scan {Media} of {Instance} again", media, instance.Name);
+                    }
+        }
+        catch (Exception e) when (DatabaseOutage.Is(e))
+        {
+            lock (_changed) _changed.UnionWith(changed); // the ones done are only looked at again
+            throw;
+        }
     }
 
     private static List<Item> FilesOf(RadarrMovieIn movie) => movie.MovieFile is { } f ? [new(f.Id, 0, f.Path)] : [];

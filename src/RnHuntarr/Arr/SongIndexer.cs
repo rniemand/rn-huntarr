@@ -31,7 +31,7 @@ public sealed class SongIndexer(IServiceScopeFactory scopes, ArrClientFactory ar
             try { await jobs.Run(BackgroundJobs.Songs, () => Check(ct), ct); }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { return; }
             catch (Exception e) { log.LogError(e, "Recording song information failed"); }
-            try { await Task.Delay(Interval, clock, ct); }
+            try { await jobs.Wait(BackgroundJobs.Songs, Interval, ct); }
             catch (OperationCanceledException) { return; }
         }
     }

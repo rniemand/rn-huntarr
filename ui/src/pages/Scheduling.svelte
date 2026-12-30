@@ -57,7 +57,7 @@
   let from = $state<Schedule | null>(null); // the one the form was filled from: edited, or copied (SCHED-16)
   const formTitle = $derived(editing ? 'Edit schedule' : 'Add a schedule');
   // an API limit set outside this page (D-25: any from 1 to 500) is offered as it is
-  const formActions = $derived([...actions.filter(([v]) => v !== 'backup' || info?.database !== 'mariadb' || from?.action === v),
+  const formActions = $derived([...actions,
     ...(from && !actions.some(([v]) => v === from!.action) ? [[from.action, actionLabel(from.action)]] : [])]);
   function openAdd() {
     if (from) [hour, minute, picked, action, target] = [(serverNow.getUTCHours() + 1) % 24, 0, [], 'pause', 'global'];

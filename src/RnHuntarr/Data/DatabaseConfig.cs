@@ -53,6 +53,9 @@ public sealed class DatabaseConfig
     /// <summary>For logs and errors: never the password (DB-11).</summary>
     public string Describe() => _maria is { } m ? $"MariaDB database {m.Database} at {m.Server}:{m.Port} as {m.UserID}" : $"SQLite at {SqlitePath}";
 
+    /// <summary>A context of its own on MariaDB, for a backup (OPS-13).</summary>
+    public HuntarrDb OpenMariaDb() => new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(_maria!.ConnectionString).Options);
+
     public void Register(IServiceCollection services)
     {
         services.AddSingleton(this);

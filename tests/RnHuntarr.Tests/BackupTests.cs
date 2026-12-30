@@ -314,17 +314,17 @@ public sealed class BackupTests
     }
 
     [Fact]
-    public async Task On_MariaDB_it_says_to_back_that_up_instead()
+    public async Task On_MariaDB_a_backup_that_cannot_reach_it_says_so_and_nothing_is_restored()
     {
         var maria = DatabaseConfig.From(new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
-            { ["DB_ENGINE"] = "mariadb", ["DB_CONNECTION_STRING"] = "Server=db;Database=x;User=x;Password=x" }).Build(), ".");
+            { ["DB_ENGINE"] = "mariadb", ["DB_CONNECTION_STRING"] = "Server=127.0.0.1;Port=1;Database=x;User=x;Password=x" }).Build(), ".");
         await using var app = new TestApp(s => s.Replace(ServiceDescriptor.Singleton(maria)), settings: Sqlite);
 
         using var response = await app.Api().GetAsync("/api/system/backup");
 
-        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
-        Assert.Contains("mariadb-dump", await response.Content.ReadAsStringAsync());
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode); // OPS-13, DB-14
         Assert.Equal(HttpStatusCode.Conflict, (await Restore(app.Api(), [])).Status);
-        Assert.Equal("error", Backup.Save(maria, new AppPaths("."), TimeProvider.System).Status);
+        Assert.Equal(("error", "The backup failed: RnHuntarr can't reach its database."), Backup.Save(maria, new AppPaths(app.ConfigDir), TimeProvider.System));
+        Assert.Empty(Directory.GetFiles(Path.Combine(app.ConfigDir, "backups")));
     }
 }

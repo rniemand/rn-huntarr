@@ -62,6 +62,23 @@ public static class SqliteImport
         }
     }
 
+    /// <summary>OPS-13: the other way, for a backup: every row of <paramref name="source"/>, as of one moment, into a new SQLite file.</summary>
+    public static void Export(HuntarrDb source, string sqlitePath)
+    {
+        using var target = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={sqlitePath};Pooling=False").Options);
+        target.Database.Migrate();
+        target.ChangeTracker.AutoDetectChangesEnabled = false;
+        using var moment = source.Database.BeginTransaction(System.Data.IsolationLevel.RepeatableRead); // what is written meanwhile isn't seen
+        using var transaction = target.Database.BeginTransaction();
+        foreach (var type in Tables(target))
+        {
+            CopyOf.MakeGenericMethod(type.ClrType).Invoke(null, BindingFlags.DoNotWrapExceptions, null, [source, target, type], null);
+            var (from, to) = (Count(source, type), Count(target, type));
+            if (from != to) throw new InvalidOperationException($"{type.GetTableName()} has {from} rows, but {to} were copied.");
+        }
+        transaction.Commit();
+    }
+
     /// <summary>The model's tables, in a stable order (there are no foreign keys, so any order works).</summary>
     private static IEnumerable<IEntityType> Tables(DbContext db) =>
         db.Model.GetEntityTypes().Where(t => t.GetTableName() is not null).OrderBy(t => t.GetTableName(), StringComparer.Ordinal);

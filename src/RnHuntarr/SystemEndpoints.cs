@@ -51,9 +51,21 @@ public static class SystemEndpoints
             var run = jobs.Of(j.Id);
             var scanning = j.Id == BackgroundJobs.MediaScan && run.Running;
             return new BackgroundJobInfo(j.Id, j.Name, j.Description, (int)j.Every.TotalSeconds, j.Setting, jobs.Enabled(j),
-                run.Running, run.FinishedAt, run.Seconds, run.Failed, run.Error, run.ErrorAt, run.Running ? null : run.FinishedAt + j.Every,
+                run.Running, run.FinishedAt, run.Seconds, run.Failed, run.Error, run.ErrorAt, run.Running ? null : run.FinishedAt + jobs.Pause(j.Id, j.Every),
                 scanning ? scanner.Status.Done : run.Done, scanning ? scanner.Status.Total : run.Total);
         }));
+
+        // ENC-46
+        app.MapPost("/api/system/jobs/{id}/run", (string id, BackgroundJobs jobs, Health.HealthMonitor health, Plex.PlexSync plex) =>
+        {
+            if (Array.Find(BackgroundJobs.All, j => j.Id == id && j.CanRunNow) is not { } job) return Results.NotFound(new { error = "There is no such job to run." });
+            if (!jobs.Enabled(job)) return Results.Conflict(new { error = $"{job.Name} is turned off with {job.Setting}." });
+            if (jobs.Of(id).Running) return Results.Conflict(new { error = $"{job.Name} is running already." });
+            if (id == BackgroundJobs.Health) health.Wake(); // these two wait in their own way
+            else if (id == BackgroundJobs.Plex) plex.Wake();
+            else if (!jobs.RunNow(id)) return Results.Conflict(new { error = $"{job.Name} is running already." });
+            return Results.NoContent();
+        });
 
         app.MapGet("/api/system/load", (SystemLoad load, Transcode.Encoder encoder) => load.Read() with { Encodes = encoder.Running }); // SYS-01, ENC-27
     }

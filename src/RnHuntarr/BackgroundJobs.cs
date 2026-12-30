@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
+using System.ComponentModel;
 using RnHuntarr.Arr;
+using RnHuntarr.Data;
 using RnHuntarr.Engine;
 using RnHuntarr.Health;
 using RnHuntarr.Media;
@@ -9,12 +11,17 @@ using RnHuntarr.Plex;
 namespace RnHuntarr;
 
 /// <param name="Setting">The environment variable that turns the job off with <c>false</c>, if there is one.</param>
-public sealed record BackgroundJob(string Id, string Name, string Description, TimeSpan Every, string? Setting = null);
+public sealed record BackgroundJob(string Id, string Name, string Description, TimeSpan Every, string? Setting = null)
+{
+    /// <summary>ENC-46: not for what runs every minute anyway.</summary>
+    public bool CanRunNow => Every > TimeSpan.FromMinutes(1);
+}
 
 /// <summary>ENC-28: how a job's runs went since RnHuntarr started. <paramref name="Failed"/>: the last run had a problem; <paramref name="Error"/>
-/// stays after a good run, with when it was. <paramref name="Done"/> of <paramref name="Total"/>: how far a run is, for a job that says so.</summary>
+/// stays after a good run, with when it was. <paramref name="Done"/> of <paramref name="Total"/>: how far a run is, for a job that says so.
+/// <paramref name="Broke"/>: the last run ended in an error, so it is tried again after <see cref="BackgroundJobs.RetryAfter"/>.</summary>
 public sealed record BackgroundRun(bool Running = false, DateTimeOffset? FinishedAt = null, double? Seconds = null,
-    bool Failed = false, string? Error = null, DateTimeOffset? ErrorAt = null, int? Done = null, int? Total = null);
+    bool Failed = false, string? Error = null, DateTimeOffset? ErrorAt = null, int? Done = null, int? Total = null, bool Broke = false);
 
 /// <summary>ENC-28: what RnHuntarr does by itself on a timer, for the Jobs page. In memory.</summary>
 public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
@@ -43,8 +50,29 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
     private readonly ConcurrentDictionary<string, BackgroundRun> _runs = new();
     private readonly ConcurrentDictionary<string, ConcurrentQueue<string>> _problems = new();
 
+    /// <summary>ENC-46: how soon a run that ended in an error is tried again, for a job that would wait longer.</summary>
+    public static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(15);
+    private readonly ConcurrentDictionary<string, TaskCompletionSource> _waiting = new();
+
     public bool Enabled(BackgroundJob job) => job.Setting is null || config.GetValue(job.Setting, true);
     public BackgroundRun Of(string id) => _runs.GetValueOrDefault(id) ?? new();
+
+    /// <summary>How long the job waits after its last run.</summary>
+    public TimeSpan Pause(string id, TimeSpan every) => Of(id).Broke && every > RetryAfter ? RetryAfter : every;
+
+    /// <summary>Waits until the job's next run is due, or <see cref="RunNow"/>.</summary>
+    public async Task Wait(string id, TimeSpan every, CancellationToken ct)
+    {
+        var asked = _waiting[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        await Task.WhenAny(asked.Task, Task.Delay(Pause(id, every), clock, stop.Token));
+        await stop.CancelAsync();
+        _waiting.TryRemove(KeyValuePair.Create(id, asked));
+        ct.ThrowIfCancellationRequested();
+    }
+
+    /// <summary>ENC-46: ends the job's wait. False when it isn't waiting: it is running.</summary>
+    public bool RunNow(string id) => _waiting.TryRemove(id, out var asked) && asked.TrySetResult();
 
     /// <summary>Runs the job's work once and remembers how it went. What it throws is thrown on: each job logs its own.</summary>
     public async Task Run(string id, Func<Task> work, CancellationToken ct)
@@ -52,10 +80,12 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
         var started = clock.GetUtcNow();
         var problems = _problems[id] = new();
         var before = _runs[id] = Of(id) with { Running = true };
+        var broke = false;
         try { await work(); }
         catch (Exception e) when (!ct.IsCancellationRequested)
         {
-            problems.Enqueue(e.Message);
+            problems.Enqueue(DatabaseOutage.Is(e) ? DatabaseOutage.Message : e.Message);
+            broke = e is not Win32Exception; // a program that isn't installed won't be there in a while either
             throw;
         }
         finally
@@ -65,7 +95,7 @@ public sealed class BackgroundJobs(TimeProvider clock, IConfiguration config)
             _runs[id] = before with
             {
                 Running = false, Done = null, Total = null, FinishedAt = now, Seconds = (now - started).TotalSeconds, Failed = failed,
-                Error = failed ? string.Join(" ", problems.Distinct()) : before.Error, ErrorAt = failed ? now : before.ErrorAt,
+                Error = failed ? string.Join(" ", problems.Distinct()) : before.Error, ErrorAt = failed ? now : before.ErrorAt, Broke = broke,
             };
         }
     }

@@ -82,12 +82,12 @@ public sealed class LeavingTitles(IServiceScopeFactory scopes, ArrClientFactory 
     {
         try
         {
-            await Task.Delay(After, clock, ct);
+            await jobs.Wait(BackgroundJobs.Leaving, After, ct);
             while (true)
             {
                 try { await jobs.Run(BackgroundJobs.Leaving, () => Pass(ct), ct); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Deleting titles whose day has come failed; trying again later"); }
-                await Task.Delay(Interval, clock, ct);
+                await jobs.Wait(BackgroundJobs.Leaving, Interval, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

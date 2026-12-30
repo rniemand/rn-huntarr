@@ -20,12 +20,28 @@ public sealed partial class Scheduler(IServiceScopeFactory scopes, SettingsChang
     {
         while (!ct.IsCancellationRequested)
         {
-            try { await jobs.Run(BackgroundJobs.Schedules, () => Tick(ct), ct); }
-            catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Schedule check failed"); }
+            try
+            {
+                await jobs.Run(BackgroundJobs.Schedules, () => Tick(ct), ct);
+                if (_away is { } since) // NOTIFY-27: this asks the database every minute anyway
+                {
+                    _away = null;
+                    using var scope = scopes.CreateScope();
+                    scope.ServiceProvider.GetRequiredService<Notify.NotifyRules>().DatabaseBack(clock.GetUtcNow() - since);
+                }
+            }
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                if (DatabaseOutage.Is(e)) _away ??= clock.GetUtcNow();
+                log.LogError(e, "Schedule check failed");
+            }
             try { await Task.Delay(Interval, clock, ct); }
             catch (OperationCanceledException) { return; }
         }
     }
+
+    /// <summary>NOTIFY-27: since when the database can't be reached.</summary>
+    private DateTimeOffset? _away;
 
     /// <summary>SCHED-12: the local time of the last check that worked; null until the first one since RnHuntarr started.</summary>
     private DateTime? _checked;

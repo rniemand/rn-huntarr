@@ -1,8 +1,9 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { get, message } from '../lib/api';
+  import { get, message, post } from '../lib/api';
   import { ago } from '../lib/cache.svelte';
   import { poller } from '../lib/poll';
+  import { toast } from '../lib/toast.svelte';
   import LoadError from './LoadError.svelte';
   import Count from './Count.svelte';
 
@@ -17,6 +18,17 @@
   let now = $state(Date.now());
   const poll = poller(() => get<Job[]>('/api/system/jobs').then((j) => ([jobs, error, now] = [j, '', Date.now()])).catch((e) => (error = message(e))), 3000);
   onDestroy(poll.start());
+
+  // ENC-46
+  async function runNow(j: Job) {
+    try {
+      await post(`/api/system/jobs/${j.id}/run`);
+      toast(`${j.name} started.`);
+    } catch (e) {
+      toast(message(e), false);
+    }
+    void poll.run();
+  }
 
   const since = (iso: string) => ago(Math.max(0, (now - Date.parse(iso)) / 1000));
   const exact = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'medium' });
@@ -33,7 +45,7 @@
     <p class="muted small">What RnHuntarr does by itself, since it last started. Encodes and track removals are in the Queue tab; hunts are on <a href="/">Home</a>.</p>
     <div class="table-wrap">
       <table class="small stack">
-        <thead><tr><th>Job</th><th>State</th><th>Every</th><th>Last run</th><th>Next run</th></tr></thead>
+        <thead><tr><th>Job</th><th>State</th><th>Every</th><th>Last run</th><th>Next run</th><th></th></tr></thead>
         <tbody>
           {#each jobs as j (j.id)}
             {@const [tone, text] = status(j)}
@@ -46,6 +58,7 @@
               <td data-label="Every" class="keep">{ago(j.every_seconds)}</td>
               <td data-label="Last run">{#if j.finished_at && j.seconds !== null}<span title={exact(j.finished_at)}>{since(j.finished_at)} ago</span> <span class="muted keep">took {took(j.seconds)}</span>{/if}</td>
               <td data-label="Next run" class="keep">{#if next(j)}<span title={j.next_at ? exact(j.next_at) : undefined}>{next(j)}</span>{/if}</td>
+              <td>{#if j.enabled && !j.running && j.every_seconds > 60}<div class="actions"><button type="button" class="small keep" aria-label={`Run ${j.name} now`} onclick={() => runNow(j)}>Run now</button></div>{/if}</td>
             </tr>
           {/each}
         </tbody>

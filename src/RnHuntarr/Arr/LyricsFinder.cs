@@ -31,7 +31,7 @@ public sealed class LyricsFinder(IServiceScopeFactory scopes, LrcLib lrclib, Tim
         {
             for (var wait = After; ; wait = Interval)
             {
-                await Task.Delay(wait, clock, ct);
+                await jobs.Wait(BackgroundJobs.Lyrics, wait, ct);
                 try { await jobs.Run(BackgroundJobs.Lyrics, () => Pass(ct), ct); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Looking up missing lyrics failed"); }
             }

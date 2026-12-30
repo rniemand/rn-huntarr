@@ -31,13 +31,13 @@ public sealed class SeekPictures(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Wat
         if (!config.GetValue("SEEK_PICTURES_BACKGROUND", true)) return;
         try
         {
-            await Task.Delay(After, clock, ct);
+            await jobs.Wait(BackgroundJobs.SeekPictures, After, ct);
             while (true)
             {
                 try { await jobs.Run(BackgroundJobs.SeekPictures, () => Pass(ct), ct); }
                 catch (Win32Exception) { log.LogWarning("ffmpeg isn't installed, so pictures for the seek bar can't be made. RnHuntarr's Docker image has it."); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Making pictures for the seek bar failed; trying again later"); }
-                await Task.Delay(Interval, clock, ct);
+                await jobs.Wait(BackgroundJobs.SeekPictures, Interval, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

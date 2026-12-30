@@ -8,24 +8,20 @@ namespace RnHuntarr;
 
 /// <summary>
 /// OPS-08: a zip of what CONFIG_DIR can't be rebuilt without: the SQLite database and the data-protection keys. Unzipped into an
-/// empty CONFIG_DIR it is the same install. Covers and logs are left out.
+/// empty CONFIG_DIR it is the same install. Covers and logs are left out. OPS-13: from MariaDB, its data is copied to such a SQLite database.
 /// </summary>
 public static partial class Backup
 {
     /// <summary>OPS-09: how many scheduled backups are kept.</summary>
     public const int Keep = 7;
-    private const string OnMariaDb = "RnHuntarr's data is in MariaDB: back that database up instead, e.g. with mariadb-dump.";
 
     public static IResult Download(DatabaseConfig database, AppPaths paths, TimeProvider clock, HttpResponse response, ILoggerFactory logs)
     {
-        if (database.Engine != DatabaseConfig.Sqlite)
-            return Results.Json(new { error = OnMariaDb }, statusCode: StatusCodes.Status409Conflict);
-
         // Written in full before the first byte is sent, so a failure is an error and not half a file; gone once it is closed.
         var file = new FileStream(Path.GetTempFileName(), FileMode.Open, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
         try
         {
-            Write(file, database.SqlitePath, paths.ConfigDir);
+            Write(file, database, paths.ConfigDir);
             file.Position = 0;
         }
         catch
@@ -76,7 +72,6 @@ public static partial class Backup
     /// <summary>OPS-09: writes a backup to CONFIG_DIR/backups, then deletes the oldest past <see cref="Keep"/>. Returns a schedule run's status and message.</summary>
     public static (string Status, string Message) Save(DatabaseConfig database, AppPaths paths, TimeProvider clock)
     {
-        if (database.Engine != DatabaseConfig.Sqlite) return ("error", OnMariaDb);
         var folder = Folder(paths);
         try
         {
@@ -88,9 +83,9 @@ public static partial class Backup
                 File.Delete(old.File);
             return ("success", $"Saved {name} in {folder}.");
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Data.Common.DbException or DbUpdateException or InvalidOperationException)
         {
-            return ("error", $"The backup failed: {e.Message}");
+            return ("error", $"The backup failed: {(DatabaseOutage.Is(e) ? DatabaseOutage.Message : Logging.Redact(e.Message))}");
         }
     }
 
@@ -100,7 +95,7 @@ public static partial class Backup
         try
         {
             Directory.CreateDirectory(folder);
-            using (var file = File.Create(temp)) Write(file, database.SqlitePath, paths.ConfigDir);
+            using (var file = File.Create(temp)) Write(file, database, paths.ConfigDir);
             File.Move(temp, Path.Combine(folder, name), overwrite: true);
         }
         catch
@@ -118,7 +113,7 @@ public static partial class Backup
         IHostApplicationLifetime lifetime, ILoggerFactory logs)
     {
         if (database.Engine != DatabaseConfig.Sqlite)
-            return Results.Json(new { error = "RnHuntarr's data is in MariaDB: restore that database instead." }, statusCode: StatusCodes.Status409Conflict);
+            return Results.Json(new { error = "RnHuntarr's data is in MariaDB. The guide says how to restore a backup into it." }, statusCode: StatusCodes.Status409Conflict);
         var saved = name is null ? null : Find(paths, name);
         if (name is not null && saved is null) return Gone();
         var log = logs.CreateLogger("RnHuntarr.Backup");
@@ -216,13 +211,19 @@ public static partial class Backup
     [GeneratedRegex(@"^rn-huntarr-\d+\.\d+\.\d+-(\d{4}-\d\d-\d\d-\d{4})\.zip$")]
     private static partial Regex Scheduled();
 
-    private static void Write(Stream output, string sqlitePath, string configDir)
+    private static void Write(Stream output, DatabaseConfig database, string configDir)
     {
         var temp = Directory.CreateTempSubdirectory("rn-huntarr-backup-");
         try
         {
-            var copy = Path.Combine(temp.FullName, "rn-huntarr.db");
-            Run(sqlitePath, "VACUUM INTO $copy", copy); // one consistent moment, while the app goes on writing
+            var (copy, source) = (Path.Combine(temp.FullName, "rn-huntarr.db"), database.SqlitePath);
+            if (database.IsMariaDb)
+            {
+                source = Path.Combine(temp.FullName, "export.db");
+                using var maria = database.OpenMariaDb();
+                SqliteImport.Export(maria, source);
+            }
+            Run(source, "VACUUM INTO $copy", copy); // one consistent moment, while the app goes on writing
             Run(copy, "PRAGMA journal_mode = wal"); // the copy isn't, and EF only sets it on a database it creates
             using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
             zip.CreateEntryFromFile(copy, "rn-huntarr.db");

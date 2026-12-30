@@ -109,6 +109,40 @@ public sealed class MariaDbCopyTests : IDisposable
             Assert.Equal(2503, await maria.History.CountAsync());
     }
 
+    [MariaDbFact] // OPS-13
+    public async Task A_backup_holds_every_row_and_fills_an_empty_database_again()
+    {
+        SqliteWith(EveryTable);
+        SqliteWith(db => db.History.AddRange(Enumerable.Range(2001, 1500) // more than a page
+            .Select(i => new HistoryEntry { Id = i, Timestamp = new DateTime(2026, 12, 17, 0, 0, 0, DateTimeKind.Utc).AddSeconds(i), DisplayName = $"Item {i}" })));
+        var (config, connection) = await Config("backup");
+        Start(config, connection);
+        File.Delete(Sqlite); // so that nothing can come from there
+        Directory.CreateDirectory(Path.Combine(_dir, "data-protection"));
+
+        var (status, message) = Backup.Save(config, new AppPaths(_dir), TimeProvider.System);
+
+        Assert.True(status == "success", message);
+        System.IO.Compression.ZipFile.ExtractToDirectory(Assert.Single(Directory.GetFiles(Path.Combine(_dir, "backups"))), _dir);
+        var (again, second) = await Config("restored");
+        Start(again, second);
+        await using var before = Maria(connection);
+        await using var copy = SqliteDb();
+        await using var after = Maria(second);
+        foreach (var type in before.Model.GetEntityTypes())
+        {
+            async Task<List<object>> Rows(HuntarrDb db) => [.. (await MariaDbTests.Query(db, type.ClrType)).Cast<object>().OrderBy(r => Key(type, r), StringComparer.Ordinal)];
+            var (from, saved, to) = (await Rows(before), await Rows(copy), await Rows(after));
+            Assert.NotEmpty(from);
+            Assert.Equal((from.Count, from.Count), (saved.Count, to.Count));
+            for (var i = 0; i < from.Count; i++)
+            {
+                MariaDbTests.AssertSame(type, from[i], saved[i]);
+                MariaDbTests.AssertSame(type, from[i], to[i]);
+            }
+        }
+    }
+
     [MariaDbFact]
     public async Task An_existing_install_moves_over_with_its_account_and_settings()
     {

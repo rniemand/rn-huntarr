@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -97,6 +98,42 @@ public sealed class DatabaseOutageTests
         Assert.NotEqual(0, outage.Hits);
         await Task.WhenAny(scanner.ExecuteTask!, Task.Delay(300));
         Assert.False(scanner.ExecuteTask!.IsCompleted); // a loop that ends with an error stops the whole app
+    }
+
+    [Theory] // NOTIFY-27: the offline delay is 10 minutes
+    [InlineData(12, true)]
+    [InlineData(4, false)]
+    public async Task An_outage_is_told_once_it_is_over_if_it_was_long(int minutes, bool told)
+    {
+        var (outage, clock) = (new Outage(), new FakeTimeProvider(DateTimeOffset.UtcNow));
+        await using var app = new TestApp(s => s.ConfigureDbContext<HuntarrDb>(o => o.AddInterceptors(outage)), clock, settings: new() { ["DB_ENGINE"] = "" });
+        var api = app.Api();
+        using (var added = await api.PostAsJsonAsync("/api/notifications/targets", new { name = "Hook", kind = "webhook", url = "https://hooks.example/in" })) added.EnsureSuccessStatusCode();
+        var jobs = app.Services.GetRequiredService<BackgroundJobs>();
+        async Task Minutes(int count)
+        {
+            for (var i = 0; i < count; i++)
+            {
+                clock.Advance(TimeSpan.FromMinutes(1));
+                var now = clock.GetUtcNow();
+                for (var n = 0; n < 200 && jobs.Of("schedules").FinishedAt != now; n++) await Task.Delay(10);
+                Assert.Equal(now, jobs.Of("schedules").FinishedAt);
+                await Task.Delay(30); // its next wait has begun
+            }
+        }
+        for (var n = 0; n < 200 && jobs.Of("schedules").FinishedAt is null; n++) await Task.Delay(10);
+        await Task.Delay(30);
+        outage.Now = await HangUp();
+        await Minutes(minutes);
+        outage.Now = null;
+        await Minutes(1);
+
+        List<string> Sent() => [.. app.Arr.Requests.Where(r => r.Url == "https://hooks.example/in").Select(r => r.Body!)];
+        for (var n = 0; n < (told ? 300 : 20) && Sent().Count == 0; n++) await Task.Delay(20);
+        if (!told) { Assert.Empty(Sent()); return; }
+        var message = Assert.Single(Sent());
+        Assert.Contains("database_back", message);
+        Assert.Contains($"about {minutes} minutes", message);
     }
 
     [Fact]

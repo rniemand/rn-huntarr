@@ -25,13 +25,13 @@ public sealed class IntroFinder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Time
         if (!config.GetValue("INTROS_BACKGROUND", true)) return;
         try
         {
-            await Task.Delay(After, clock, ct);
+            await jobs.Wait(BackgroundJobs.Intros, After, ct);
             while (true)
             {
                 try { await jobs.Run(BackgroundJobs.Intros, () => Pass(ct), ct); }
                 catch (Win32Exception) { log.LogWarning("ffmpeg isn't installed, so intros and credits can't be found. RnHuntarr's Docker image has it."); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Finding intros and credits failed; trying again later"); }
-                await Task.Delay(Interval, clock, ct);
+                await jobs.Wait(BackgroundJobs.Intros, Interval, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }

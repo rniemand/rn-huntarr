@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
@@ -71,5 +72,43 @@ public sealed class BackgroundJobsTests : IAsyncLifetime
             Assert.NotNull(job["finished_at"]);
             Assert.False(job["failed"]!.GetValue<bool>());
         }
+    }
+
+    [Fact] // ENC-46
+    public async Task A_run_that_broke_is_tried_again_sooner_and_one_with_a_problem_is_not()
+    {
+        var day = TimeSpan.FromDays(1);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _jobs.Run("media_scan", () => throw new InvalidOperationException("no"), default));
+        Assert.Equal(_clock.GetUtcNow().AddMinutes(15), (await Job("media_scan"))["next_at"]!.GetValue<DateTimeOffset>());
+        var wait = _jobs.Wait("media_scan", day, default);
+        _clock.Advance(TimeSpan.FromMinutes(14));
+        await Task.Delay(50);
+        Assert.False(wait.IsCompleted);
+        _clock.Advance(TimeSpan.FromMinutes(1));
+        await wait.WaitAsync(TimeSpan.FromSeconds(10));
+
+        await _jobs.Run("media_scan", () => { _jobs.Problem("media_scan", "Sonarr: down"); return Task.CompletedTask; }, default);
+        Assert.Equal(day, _jobs.Pause("media_scan", day));
+        await Assert.ThrowsAsync<System.ComponentModel.Win32Exception>(() => _jobs.Run("media_scan", () => throw new System.ComponentModel.Win32Exception(2), default)); // no ffprobe
+        Assert.Equal(day, _jobs.Pause("media_scan", day));
+    }
+
+    [Fact] // ENC-46
+    public async Task A_job_can_be_run_now()
+    {
+        async Task<HttpStatusCode> Run(string id) { using var r = await _http.PostAsync($"/api/system/jobs/{id}/run", null); return r.StatusCode; }
+        for (var i = 0; i < 200 && (await Job("prune"))["finished_at"] is null; i++) await Task.Delay(25);
+        _clock.Advance(TimeSpan.FromMinutes(5));
+        var status = HttpStatusCode.Conflict; // the loop may only just be about to wait
+        for (var i = 0; i < 200 && status == HttpStatusCode.Conflict; i++) { status = await Run("prune"); await Task.Delay(25); }
+        Assert.Equal(HttpStatusCode.NoContent, status);
+        for (var i = 0; i < 200 && (await Job("prune"))["finished_at"]!.GetValue<DateTimeOffset>() != _clock.GetUtcNow(); i++) await Task.Delay(25);
+        Assert.Equal(_clock.GetUtcNow(), (await Job("prune"))["finished_at"]!.GetValue<DateTimeOffset>());
+
+        Assert.Equal(HttpStatusCode.Conflict, await Run("songs")); // turned off here
+        Assert.Equal(HttpStatusCode.NotFound, await Run("schedules")); // every minute anyway
+        Assert.Equal(HttpStatusCode.NotFound, await Run("nothing"));
+        using var anyone = await _app.Api(signIn: false).PostAsync("/api/system/jobs/prune/run", null);
+        Assert.Equal(HttpStatusCode.Unauthorized, anyone.StatusCode);
     }
 }

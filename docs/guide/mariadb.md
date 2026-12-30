@@ -37,4 +37,16 @@ history, the library cache), all or nothing, before it starts. From then on it u
   and carries on once it is back.
 - The password in `DB_CONNECTION_STRING` is never logged.
 
+## Backups
+
+**Settings → General → Download backup** and the **Back up RnHuntarr** schedule work as they do without MariaDB: a zip with
+all of RnHuntarr's data as an `rn-huntarr.db`, and the keys that keep you signed in.
+
+To put one back into MariaDB:
+
+1. Stop RnHuntarr.
+2. In `./config`, move `rn-huntarr.db`, `rn-huntarr.db-wal` and `rn-huntarr.db-shm` away if they are there, then unzip the backup into it.
+3. Empty the MariaDB database: `DROP DATABASE rnhuntarr;` and create it again as above. **This deletes what is in it now.**
+4. Start RnHuntarr. It copies the backup into MariaDB, as it did the first time.
+
 [`docker-compose.yml`](../../docker-compose.yml) has a commented-out MariaDB service to start from.

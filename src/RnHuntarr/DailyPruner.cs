@@ -19,9 +19,9 @@ public sealed class DailyPruner(IServiceScopeFactory scopes, TimeProvider clock,
             try { await jobs.Run(BackgroundJobs.Prune, () => Prune(ct), ct); }
             catch (Exception e) when (e is not OperationCanceledException)
             {
-                log.LogError(e, "Daily prune failed; retrying in a day");
+                log.LogError(e, "Daily prune failed; trying again soon");
             }
-            try { await Task.Delay(Interval, clock, ct); }
+            try { await jobs.Wait(BackgroundJobs.Prune, Interval, ct); }
             catch (OperationCanceledException) { return; }
         }
     }

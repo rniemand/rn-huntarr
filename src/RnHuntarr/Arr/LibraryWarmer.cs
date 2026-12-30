@@ -7,7 +7,7 @@ namespace RnHuntarr.Arr;
 /// CACHE-15: keeps the slow library lists in the cache, so the library's tabs don't wait for them: a minute after the start and then hourly,
 /// the shows, movies, artists and albums and, while encoding is on, the track files of the artists that changed (CACHE-14), two at a time to go easy on Lidarr.
 /// </summary>
-public sealed class LibraryWarmer(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, TimeProvider clock, IConfiguration config,
+public sealed class LibraryWarmer(IServiceScopeFactory scopes, ArrClientFactory arr, ArrCache cache, IConfiguration config,
     BackgroundJobs jobs, ILogger<LibraryWarmer> log) : BackgroundService
 {
     private static readonly TimeSpan After = TimeSpan.FromMinutes(1);
@@ -22,7 +22,7 @@ public sealed class LibraryWarmer(IServiceScopeFactory scopes, ArrClientFactory 
         {
             for (var wait = After; ; wait = Interval)
             {
-                await Task.Delay(wait, clock, ct);
+                await jobs.Wait(BackgroundJobs.Library, wait, ct);
                 try { await jobs.Run(BackgroundJobs.Library, () => Check(ct), ct); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Loading the library lists failed"); }
             }

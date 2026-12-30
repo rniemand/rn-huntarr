@@ -95,6 +95,14 @@ public sealed class NotifyRules(Notifier notifier, IServiceScopeFactory scopes, 
     /// <summary>NOTIFY-16: a scheduled backup failed. A warning, so quiet hours hold it: backups run at night.</summary>
     public void BackupFailed(string message) => Fire(() => Raise(NotifyEvents.BackupFailed, NotifyLevel.Warning, "Scheduled backup failed", message, "/scheduling"));
 
+    /// <summary>NOTIFY-27: told once it is back, as the targets are in the database. Shorter than the offline delay: nothing.</summary>
+    public void DatabaseBack(TimeSpan away) => Fire(async () =>
+    {
+        if (away < TimeSpan.FromMinutes(await Setting(s => s.NotifyOfflineMinutes))) return;
+        await Raise(NotifyEvents.DatabaseBack, NotifyLevel.Warning, "RnHuntarr's database is back",
+            $"It couldn't be reached for about {away.TotalMinutes:0} minutes. RnHuntarr did nothing meanwhile, and goes on by itself.", "/jobs");
+    });
+
     // ---- sign-in
 
     /// <summary>NOTIFY-05: the 5th failure from one address within 15 minutes, then at most once an hour per address.</summary>

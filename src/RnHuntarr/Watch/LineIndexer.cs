@@ -31,13 +31,13 @@ public sealed class LineIndexer(IServiceScopeFactory scopes, Ffmpeg ffmpeg, Watc
         if (!config.GetValue("LINES_BACKGROUND", true)) return;
         try
         {
-            await Task.Delay(After, clock, ct);
+            await jobs.Wait(BackgroundJobs.Lines, After, ct);
             while (true)
             {
                 try { await jobs.Run(BackgroundJobs.Lines, () => Pass(ct), ct); }
                 catch (Win32Exception) { log.LogWarning("ffmpeg isn't installed, so subtitles can't be read to find scenes. RnHuntarr's Docker image has it."); }
                 catch (Exception e) when (!ct.IsCancellationRequested) { log.LogError(e, "Reading the subtitles to find scenes failed; trying again later"); }
-                await Task.Delay(Interval, clock, ct);
+                await jobs.Wait(BackgroundJobs.Lines, Interval, ct);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { }
