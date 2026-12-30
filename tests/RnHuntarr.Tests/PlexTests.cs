@@ -269,6 +269,98 @@ public sealed class PlexTests : IAsyncLifetime
         Assert.Equal("/library/metadata/10/thumb/200", (await Cover("plex-10-thumb-200.jpg")).Text);
     }
 
+    [Fact] // PLEX-14
+    public async Task Pages_do_not_wait_for_a_slow_Plex_and_have_its_answer_the_next_time()
+    {
+        _watched[Token] = (Movie(0), "");
+        await Connect();
+        await Art();
+        var (radarr, sonarr) = (await Id(ArrApp.Radarr), await Id(ArrApp.Sonarr));
+        var answers = new TaskCompletionSource();
+        var usual = _app.Arr.Respond;
+        _app.Arr.Respond = async (path, ct) =>
+        {
+            var slow = path.StartsWith("/photo/", StringComparison.Ordinal) || path.Contains("/allLeaves", StringComparison.Ordinal);
+            var answer = await usual(path, ct);
+            if (slow) await answers.Task;
+            return answer;
+        };
+        async Task<string?> Pilot() => (string?)(await _http.GetFromJsonAsync<JsonNode>($"/api/instances/{sonarr}/series/7/episodes"))![0]!["overview"];
+        async Task<HttpStatusCode> Poster(int size) => (await _http.GetAsync($"/api/instances/{radarr}/cover/5/plex-10-thumb-200.jpg{(size == 500 ? "" : "?size=360")}")).StatusCode;
+
+        Assert.Null(await Pilot()); // waits a moment, once
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal((HttpStatusCode.Redirect, HttpStatusCode.Redirect), (await Poster(500), await Poster(360))); // Radarr's
+        Assert.Null(await Pilot());
+        Assert.InRange(watch.Elapsed.TotalSeconds, 0, 1.5);
+
+        answers.SetResult();
+        for (var until = DateTime.UtcNow.AddSeconds(10); await Pilot() is null && DateTime.UtcNow < until;) await Task.Delay(50);
+        Assert.Equal("Pilot from Plex", await Pilot());
+        Assert.Equal(HttpStatusCode.OK, await Poster(500));
+    }
+
+    [Fact] // PLEX-15
+    public async Task Plex_hears_of_changed_files_one_by_one_once_it_is_quiet_and_again_when_it_was_away()
+    {
+        _watched[Token] = (Movie(0), "");
+        await Connect();
+        var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
+        var log = new Warnings();
+        var art = new PlexArt(_app.Services.GetRequiredService<IServiceScopeFactory>(), ActivatorUtilities.CreateInstance<PlexApi>(_app.Services), clock, log);
+        await art.Refresh(true, default);
+        var (told, now, most, away) = (new List<string>(), 0, 0, false);
+        var usual = _app.Arr.Respond;
+        _app.Arr.Respond = async (path, ct) =>
+        {
+            if (!path.EndsWith("/refresh", StringComparison.Ordinal) && !path.EndsWith("/analyze", StringComparison.Ordinal)) return await usual(path, ct);
+            if (away) throw new HttpRequestException(HttpRequestError.ConnectionError);
+            most = Math.Max(most, Interlocked.Increment(ref now));
+            await Task.Delay(5, ct);
+            Interlocked.Decrement(ref now);
+            lock (told) told.Add(string.Join('/', path.Split('/')[^2..]));
+            return Status(HttpStatusCode.OK);
+        };
+        async Task<int> After(TimeSpan time, int wanted)
+        {
+            for (var i = 0; i < 60; i++) // in steps, as the job sets its timer again
+            {
+                clock.Advance(time / 60);
+                await Task.Delay(5);
+            }
+            for (var i = 0; i < 100 && told.Count < wanted; i++) await Task.Delay(20);
+            return told.Count;
+        }
+
+        art.FileChanged(true, 438631, 0, []);
+        Assert.Equal(0, await After(TimeSpan.FromSeconds(40), 0));
+        art.FileChanged(false, 73739, 1, [1]);
+        art.FileChanged(false, 73739, 1, [1]); // its audio too
+        Assert.Equal(0, await After(TimeSpan.FromSeconds(40), 0)); // more may come
+        Assert.Equal(4, await After(TimeSpan.FromMinutes(2), 4));
+        Assert.Equal((1, "10/refresh, 10/analyze, 31/refresh, 31/analyze"), (most, string.Join(", ", told)));
+
+        away = true;
+        art.FileChanged(true, 438631, 0, []);
+        art.FileChanged(false, 73739, 1, [1]);
+        Assert.Equal(4, await After(TimeSpan.FromMinutes(40), 0));
+        Assert.Equal(1, log.Count);
+        away = false;
+        Assert.Equal(8, await After(TimeSpan.FromHours(1), 8));
+        Assert.Equal(1, log.Count);
+    }
+
+    private sealed class Warnings : Microsoft.Extensions.Logging.ILogger<PlexArt>
+    {
+        public int Count;
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel level) => true;
+        public void Log<TState>(Microsoft.Extensions.Logging.LogLevel level, Microsoft.Extensions.Logging.EventId id, TState state, Exception? e, Func<TState, Exception?, string> text)
+        {
+            if (level >= Microsoft.Extensions.Logging.LogLevel.Warning) Interlocked.Increment(ref Count);
+        }
+    }
+
     private async Task Play(int item, int series, bool watched, double position) => await Db(async db =>
     {
         var instance = await db.Instances.Where(i => i.App == (series > 0 ? ArrApp.Sonarr : ArrApp.Radarr)).Select(i => i.Id).SingleAsync();

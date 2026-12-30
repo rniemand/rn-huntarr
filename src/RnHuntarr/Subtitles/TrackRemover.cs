@@ -269,7 +269,7 @@ public sealed class TrackRemover(Ffmpeg ffmpeg, ArrCache cache, EncodePaths path
             else await LibraryEndpoints.SeriesChanged(cache, instance.Id, file.MediaId, episodes: true);
             var ids = await client.Get<MediaIds>($"{(movie ? "movie" : "series")}/{file.MediaId}", CancellationToken.None);
             var episodes = movie ? [] : (await client.Get<List<SonarrEpisode>>($"episode?episodeFileId={file.Id}", CancellationToken.None)).ConvertAll(e => e.EpisodeNumber);
-            await plex.SubtitlesChanged(movie, movie ? ids.TmdbId : ids.TvdbId, file.Season, episodes, inside: true);
+            plex.FileChanged(movie, movie ? ids.TmdbId : ids.TvdbId, file.Season, episodes);
         }
         catch (Exception e)
         {

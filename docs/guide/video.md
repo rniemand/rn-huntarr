@@ -68,7 +68,10 @@ aren't sent, and marking something as unwatched is never copied, in either direc
 
 While Plex is connected, its posters, artwork, episode pictures and descriptions are also used in the Sonarr and Radarr libraries, My Media and
 search, for everyone. A change in Plex shows within about an hour. What Plex doesn't have, or can't give at the moment, comes from Sonarr and Radarr as
-before.
+before, so a slow Plex doesn't hold up the pages.
+
+After subtitles or audio were removed from files, Plex is asked to look at them again once the removals have been quiet for a minute, or each hour while
+they go on. If it can't be reached, that's tried again for a day.
 
 If the sync fails, **Show details** under the error on the Accounts tab says which request failed and what was answered, and links to the Plex logs.
 Every failure is written there. The token is left out, but the text has your server's address, so look it over before you share it.
