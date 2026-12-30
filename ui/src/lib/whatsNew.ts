@@ -2,6 +2,8 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.342', date: '2026-12-30', title: 'Progress in the queue', text: 'Downloads of Sonarr, Radarr and Lidarr have a progress bar on Home.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.342', date: '2026-12-30', title: 'A smaller Playing on Plex', text: 'Click its heading to show only pictures and progress.', link: ['/', 'Home'], admin: true },
   { version: '0.2.340', date: '2026-12-30', title: 'Plex viewers count too', text: 'Encoding waits, and SABnzbd slows down, also while someone watches on Plex.', link: ['/settings#encoding_hold_watching', 'Settings'], admin: true },
   { version: '0.2.339', date: '2026-12-30', title: 'Playing on Plex', text: 'See who is playing what on Plex, and on which device.', link: ['/', 'Home'], admin: true },
   { version: '0.2.336', date: '2026-12-30', title: 'Clean up by itself', text: 'A rule can delete what everyone finished long ago, when a disk is nearly full. It is off, and shows first what it would pick.', link: ['/cleanup', 'Clean up'], admin: true },

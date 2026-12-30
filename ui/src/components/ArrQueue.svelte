@@ -152,6 +152,7 @@
       : { icon, tone: importing ? 'importing' : '', label: stage };
   }
   const done = (i: Item) => (i.size > 0 ? Math.round(100 * (1 - i.size_left / i.size)) : 0);
+  const partly = (i: Item) => i.status === 'downloading' || i.status === 'paused';
 </script>
 
 {#if error}
@@ -193,7 +194,12 @@
               {#each i.messages as m, n (n)}<span class="qmsg" class:error={i.tracked_status === 'error'} class:warn={i.tracked_status === 'warning'}>{m}</span>{/each}
             </td>
             <td><span class="badge {tone(i)}">{words(i.state ?? i.status) || '—'}</span>{#if !i.known}{' '}<span class="badge muted" title={`${arr} can't match it to anything in its library`}>Not matched</span>{/if}</td>
-            <td data-label="Progress" class="muted">{done(i)}% of {bytes(i.size)}</td>
+            <td data-label="Progress" class="muted progress" class:full={partly(i)}>
+              {done(i)}% of {bytes(i.size)}
+              {#if partly(i)}<!-- HOME-27 -->
+                <div class="bar good" role="progressbar" aria-label={`Downloaded of ${i.title}`} aria-valuemin="0" aria-valuemax="100" aria-valuenow={done(i)}><span style:width={`${done(i)}%`}></span></div>
+              {/if}
+            </td>
             <td data-label="Left" class="muted">{timeLeft(i.time_left)}</td>
             <td data-label="Client" class="muted">{i.download_client ?? '—'}</td>
             <td class="row-action">
@@ -253,6 +259,7 @@
   .find select { width: auto; }
   .aqueue { max-height: 18rem; overflow: auto; }
   .aqueue td { vertical-align: baseline; } /* every column on the title's line, above a stuck item's messages */
+  .progress { min-width: 8rem; }
   .qtitle { word-break: break-word; }
   .qicon { vertical-align: middle; }
   .qicon.importing { color: var(--upgrade); }
