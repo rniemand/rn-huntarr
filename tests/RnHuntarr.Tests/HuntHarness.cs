@@ -33,7 +33,7 @@ public sealed class HuntHarness : IDisposable
         Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
         MariaDb.Clone(_database).GetAwaiter().GetResult();
         var connection = MariaDb.ConnectionString(_database, maxPool: 10).GetAwaiter().GetResult();
-        _services = new ServiceCollection().AddDbContext<HuntarrDb, MariaDbHuntarrDb>(o => o.UseMariaDb(connection)).BuildServiceProvider();
+        _services = new ServiceCollection().AddDbContext<HuntarrDb>(o => o.UseMariaDb(connection)).BuildServiceProvider();
         Db().Initialize();
 
         Instance = AppDefaults.BuiltIn(app).NewInstance($"{app} 1");

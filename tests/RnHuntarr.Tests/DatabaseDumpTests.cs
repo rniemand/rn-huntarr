@@ -18,12 +18,12 @@ public sealed class DatabaseDumpTests : IAsyncLifetime
     public async Task DisposeAsync() { foreach (var name in _databases) await MariaDb.Drop(name); }
 
     /// <summary>A migrated, empty database, or one that isn't there yet.</summary>
-    private async Task<MariaDbHuntarrDb> Database(bool migrated = true)
+    private async Task<HuntarrDb> Database(bool migrated = true)
     {
         var name = $"rnh_dump_{Guid.NewGuid():N}";
         _databases.Add(name);
         if (migrated) await MariaDb.Clone(name);
-        return new(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name, maxPool: 10)).Options);
+        return new(new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name, maxPool: 10)).Options);
     }
 
     private static MemoryStream Dump(HuntarrDb db, MemoryStream? to = null)
@@ -150,7 +150,7 @@ public sealed class DatabaseDumpTests : IAsyncLifetime
     public async Task Holds_one_moment_while_the_app_writes()
     {
         await using var from = await Filled(await Database());
-        await using var app = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(from.Database.GetConnectionString()!).Options);
+        await using var app = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(from.Database.GetConnectionString()!).Options);
         var added = false;
         var dump = Dump(from, new Watched(() => // the first table has been read by now, and the last one, user, not yet
         {
@@ -209,7 +209,7 @@ public sealed class DatabaseDumpTests : IAsyncLifetime
     {
         await using var from = await Filled(await Database());
         var good = Dump(from);
-        using var noServer = new MariaDbDesignFactory().CreateDbContext([]);
+        using var noServer = new DesignFactory().CreateDbContext([]);
         string? Check(MemoryStream dump) { using var zip = new ZipArchive(dump, ZipArchiveMode.Read, leaveOpen: true); return DatabaseDump.Check(zip, noServer); }
         string? With(string file, Func<string, string?> change) => Check(Changed(good, file, change));
         string? Manifest(Action<JsonObject> change) => With("manifest.json", text => { var m = JsonNode.Parse(text)!.AsObject(); change(m); return m.ToJsonString(); });

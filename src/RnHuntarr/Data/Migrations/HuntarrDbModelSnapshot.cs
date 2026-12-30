@@ -15,40 +15,43 @@ namespace RnHuntarr.Data.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
+            modelBuilder
+                .UseCollation("utf8mb4_bin")
+                .HasAnnotation("ProductVersion", "10.0.16")
+                .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
             modelBuilder.Entity("RnHuntarr.Data.ApiKey", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
                     b.Property<bool>("CanControl")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("can_control");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("KeyHash")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("key_hash");
 
                     b.Property<DateTime?>("LastUsedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("last_used_at");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("name");
 
                     b.Property<int?>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -57,120 +60,128 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("api_keys", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.AppDefaults", b =>
                 {
                     b.Property<string>("App")
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
                         .HasColumnName("app");
 
                     b.Property<int>("HourlyCap")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("hourly_cap");
 
                     b.Property<int?>("MaxDownloadQueueSize")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("max_download_queue_size");
 
                     b.Property<int>("MissingCount")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("missing_count");
 
                     b.Property<string>("MissingMode")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("missing_mode");
 
                     b.Property<bool>("MonitoredOnly")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("monitored_only");
 
                     b.Property<bool>("NewestFirst")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("newest_first");
 
                     b.Property<string>("ReleaseType")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("release_type");
 
                     b.Property<bool>("SkipFuture")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("skip_future");
 
                     b.Property<int>("SleepDuration")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sleep_duration");
 
                     b.Property<int>("UpgradeCount")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("upgrade_count");
 
                     b.Property<string>("UpgradeMode")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("upgrade_mode");
 
                     b.HasKey("App");
 
                     b.ToTable("app_defaults", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ArrCacheEntry", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("Key")
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
                         .HasColumnName("key");
 
                     b.Property<DateTime>("FetchedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("fetched_at");
 
                     b.Property<bool>("Invalid")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("invalid");
 
                     b.Property<string>("Json")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("json");
 
                     b.Property<DateTime>("ReadAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("read_at");
 
                     b.Property<int>("Shape")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("shape");
 
                     b.HasKey("InstanceId", "Key");
 
                     b.ToTable("arr_cache", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.CleanupKeep", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<int?>("KeptBy")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("kept_by");
 
                     b.HasKey("Id");
@@ -179,30 +190,32 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("cleanup_keeps", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.DiskSample", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
-                    b.Property<DateOnly>("Day")
-                        .HasColumnType("TEXT")
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
                         .HasColumnName("day");
 
                     b.Property<long>("Free")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("free");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("Path")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("path");
 
                     b.HasKey("Id");
@@ -210,52 +223,54 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("InstanceId", "Day");
 
                     b.ToTable("disk_samples", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.DislikedTrack", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Album")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("album");
 
                     b.Property<int>("AlbumId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("album_id");
 
                     b.Property<string>("Artist")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("artist");
 
                     b.Property<int>("ArtistId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("artist_id");
 
                     b.Property<DateTime>("DislikedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("disliked_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("TrackId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -264,93 +279,95 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("disliked_tracks", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.EncodeJob", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<int>("AlbumId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("album_id");
 
                     b.Property<string>("App")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("app");
 
                     b.Property<int>("ArtistId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("artist_id");
 
                     b.Property<string>("BackupPath")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("backup_path");
 
                     b.Property<DateTime?>("ClearedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("cleared_at");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<DateTime?>("FinishedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("finished_at");
 
                     b.Property<string>("Format")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("format");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("Message")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("message");
 
                     b.Property<string>("Options")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("options");
 
                     b.Property<string>("OutputPath")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("output_path");
 
                     b.Property<long?>("Position")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("position");
 
                     b.Property<string>("Quality")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("quality");
 
                     b.Property<long?>("SizeAfter")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("size_after");
 
                     b.Property<long?>("SizeBefore")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("size_before");
 
                     b.Property<string>("SourcePath")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("source_path");
 
                     b.Property<int>("Status")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("status");
 
                     b.Property<int>("TrackFileId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_file_id");
 
                     b.HasKey("Id");
@@ -360,72 +377,76 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("InstanceId", "AlbumId");
 
                     b.ToTable("encode_jobs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.EpisodeIntro", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("FileId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("file_id");
 
                     b.Property<double>("CreditsFrom")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("credits_from");
 
                     b.Property<double>("CreditsTo")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("credits_to");
 
                     b.Property<int>("CreditsTried")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("credits_tried");
 
                     b.Property<double>("From")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("from");
 
                     b.Property<long>("ModifiedMs")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("modified_ms");
 
                     b.Property<long>("Size")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("size");
 
                     b.Property<double>("To")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("to");
 
                     b.Property<int>("Tried")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("tried");
 
                     b.HasKey("InstanceId", "FileId");
 
                     b.ToTable("episode_intros", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.FavoriteMovie", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("MovieId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("movie_id");
 
                     b.HasKey("Id");
@@ -434,29 +455,31 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("favorite_movies", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.FollowedShow", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("SeriesId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("series_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -465,470 +488,477 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("followed_shows", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.GeneralSettings", b =>
                 {
                     b.Property<int>("Id")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
                     b.Property<int>("ApiTimeout")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("api_timeout");
 
                     b.Property<string>("AuthMode")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("auth_mode");
 
                     b.Property<string>("BackupFolder")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("backup_folder");
 
                     b.Property<int>("BackupKeep")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("backup_keep");
 
                     b.Property<string>("CalendarKey")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("calendar_key");
 
                     b.Property<string>("CastDevices")
                         .IsRequired()
                         .HasMaxLength(1000)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(1000)")
                         .HasColumnName("cast_devices");
 
                     b.Property<string>("CastIds")
                         .IsRequired()
                         .HasMaxLength(4000)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(4000)")
                         .HasColumnName("cast_ids");
 
                     b.Property<string>("CastRules")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("cast_rules");
 
                     b.Property<string>("CastShared")
                         .IsRequired()
                         .HasMaxLength(4000)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(4000)")
                         .HasColumnName("cast_shared");
 
                     b.Property<string>("CastUrl")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("cast_url");
 
                     b.Property<bool>("CheckForUpdates")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("check_for_updates");
 
                     b.Property<bool>("CleanupAuto")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("cleanup_auto");
 
                     b.Property<int>("CleanupAutoDays")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("cleanup_auto_days");
 
                     b.Property<bool>("CleanupAutoLowOnly")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("cleanup_auto_low_only");
 
                     b.Property<int>("CleanupAutoNotice")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("cleanup_auto_notice");
 
                     b.Property<int>("CommandWaitAttempts")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("command_wait_attempts");
 
                     b.Property<int>("CommandWaitDelay")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("command_wait_delay");
 
                     b.Property<int>("ContainerParallel")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("container_parallel");
 
                     b.Property<int>("DailyDownloadLimitGb")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("daily_download_limit_gb");
 
                     b.Property<bool>("DebugMode")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("debug_mode");
 
                     b.Property<int>("DiskSpaceLowGb")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("disk_space_low_gb");
 
                     b.Property<bool>("EncodingAuto")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_auto");
 
                     b.Property<bool>("EncodingBackup")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_backup");
 
                     b.Property<bool>("EncodingEnabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_enabled");
 
                     b.Property<string>("EncodingFormat")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("encoding_format");
 
                     b.Property<bool>("EncodingHoldWatching")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_hold_watching");
 
                     b.Property<int>("EncodingMaxRate")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("encoding_max_rate");
 
                     b.Property<int>("EncodingParallel")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("encoding_parallel");
 
                     b.Property<bool>("EncodingPaused")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_paused");
 
                     b.Property<string>("EncodingQuality")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("encoding_quality");
 
                     b.Property<bool>("EncodingSixteenBit")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_sixteen_bit");
 
                     b.Property<bool>("EncodingStereo")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("encoding_stereo");
 
                     b.Property<bool>("FindIntros")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("find_intros");
 
                     b.Property<bool>("FindLines")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("find_lines");
 
                     b.Property<bool>("HealthNotices")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("health_notices");
 
                     b.Property<int>("HistoryRetentionDays")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("history_retention_days");
 
                     b.Property<string>("KeepLanguages")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("keep_languages");
 
                     b.Property<int>("LidarrQueueRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("lidarr_queue_refresh");
 
                     b.Property<int>("LidarrStatsRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("lidarr_stats_refresh");
 
                     b.Property<int>("LidarrStatusRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("lidarr_status_refresh");
 
                     b.Property<int>("MaxDownloadQueueSize")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("max_download_queue_size");
 
                     b.Property<int>("NotifyOfflineMinutes")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("notify_offline_minutes");
 
                     b.Property<string>("OpenSubtitlesApiKey")
                         .IsRequired()
                         .HasMaxLength(400)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(400)")
                         .HasColumnName("open_subtitles_api_key");
 
                     b.Property<string>("OpenSubtitlesPassword")
                         .IsRequired()
                         .HasMaxLength(400)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(400)")
                         .HasColumnName("open_subtitles_password");
 
                     b.Property<string>("OpenSubtitlesUsername")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("open_subtitles_username");
 
                     b.Property<int>("ProfilarrStatusRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("profilarr_status_refresh");
 
                     b.Property<int>("ProwlarrSentRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("prowlarr_sent_refresh");
 
                     b.Property<int>("ProwlarrStatusRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("prowlarr_status_refresh");
 
                     b.Property<string>("PublicUrl")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("public_url");
 
                     b.Property<string>("PushKey")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("push_key");
 
                     b.Property<int>("RadarrQueueRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("radarr_queue_refresh");
 
                     b.Property<int>("RadarrStatsRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("radarr_stats_refresh");
 
                     b.Property<int>("RadarrStatusRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("radarr_status_refresh");
 
                     b.Property<int>("RemovalAudioParallel")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("removal_audio_parallel");
 
                     b.Property<bool>("RemovalAutoAudio")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("removal_auto_audio");
 
                     b.Property<bool>("RemovalAutoDub")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("removal_auto_dub");
 
                     b.Property<bool>("RemovalAutoSubtitles")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("removal_auto_subtitles");
 
                     b.Property<int>("RemovalKeepDays")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("removal_keep_days");
 
                     b.Property<int>("RemovalSubtitlesParallel")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("removal_subtitles_parallel");
 
                     b.Property<int>("ResearchAfterHours")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("research_after_hours");
 
                     b.Property<int>("SabnzbdHistoryRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sabnzbd_history_refresh");
 
                     b.Property<int>("SabnzbdQueueRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sabnzbd_queue_refresh");
 
                     b.Property<int>("SabnzbdStatsRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sabnzbd_stats_refresh");
 
                     b.Property<int>("SonarrQueueRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sonarr_queue_refresh");
 
                     b.Property<int>("SonarrStatsRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sonarr_stats_refresh");
 
                     b.Property<int>("SonarrStatusRefresh")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sonarr_status_refresh");
 
                     b.Property<bool>("SslVerify")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("ssl_verify");
 
                     b.Property<string>("SummaryKeyHash")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("summary_key_hash");
 
                     b.Property<string>("TmdbApiKey")
                         .IsRequired()
                         .HasMaxLength(400)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(400)")
                         .HasColumnName("tmdb_api_key");
 
-                    b.PrimitiveCollection<string>("TrustedProxies")
+                    b.Property<string>("TrustedProxies")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("trusted_proxies");
 
                     b.Property<bool>("VideoAllAudio")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_all_audio");
 
                     b.Property<bool>("VideoAllSubtitles")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_all_subtitles");
 
                     b.Property<string>("VideoArrPathRadarr")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("video_arr_path_radarr");
 
                     b.Property<string>("VideoArrPathSonarr")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("video_arr_path_sonarr");
 
                     b.Property<bool>("VideoAutoRadarr")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_auto_radarr");
 
                     b.Property<bool>("VideoAutoSonarr")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_auto_sonarr");
 
                     b.Property<string>("VideoContainer")
                         .IsRequired()
                         .HasMaxLength(10)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(10)")
                         .HasColumnName("video_container");
 
                     b.Property<bool>("VideoEncodingRadarr")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_encoding_radarr");
 
                     b.Property<bool>("VideoEncodingSonarr")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_encoding_sonarr");
 
                     b.Property<bool>("VideoKeepSmaller")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_keep_smaller");
 
                     b.Property<string>("VideoLocalPathRadarr")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("video_local_path_radarr");
 
                     b.Property<string>("VideoLocalPathSonarr")
                         .IsRequired()
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("video_local_path_sonarr");
 
                     b.Property<int>("VideoParallel")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("video_parallel");
 
                     b.Property<string>("VideoPresetRadarr")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("video_preset_radarr");
 
                     b.Property<string>("VideoPresetSonarr")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("video_preset_sonarr");
 
                     b.Property<bool>("VideoSeekPictures")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_seek_pictures");
 
                     b.Property<bool>("VideoSeekPicturesAhead")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("video_seek_pictures_ahead");
 
                     b.Property<DateTime?>("WeeklySummaryAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("weekly_summary_at");
 
                     b.Property<int>("WeeklySummaryDay")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("weekly_summary_day");
 
                     b.Property<int>("WeeklySummaryHour")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("weekly_summary_hour");
 
                     b.HasKey("Id");
 
                     b.ToTable("general_settings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.HealthHidden", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("Key")
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
                         .HasColumnName("key");
 
                     b.Property<DateTime>("HiddenAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("hidden_at");
 
                     b.HasKey("InstanceId", "Key");
 
                     b.ToTable("health_hidden", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.HeldPush", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Body")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("body");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<string>("Url")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("url");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -936,29 +966,31 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("held_pushes", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.HiddenTitle", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -967,69 +999,71 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("hidden_titles", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.HistoryEntry", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("App")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("app");
 
                     b.Property<string>("DisplayName")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("display_name");
 
                     b.Property<string>("EntityKey")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("entity_key");
 
                     b.Property<DateTime?>("FailedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("failed_at");
 
                     b.Property<DateTime?>("GrabbedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("grabbed_at");
 
                     b.Property<DateTime?>("ImportedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("imported_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemsInCommand")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("items_in_command");
 
                     b.Property<string>("LibraryPath")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("library_path");
 
                     b.Property<string>("LinkPath")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("link_path");
 
                     b.Property<string>("Operation")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("operation");
 
                     b.Property<bool>("ResultTracked")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("result_tracked");
 
                     b.Property<DateTime>("Timestamp")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("timestamp");
 
                     b.HasKey("Id");
@@ -1039,108 +1073,116 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("Timestamp");
 
                     b.ToTable("history", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.HourlyCap", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<DateTime>("HourStart")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("hour_start");
 
                     b.Property<int>("Commands")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("commands");
 
                     b.Property<int>("Items")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("items");
 
                     b.Property<int>("UpgradeCommands")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("upgrade_commands");
 
                     b.Property<int>("UpgradeItems")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("upgrade_items");
 
                     b.HasKey("InstanceId", "HourStart");
 
                     b.ToTable("hourly_caps", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.HuntSkip", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("EntityType")
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
                         .HasColumnName("entity_type");
 
                     b.Property<string>("EntityKey")
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
                         .HasColumnName("entity_key");
 
                     b.HasKey("InstanceId", "EntityType", "EntityKey");
 
                     b.ToTable("hunt_skips", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.InboxMessage", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<bool>("Answered")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("answered");
 
                     b.Property<string>("Body")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("body");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<int?>("FromUser")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("from_user");
 
                     b.Property<string>("Kind")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("kind");
 
                     b.Property<bool>("Read")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("read");
 
                     b.Property<string>("Subject")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("subject");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<string>("Url")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("url");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1148,183 +1190,189 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("inbox_messages", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.Instance", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("id");
 
                     b.Property<string>("ApiKey")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("api_key");
 
                     b.Property<string>("ApiUrl")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("api_url");
 
                     b.Property<string>("App")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("app");
 
                     b.Property<int?>("CapOverride")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("cap_override");
 
-                    b.Property<DateTimeOffset?>("DeletedAt")
-                        .HasColumnType("TEXT")
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("deleted_at");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
                     b.Property<int>("HourlyCap")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("hourly_cap");
 
                     b.Property<string>("ImportPath")
                         .HasMaxLength(500)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(500)")
                         .HasColumnName("import_path");
 
                     b.Property<int?>("MaxDownloadQueueSize")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("max_download_queue_size");
 
                     b.Property<int>("MissingCount")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("missing_count");
 
                     b.Property<string>("MissingMode")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("missing_mode");
 
                     b.Property<bool>("MonitoredOnly")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("monitored_only");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(100)")
                         .HasColumnName("name");
 
                     b.Property<bool>("NewestFirst")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("newest_first");
 
                     b.Property<int?>("OnlyTagId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("only_tag_id");
 
                     b.Property<bool>("Paused")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("paused");
 
                     b.Property<DateTime?>("PausedUntil")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("paused_until");
 
                     b.Property<bool>("Primary")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("primary");
 
                     b.Property<int?>("QualityProfileId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("quality_profile_id");
 
                     b.Property<string>("ReleaseType")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("release_type");
 
                     b.Property<bool>("SkipFuture")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("skip_future");
 
                     b.Property<int?>("SkipTagId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("skip_tag_id");
 
                     b.Property<int>("SleepDuration")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("sleep_duration");
 
                     b.Property<int>("UpgradeCount")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("upgrade_count");
 
                     b.Property<string>("UpgradeMode")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("upgrade_mode");
 
                     b.HasKey("Id");
 
                     b.ToTable("instances", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.InstanceStats", b =>
                 {
                     b.Property<Guid>("InstanceId")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<long>("Hunted")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("hunted");
 
                     b.Property<long>("Upgraded")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("upgraded");
 
                     b.HasKey("InstanceId");
 
                     b.ToTable("stats", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.Invitation", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<DateTime>("ExpiresAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("expires_at");
 
                     b.Property<int?>("MaxAge")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("max_age");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("name");
 
                     b.Property<int?>("ResetFor")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("reset_for");
 
                     b.Property<string>("TokenHash")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("token_hash");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1333,47 +1381,49 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("invitations", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.LeavingTitle", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("App")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("app");
 
                     b.Property<bool>("Auto")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("auto");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<DateTime>("LeavesOn")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("leaves_on");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<bool>("Told")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("told");
 
                     b.HasKey("Id");
@@ -1382,52 +1432,54 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("leaving_titles", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.LikedTrack", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Album")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("album");
 
                     b.Property<int>("AlbumId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("album_id");
 
                     b.Property<string>("Artist")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("artist");
 
                     b.Property<int>("ArtistId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("artist_id");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<DateTime>("LikedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("liked_at");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("TrackId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1436,42 +1488,44 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("liked_tracks", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ListNews", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<long>("ListId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("list_id");
 
                     b.Property<bool>("Playlist")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("playlist");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1479,33 +1533,35 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("list_news", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ListenedDay", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<int>("Count")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("count");
 
-                    b.Property<DateOnly>("Day")
-                        .HasColumnType("TEXT")
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
                         .HasColumnName("day");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("TrackId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1514,64 +1570,66 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("listened_days", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.MediaFile", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("FileId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("file_id");
 
                     b.Property<string>("AudioLanguages")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("audio_languages");
 
                     b.Property<string>("Details")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("details");
 
                     b.Property<string>("Error")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("error");
 
                     b.Property<int>("MediaId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("media_id");
 
                     b.Property<long>("ModifiedMs")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("modified_ms");
 
                     b.Property<string>("Path")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("path");
 
                     b.Property<DateTime>("ScannedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("scanned_at");
 
                     b.Property<int>("Season")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("season");
 
                     b.Property<long>("Size")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("size");
 
                     b.Property<string>("SubtitleFiles")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("subtitle_files");
 
                     b.Property<string>("SubtitleLanguages")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("subtitle_languages");
 
                     b.HasKey("InstanceId", "FileId");
@@ -1579,33 +1637,35 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("InstanceId", "MediaId");
 
                     b.ToTable("media_files", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.MediaListItem", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<int>("Place")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("place");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1614,84 +1674,87 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("media_list", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.MediaRequest", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("App")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("app");
 
                     b.Property<bool?>("Approved")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("approved");
 
                     b.Property<string>("Artist")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("artist");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("Key")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("key");
 
                     b.Property<string>("Mbid")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(36)
+                        .HasColumnType("varchar(36)")
                         .HasColumnName("mbid");
 
                     b.Property<string>("Note")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("note");
 
                     b.Property<string>("Reason")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("reason");
 
                     b.Property<bool>("Removed")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("removed");
 
                     b.Property<bool>("Rest")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("rest");
 
                     b.Property<string>("Seasons")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("seasons");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<bool>("Told")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("told");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.Property<DateTime?>("WaitsSince")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("waits_since");
 
                     b.Property<int>("Year")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("year");
 
                     b.HasKey("Id");
@@ -1700,47 +1763,49 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("media_requests", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.MovieNight", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("At")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("at");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<string>("Note")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("note");
 
                     b.Property<bool>("Reminded")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("reminded");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1748,25 +1813,27 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("At");
 
                     b.ToTable("movie_nights", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.MovieNightGuest", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<bool?>("Coming")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("coming");
 
                     b.Property<long>("NightId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("night_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1775,45 +1842,47 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("movie_night_guests", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.NamedList", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Mix")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("mix");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("name");
 
                     b.Property<string>("Rules")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("rules");
 
                     b.Property<bool>("Shared")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("shared");
 
                     b.Property<string>("SharedWith")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("shared_with");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1821,33 +1890,35 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("named_lists", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.NamedListItem", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<long>("ListId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("list_id");
 
                     b.Property<int>("Place")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("place");
 
                     b.HasKey("Id");
@@ -1856,114 +1927,118 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("named_list_items", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.NotificationTarget", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("id");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
-                    b.PrimitiveCollection<string>("Events")
+                    b.Property<string>("Events")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("events");
 
                     b.Property<int>("Kind")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("kind");
 
                     b.Property<string>("LastError")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("last_error");
 
                     b.Property<DateTime?>("LastErrorAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("last_error_at");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(100)")
                         .HasColumnName("name");
 
-                    b.Property<TimeOnly?>("QuietEnd")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("QuietEnd")
+                        .HasColumnType("time(6)")
                         .HasColumnName("quiet_end");
 
-                    b.Property<TimeOnly?>("QuietStart")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("QuietStart")
+                        .HasColumnType("time(6)")
                         .HasColumnName("quiet_start");
 
                     b.Property<string>("Token")
                         .IsRequired()
                         .HasMaxLength(2000)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(2000)")
                         .HasColumnName("token");
 
                     b.Property<string>("Url")
                         .IsRequired()
                         .HasMaxLength(2000)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(2000)")
                         .HasColumnName("url");
 
                     b.HasKey("Id");
 
                     b.ToTable("notification_targets", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.Passkey", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<long>("Counter")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("counter");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("CredentialHash")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("credential_hash");
 
                     b.Property<string>("CredentialId")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("credential_id");
 
                     b.Property<string>("Host")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("host");
 
                     b.Property<DateTime?>("LastUsedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("last_used_at");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("name");
 
                     b.Property<string>("PublicKey")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("public_key");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -1974,37 +2049,39 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("passkeys", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PastViewing", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("At")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("at");
 
                     b.Property<double>("Duration")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("duration");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<int>("SeriesId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("series_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2013,77 +2090,79 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("past_viewings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PhoneVideo", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Error")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("error");
 
                     b.Property<int>("FileId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("file_id");
 
                     b.Property<int>("Height")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("height");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<string>("Key")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("key");
 
                     b.Property<string>("Path")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("path");
 
                     b.Property<DateTime?>("ReadyAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("ready_at");
 
                     b.Property<long>("Size")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("size");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<bool>("Told")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("told");
 
                     b.Property<int?>("Track")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track");
 
                     b.Property<string>("Url")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("url");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2091,98 +2170,106 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("phone_videos", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PlexAccount", b =>
                 {
                     b.Property<long>("AccountId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("account_id");
 
                     b.Property<DateTime?>("SendFrom")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("send_from");
 
                     b.Property<long>("SyncedTo")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("synced_to");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("AccountId");
 
                     b.ToTable("plex_accounts", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PlexSent", b =>
                 {
                     b.Property<long>("AccountId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("account_id");
 
                     b.Property<long>("Key")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("key");
 
                     b.Property<long>("At")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("at");
 
                     b.HasKey("AccountId", "Key");
 
                     b.ToTable("plex_sent", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PlexSettings", b =>
                 {
                     b.Property<int>("Id")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
                     b.Property<string>("ApiKey")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("api_key");
 
                     b.Property<string>("ApiUrl")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("api_url");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
                     b.HasKey("Id");
 
                     b.ToTable("plex_settings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ProblemMessage", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<long>("ReportId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("report_id");
 
                     b.Property<string>("Text")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("text");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2190,84 +2277,86 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("ReportId");
 
                     b.ToTable("problem_messages", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ProblemReport", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Answer")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("answer");
 
                     b.Property<string>("App")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("app");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Episode")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("episode");
 
                     b.Property<int>("GroupId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("group_id");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<string>("Kind")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("kind");
 
                     b.Property<bool>("NewForAdmins")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("new_for_admins");
 
                     b.Property<bool>("NewForUser")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("new_for_user");
 
                     b.Property<string>("Note")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("note");
 
                     b.Property<DateTime?>("ReplacingSince")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("replacing_since");
 
                     b.Property<int>("Season")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("season");
 
                     b.Property<bool>("Seen")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("seen");
 
                     b.Property<DateTime?>("SolvedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("solved_at");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2275,63 +2364,68 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("problem_reports", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ProfilarrSettings", b =>
                 {
                     b.Property<int>("Id")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
                     b.Property<string>("ApiKey")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("api_key");
 
                     b.Property<string>("ApiUrl")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("api_url");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
                     b.HasKey("Id");
 
                     b.ToTable("profilarr_settings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ProwlarrGrab", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Category")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("category");
 
                     b.Property<string>("Indexer")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("indexer");
 
                     b.Property<string>("Sabnzbd")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("sabnzbd");
 
                     b.Property<DateTime>("SentAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("sent_at");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(700)
+                        .HasColumnType("varchar(700)")
                         .HasColumnName("title");
 
                     b.HasKey("Id");
@@ -2341,68 +2435,72 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("Title");
 
                     b.ToTable("prowlarr_grabs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ProwlarrSettings", b =>
                 {
                     b.Property<int>("Id")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
                     b.Property<string>("ApiKey")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("api_key");
 
                     b.Property<string>("ApiUrl")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("api_url");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
                     b.HasKey("Id");
 
                     b.ToTable("prowlarr_settings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.PushSubscription", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Auth")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("auth");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Endpoint")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("endpoint");
 
                     b.Property<string>("EndpointHash")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("endpoint_hash");
 
                     b.Property<string>("P256dh")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("p256dh");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2411,96 +2509,100 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("push_subscriptions", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SabnzbdInstance", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("id");
 
                     b.Property<string>("ApiKey")
                         .IsRequired()
                         .HasMaxLength(200)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(200)")
                         .HasColumnName("api_key");
 
                     b.Property<string>("ApiUrl")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("api_url");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
                     b.Property<string>("Name")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(100)")
                         .HasColumnName("name");
 
                     b.Property<bool>("Primary")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("primary");
 
                     b.Property<int>("SlowedFromKb")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("slowed_from_kb");
 
                     b.Property<int?>("SlowedToKb")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("slowed_to_kb");
 
                     b.Property<int>("WatchingLimitKb")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("watching_limit_kb");
 
                     b.HasKey("Id");
 
                     b.ToTable("sabnzbd_instances", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SavedMoment", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<string>("Note")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("note");
 
                     b.Property<double>("Position")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("position");
 
                     b.Property<int>("SeriesId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("series_id");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2508,181 +2610,189 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("saved_moments", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SavedQueue", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Cover")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("cover");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("name");
 
                     b.Property<string>("RulesJson")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("rules_json");
 
                     b.Property<bool>("Shared")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("shared");
 
                     b.Property<string>("SharedWith")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("shared_with");
 
                     b.Property<int>("TrackCount")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_count");
 
                     b.Property<string>("TracksJson")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("tracks_json");
 
                     b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("updated_at");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
 
                     b.ToTable("saved_queues", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.Schedule", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("id");
 
                     b.Property<string>("Action")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("action");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
-                    b.PrimitiveCollection<string>("Days")
+                    b.Property<string>("Days")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("days");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
                     b.Property<int>("Hour")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("hour");
 
-                    b.Property<DateOnly?>("LastFiredOn")
-                        .HasColumnType("TEXT")
+                    b.Property<DateTime?>("LastFiredOn")
+                        .HasColumnType("date")
                         .HasColumnName("last_fired_on");
 
                     b.Property<int>("Minute")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("minute");
 
                     b.Property<string>("Target")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("target");
 
                     b.HasKey("Id");
 
                     b.ToTable("schedules", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ScheduleRun", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Action")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("action");
 
                     b.Property<string>("Message")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("message");
 
                     b.Property<Guid?>("ScheduleId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("schedule_id");
 
                     b.Property<string>("Status")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("status");
 
                     b.Property<string>("Target")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("target");
 
                     b.Property<DateTime>("Timestamp")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("timestamp");
 
                     b.HasKey("Id");
 
                     b.ToTable("schedule_runs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.ScreenDay", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime?>("AskedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("asked_at");
 
-                    b.Property<DateOnly>("Day")
-                        .HasColumnType("TEXT")
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
                         .HasColumnName("day");
 
                     b.Property<int>("ExtraMinutes")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("extra_minutes");
 
                     b.Property<DateTime?>("OpenUntil")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("open_until");
 
                     b.Property<double>("Seconds")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("seconds");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2691,78 +2801,84 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("screen_days", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SearchedEntity", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("EntityType")
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(32)
+                        .HasColumnType("varchar(32)")
                         .HasColumnName("entity_type");
 
                     b.Property<string>("EntityKey")
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(255)
+                        .HasColumnType("varchar(255)")
                         .HasColumnName("entity_key");
 
                     b.Property<DateTime?>("FailedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("failed_at");
 
                     b.Property<int>("FailedCount")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("failed_count");
 
                     b.Property<DateTime>("LastSearchedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("last_searched_at");
 
                     b.Property<int>("SearchCount")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("search_count");
 
                     b.HasKey("InstanceId", "EntityType", "EntityKey");
 
                     b.ToTable("searched_entities", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SkippedAlbum", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Album")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("album");
 
                     b.Property<int>("AlbumId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("album_id");
 
                     b.Property<string>("Artist")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("artist");
 
                     b.Property<int>("ArtistId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("artist_id");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<DateTime>("SkippedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("skipped_at");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2771,34 +2887,36 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("skipped_albums", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SkippedArtist", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Artist")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("artist");
 
                     b.Property<int>("ArtistId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("artist_id");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<DateTime>("SkippedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("skipped_at");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2807,57 +2925,59 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("skipped_artists", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.Song", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Album")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("album");
 
                     b.Property<int>("AlbumId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("album_id");
 
                     b.Property<string>("Artist")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("artist");
 
                     b.Property<int>("ArtistId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("artist_id");
 
                     b.Property<int>("DurationMs")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("duration_ms");
 
                     b.Property<string>("Genres")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("genres");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("TrackId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_id");
 
                     b.Property<int?>("Year")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("year");
 
                     b.HasKey("Id");
@@ -2868,87 +2988,95 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("songs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SongLoudness", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("FileId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("file_id");
 
                     b.Property<double?>("Lufs")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("lufs");
 
                     b.HasKey("InstanceId", "FileId");
 
                     b.ToTable("song_loudness", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.SubtitleTiming", b =>
                 {
                     b.Property<string>("Mark")
                         .HasMaxLength(32)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(32)")
                         .HasColumnName("mark");
 
                     b.Property<double>("Late")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("late");
 
                     b.HasKey("Mark");
 
                     b.ToTable("subtitle_timings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TitleAge", b =>
                 {
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<int>("Age")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("age");
 
                     b.HasKey("InstanceId", "ItemId");
 
                     b.ToTable("title_ages", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TitleRating", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<bool>("Up")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("up");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -2957,34 +3085,36 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("title_ratings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TrackLyrics", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<bool>("Removed")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("removed");
 
                     b.Property<string>("Text")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("text");
 
                     b.Property<int>("TrackId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_id");
 
                     b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("updated_at");
 
                     b.HasKey("Id");
@@ -2993,33 +3123,35 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("track_lyrics", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TrackPlay", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<int>("Count")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("count");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<DateTime>("LastPlayedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("last_played_at");
 
                     b.Property<int>("TrackId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -3028,33 +3160,35 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("track_plays", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.TrackRating", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<DateTime>("RatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("rated_at");
 
                     b.Property<int>("Rating")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("rating");
 
                     b.Property<int>("TrackId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("track_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -3063,150 +3197,154 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("track_ratings", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.User", b =>
                 {
                     b.Property<int>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("id");
 
                     b.Property<int?>("AutoMovieProfile")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("auto_movie_profile");
 
                     b.Property<int?>("AutoShowProfile")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("auto_show_profile");
 
-                    b.Property<TimeOnly?>("BedEnd")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("BedEnd")
+                        .HasColumnType("time(6)")
                         .HasColumnName("bed_end");
 
-                    b.Property<TimeOnly?>("BedStart")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("BedStart")
+                        .HasColumnType("time(6)")
                         .HasColumnName("bed_start");
 
                     b.Property<string>("CalendarKey")
                         .IsRequired()
                         .HasMaxLength(64)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("calendar_key");
 
                     b.Property<string>("Colour")
                         .IsRequired()
                         .HasMaxLength(20)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(20)")
                         .HasColumnName("colour");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<int?>("DailyMinutes")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("daily_minutes");
 
                     b.Property<string>("Icon")
                         .IsRequired()
                         .HasMaxLength(20)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(20)")
                         .HasColumnName("icon");
 
                     b.Property<DateTime?>("LastSeenAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("last_seen_at");
 
                     b.Property<string>("ListenBrainzToken")
                         .IsRequired()
                         .HasMaxLength(100)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(100)")
                         .HasColumnName("listen_brainz_token");
 
                     b.Property<int?>("MaxAge")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("max_age");
 
                     b.Property<bool>("MustChangePassword")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("must_change_password");
 
                     b.Property<string>("MutedPushes")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("muted_pushes");
 
                     b.Property<bool>("OwnWeekend")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("own_weekend");
 
                     b.Property<string>("PasswordHash")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("password_hash");
 
                     b.Property<string>("PinHash")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("pin_hash");
 
-                    b.Property<TimeOnly?>("QuietEnd")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("QuietEnd")
+                        .HasColumnType("time(6)")
                         .HasColumnName("quiet_end");
 
-                    b.Property<TimeOnly?>("QuietStart")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("QuietStart")
+                        .HasColumnType("time(6)")
                         .HasColumnName("quiet_start");
 
                     b.Property<string>("RecoveryCodes")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("recovery_codes");
 
                     b.Property<int?>("RequestsPerMonth")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("requests_per_month");
 
                     b.Property<string>("Role")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(16)
+                        .HasColumnType("varchar(16)")
                         .HasColumnName("role");
 
                     b.Property<string>("SecurityStamp")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("security_stamp");
 
                     b.Property<bool>("ShowsThumbs")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("shows_thumbs");
 
                     b.Property<long>("TotpLastStep")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("totp_last_step");
 
                     b.Property<string>("TotpPendingSecret")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("totp_pending_secret");
 
                     b.Property<string>("TotpSecret")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("totp_secret");
 
                     b.Property<string>("Username")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
                         .HasColumnName("username");
 
-                    b.Property<TimeOnly?>("WeekendBedEnd")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("WeekendBedEnd")
+                        .HasColumnType("time(6)")
                         .HasColumnName("weekend_bed_end");
 
-                    b.Property<TimeOnly?>("WeekendBedStart")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan?>("WeekendBedStart")
+                        .HasColumnType("time(6)")
                         .HasColumnName("weekend_bed_start");
 
                     b.Property<int?>("WeekendMinutes")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("weekend_minutes");
 
                     b.HasKey("Id");
@@ -3215,32 +3353,34 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("user", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.UserPref", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Key")
                         .IsRequired()
                         .HasMaxLength(150)
-                        .HasColumnType("TEXT")
+                        .HasColumnType("varchar(150)")
                         .HasColumnName("key");
 
                     b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("updated_at");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.Property<string>("Value")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("value");
 
                     b.HasKey("Id");
@@ -3249,38 +3389,40 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("user_prefs", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.UserSession", b =>
                 {
                     b.Property<Guid>("Id")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("id");
 
                     b.Property<string>("Address")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("address");
 
                     b.Property<DateTime>("CreatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("created_at");
 
                     b.Property<string>("Device")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("device");
 
                     b.Property<DateTime>("LastSeenAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("last_seen_at");
 
                     b.Property<string>("Stamp")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("stamp");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -3288,40 +3430,42 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("user_sessions", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.WaitingListen", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Album")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("album");
 
                     b.Property<string>("Artist")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("artist");
 
                     b.Property<DateTime>("At")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("at");
 
                     b.Property<int>("DurationMs")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("duration_ms");
 
                     b.Property<string>("Title")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("title");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -3329,73 +3473,75 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("waiting_listens", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.WakeUp", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<string>("Address")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("address");
 
                     b.Property<int>("AlbumId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("album_id");
 
                     b.Property<Guid?>("AlbumInstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("album_instance_id");
 
                     b.Property<string>("AlbumName")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("album_name");
 
-                    b.Property<TimeOnly>("At")
-                        .HasColumnType("TEXT")
+                    b.Property<TimeSpan>("At")
+                        .HasColumnType("time(6)")
                         .HasColumnName("at");
 
                     b.Property<int>("Days")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("days");
 
                     b.Property<string>("DeviceId")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("device_id");
 
                     b.Property<string>("DeviceName")
                         .IsRequired()
-                        .HasColumnType("TEXT")
+                        .HasColumnType("longtext")
                         .HasColumnName("device_name");
 
-                    b.Property<DateOnly?>("Done")
-                        .HasColumnType("TEXT")
+                    b.Property<DateTime?>("Done")
+                        .HasColumnType("date")
                         .HasColumnName("done");
 
                     b.Property<bool>("Enabled")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("enabled");
 
                     b.Property<long>("PlaylistId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("playlist_id");
 
                     b.Property<bool>("Shuffle")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("shuffle");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.Property<int>("Volume")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("volume");
 
                     b.HasKey("Id");
@@ -3403,53 +3549,55 @@ namespace RnHuntarr.Data.Migrations
                     b.HasIndex("UserId");
 
                     b.ToTable("wake_ups", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.WatchProgress", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
                     b.Property<double>("Duration")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("duration");
 
                     b.Property<bool>("Hidden")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("hidden");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<DateTime?>("PlexAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("plex_at");
 
                     b.Property<double>("Position")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("position");
 
                     b.Property<int>("SeriesId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("series_id");
 
                     b.Property<DateTime>("UpdatedAt")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("datetime(6)")
                         .HasColumnName("updated_at");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.Property<bool>("Watched")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("tinyint(1)")
                         .HasColumnName("watched");
 
                     b.HasKey("Id");
@@ -3458,37 +3606,39 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("watch_progress", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 
             modelBuilder.Entity("RnHuntarr.Data.WatchedTime", b =>
                 {
                     b.Property<long>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("bigint")
                         .HasColumnName("id");
 
-                    b.Property<DateOnly>("Day")
-                        .HasColumnType("TEXT")
+                    b.Property<DateTime>("Day")
+                        .HasColumnType("date")
                         .HasColumnName("day");
 
                     b.Property<Guid>("InstanceId")
-                        .HasColumnType("TEXT")
+                        .HasColumnType("char(36)")
                         .HasColumnName("instance_id");
 
                     b.Property<int>("ItemId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("item_id");
 
                     b.Property<double>("Seconds")
-                        .HasColumnType("REAL")
+                        .HasColumnType("double")
                         .HasColumnName("seconds");
 
                     b.Property<int>("SeriesId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("series_id");
 
                     b.Property<int>("UserId")
-                        .HasColumnType("INTEGER")
+                        .HasColumnType("int")
                         .HasColumnName("user_id");
 
                     b.HasKey("Id");
@@ -3497,6 +3647,8 @@ namespace RnHuntarr.Data.Migrations
                         .IsUnique();
 
                     b.ToTable("watched_time", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
                 });
 #pragma warning restore 612, 618
         }

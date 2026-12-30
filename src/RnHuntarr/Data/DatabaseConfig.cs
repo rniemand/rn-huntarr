@@ -53,10 +53,10 @@ public sealed class DatabaseConfig
     public string Describe() => $"MariaDB database {_maria.Database} at {_maria.Server}:{_maria.Port} as {_maria.UserID}";
 
     /// <summary>A context of its own, for a backup.</summary>
-    public HuntarrDb Open() => new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(_maria.ConnectionString).Options);
+    public HuntarrDb Open() => new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(_maria.ConnectionString).Options);
 
     public void Register(IServiceCollection services) =>
-        services.AddSingleton(this).AddDbContext<HuntarrDb, MariaDbHuntarrDb>(o => o.UseMariaDb(_maria.ConnectionString));
+        services.AddSingleton(this).AddDbContext<HuntarrDb>(o => o.UseMariaDb(_maria.ConnectionString));
 
     /// <summary>
     /// Brings the database to the current schema (DB-04), after waiting for the server (DB-03) and creating the database if it's missing.
@@ -117,7 +117,7 @@ public sealed class DatabaseConfig
         exists.Parameters.AddWithValue("@db", m.Database);
         if (Convert.ToInt64(exists.ExecuteScalar()) > 0) return;
         var name = $"`{m.Database.Replace("`", "``")}`";
-        var create = $"CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE {MariaDbHuntarrDb.Collation}";
+        var create = $"CREATE DATABASE {name} CHARACTER SET utf8mb4 COLLATE {HuntarrDb.Collation}";
         try
         {
             using var cmd = new MySqlCommand(create, c);

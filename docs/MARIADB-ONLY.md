@@ -29,7 +29,7 @@ format that went through SQLite.
 | D1 | **The last SQLite version is the way over.** The new version has no code that reads `rn-huntarr.db` or an old backup. Whoever still has either starts v0.2.345 (or whichever version is the last before the merge) once with MariaDB; it copies everything. | Owner's choice. Keeping an importer would keep most of what this removes. |
 | D2 | **Never start empty by surprise.** An empty MariaDB database with an `rn-huntarr.db` in the config folder stops startup and says what to do. | Otherwise an update looks like all data is lost. |
 | D3 | **`lines.db` stays** (MEDIA-78, the subtitle index). It is a cache in a file of its own, not part of the compatibility layer. | Owner's choice. Tried on MariaDB 11.4: words under 3 letters aren't indexed (`"I am"` finds nothing) and a phrase can't end in a half-typed word. |
-| D4 | **The package becomes `Microsoft.Data.Sqlite`**, used by `Watch/SpokenLines.cs` and `Watch/LineIndexer.cs` only. `Microsoft.EntityFrameworkCore.Sqlite` goes. | D3. |
+| D4 | **The package becomes `Microsoft.Data.Sqlite`**, used by `Watch/SpokenLines.cs` and `Watch/LineIndexer.cs` only. `Microsoft.EntityFrameworkCore.Sqlite` goes. `Microsoft.EntityFrameworkCore.Relational` is named instead, as it was the one that brought EF 10.0.16; the provider asks for 10.0.12. | D3. |
 | D5 | **`DB_ENGINE` goes.** `DB_CONNECTION_STRING` is required. A leftover `DB_ENGINE=mariadb` or `mysql` is ignored; `sqlite` stops startup and says why (DB-16). | Existing MariaDB installs keep working without a change. |
 | D6 | **The backup is a zip of JSON lines**, one file per table, plus a manifest and the keys (§4.3). Not `mariadb-dump`: that needs a client in the image and on every development machine, and restoring would run whatever SQL is in an uploaded file. | No new dependency; values travel as parameters. |
 | D7 | **A restore rebuilds the tables** at the version the backup was made with, fills them, and then applies the newer migrations (§4.4). | So the data changes in later migrations also happen to restored data. |
@@ -162,10 +162,9 @@ Tried in a throwaway project on MariaDB 11.4: 20,001 rows out in 1.6 s, tables d
 
 | Where | Change |
 |---|---|
-| `Arr/ArrCache.cs:320` | `_storing` becomes a plain `new SemaphoreSlim(6)`; no scope, no `Lazy`. |
 | `Arr/SearchEndpoints.cs:84` | Keep `Task.Run` (the build also does a lot of work on the CPU); fix the comment. |
 | `HistoryEndpoints.cs:128` | Delete the comment: MariaDB's `LOWER()` also folds "É". Add that case to `HistoryTests`. |
-| `Data/HuntData.cs:3`, `Data/HuntarrDb.cs`, `Program.cs:38`, `Data/MariaDbOptions.cs` | Comments that compare with SQLite. |
+| `Data/HuntData.cs:3`, `MariaDbTests.Queries_behave_as_on_SQLite` | Comments and a name that compare with SQLite. |
 | `SystemEndpoints.cs` | `Database` goes from `SystemInfo`. |
 | `ui/src/pages/Settings.svelte:37,351,655`, `Scheduling.svelte:19` | `database` goes; the restore dialog always gives the "some minutes" text. |
 | `ui/src/lib/whatsNew.ts` | One line for admins. Leave the old lines. |
@@ -280,7 +279,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 | R2 `DatabaseDump` | done |
 | R3 Only MariaDB at startup | done |
 | R4 Backups without SQLite | done |
-| R5 One context, one migration set | todo |
+| R5 One context, one migration set | done |
 | R6 Leftovers | todo |
 | R7 Documentation and deployment files | todo |
 | R8 Final check | todo |
@@ -293,6 +292,9 @@ branch stops with the message of DB-17, as it should.
 
 Newest first: what turned out differently, and test times.
 
+- **R5**: 1546 passed on both versions, 115 s on 11.4 and 106 s on 10.11.
+  - `ArrCache._storing` was done here and not in R6: `IsSqlite()` went with the package. So were the commands in `CONTRIBUTING.md`, which no longer worked.
+  - A database made by `main` (v0.2.345) started on the branch with nothing pending; its dump was the same before and after.
 - **R4**: 1547 passed on both versions, 116 s on 11.4 and 103 s on 10.11.
   - Killing the server while 250,000 history rows were going in: startup stopped with the reason, and the next one restored all of it in 23 s.
     Such a backup takes 2 s to make and is 6.6 MB.

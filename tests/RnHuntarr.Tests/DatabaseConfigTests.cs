@@ -125,7 +125,7 @@ public sealed class MariaDbStartupTests
             Assert.Contains($"the database {name} is empty", message);
             Assert.Contains($"start version {DatabaseConfig.LastSqliteVersion} once", message);
         }
-        await using var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(settings["DB_CONNECTION_STRING"]).Options);
+        await using var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(settings["DB_CONNECTION_STRING"]).Options);
         try
         {
             await File.WriteAllBytesAsync(file, bytes);

@@ -40,16 +40,15 @@ For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` 
 3. **Keep it small.** One feature or fix per pull request, and the simplest design that does the job.
 4. **Test it.** New logic needs xUnit tests. Use the fixtures and fakes in `tests/` (`FakeArr`, fake
    `TimeProvider`) rather than real servers or real time.
-5. **Changing the database model?** Add a migration for **both** databases, with the same name, and check that
-   any `defaultValue:` or hand-written SQL is right in both files:
+5. **Changing the database model?** Add a migration, and check that any `defaultValue:` or hand-written
+   SQL in it is right:
 
    ```sh
    dotnet tool restore
-   dotnet ef migrations add <Name> --project src/RnHuntarr --context HuntarrDb --output-dir Data/Migrations
-   dotnet ef migrations add <Name> --project src/RnHuntarr --context MariaDbHuntarrDb --output-dir Data/Migrations/MariaDb
+   dotnet ef migrations add <Name> --project src/RnHuntarr --output-dir Data/Migrations
    ```
 
-   A test fails if either is missing. The tests run on MariaDB, in a container they start themselves, so Docker must be running.
+   A test fails if it is missing. The tests run on MariaDB, in a container they start themselves, so Docker must be running.
 6. **Check it all passes** before you open the pull request. `./scripts/check.ps1` (PowerShell) runs all of this, side by
    side where it can:
 

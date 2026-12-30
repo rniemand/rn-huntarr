@@ -52,7 +52,7 @@ public static class MariaDb
     private static readonly Lazy<Task<string>> Template = new(async () =>
     {
         const string name = "rnh_template";
-        await using var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(await ConnectionString(name)).Options);
+        await using var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(await ConnectionString(name)).Options);
         await Execute($"CREATE DATABASE IF NOT EXISTS `{name}` CHARACTER SET utf8mb4 COLLATE utf8mb4_bin");
         await db.Database.MigrateAsync();
         return name;
@@ -95,9 +95,9 @@ public static class MariaDb
         await new MySql.Data.MySqlClient.MySqlCommand($"SET SESSION lock_wait_timeout = 30; DROP DATABASE IF EXISTS `{database}`", c).ExecuteNonQueryAsync();
     }
 
-    public static async Task<MariaDbHuntarrDb> Fresh(string name)
+    public static async Task<HuntarrDb> Fresh(string name)
     {
-        var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>()
+        var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>()
             .UseMariaDb(await ConnectionString($"rnh_{name}_{Guid.NewGuid():N}"[..40])).Options);
         await db.Database.MigrateAsync();
         return db;
@@ -107,23 +107,21 @@ public static class MariaDb
 public sealed class MariaDbTests
 {
     [Fact]
-    public void Both_contexts_have_a_migration_for_every_model_change()
+    public void There_is_a_migration_for_every_model_change()
     {
-        using var sqlite = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite("Data Source=:memory:").Options);
-        Assert.False(sqlite.Database.HasPendingModelChanges(), "Add a SQLite migration (docs/DATABASE.md §5.3).");
-        using var maria = new MariaDbDesignFactory().CreateDbContext([]);
-        Assert.False(maria.Database.HasPendingModelChanges(), "Add a MariaDB migration (docs/DATABASE.md §5.3).");
+        using var db = new DesignFactory().CreateDbContext([]);
+        Assert.False(db.Database.HasPendingModelChanges(), "Add a migration (CONTRIBUTING.md).");
     }
 
     [Fact]
-    public void Key_and_index_strings_have_a_length_on_MariaDb()
+    public void Key_and_index_strings_have_a_length()
     {
-        using var maria = new MariaDbDesignFactory().CreateDbContext([]);
+        using var maria = new DesignFactory().CreateDbContext([]);
         var unbounded = maria.Model.GetEntityTypes()
             .SelectMany(e => e.GetKeys().SelectMany(k => k.Properties).Concat(e.GetIndexes().SelectMany(i => i.Properties)))
             .Where(p => p.ClrType == typeof(string) && p.GetMaxLength() is null)
             .Select(p => $"{p.DeclaringType.ClrType.Name}.{p.Name}").Distinct();
-        Assert.Empty(unbounded); // DB-06: add it to MariaDbHuntarrDb.KeyLengths
+        Assert.Empty(unbounded); // DB-06: add it to HuntarrDb.KeyLengths
     }
 
     /// <summary>
@@ -152,7 +150,7 @@ public sealed class MariaDbTests
     public void A_query_may_take_longer_than_the_connector_allows_unless_the_user_says_otherwise()
     {
         static int? Timeout(string connection) => new MySql.Data.MySqlClient.MySqlConnectionStringBuilder(
-            new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(connection).Options).Database.GetConnectionString()!).DefaultCommandTimeout is var t ? (int)t : null;
+            new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(connection).Options).Database.GetConnectionString()!).DefaultCommandTimeout is var t ? (int)t : null;
         Assert.Equal(180, Timeout("Server=x;Database=y"));
         Assert.Equal(60, Timeout("Server=x;Database=y;Default Command Timeout=60"));
     }
@@ -163,7 +161,7 @@ public sealed class MariaDbTests
         var log = new ListLogger();
         var name = $"rnh_slow_{Guid.NewGuid():N}"[..40];
         await MariaDb.Clone(name);
-        await using var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name))
+        await using var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name))
             .UseLoggerFactory(LoggerFactory.Create(b => b.AddProvider(new OneLogger(log)))).Options);
         db.Database.SetCommandTimeout(2);
         MariaDbOptions.Slow = TimeSpan.FromSeconds(1);
@@ -178,10 +176,10 @@ public sealed class MariaDbTests
     {
         var name = $"rnh_limit_{Guid.NewGuid():N}"[..40];
         await MariaDb.Clone(name);
-        var options = new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name)).Options;
+        var options = new DbContextOptionsBuilder<HuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name)).Options;
         await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(async () =>
         {
-            await using var db = new MariaDbHuntarrDb(options);
+            await using var db = new HuntarrDb(options);
             db.Database.SetCommandTimeout(1);
             var slow = db.Database.SqlQueryRaw<string>("SELECT CONCAT(REPEAT('x', 20000), SLEEP(0.3)) AS Value FROM seq_1_to_20").ToListAsync();
             Assert.IsNotType<TimeoutException>(await Record.ExceptionAsync(() => slow.WaitAsync(TimeSpan.FromSeconds(20))));
