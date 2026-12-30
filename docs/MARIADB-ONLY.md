@@ -120,8 +120,8 @@ A new `Data/DatabaseDump.cs` with three methods, in place of `SqliteImport.cs`:
   `IMigrationsAssembly.CreateMigration(…).TargetModel`. It throws when that migration is one this version doesn't know, as now. Tables that aren't RnHuntarr's are left alone. The manifest is written last.
 - **`Check(ZipArchive, HuntarrDb)`** → what is wrong, or null. Needs no server. Known format and migration (else "from a newer version"),
   exactly the tables and columns of that migration, every line valid JSON with the right number of values, row counts as in
-  the manifest. Reading every entry to its end also finds a damaged zip.
-- **`Load(ZipArchive, HuntarrDb)`**: §4.4, steps 1–4.
+  the manifest. It also compares every entry's checksum: .NET 10 doesn't when it reads a zip (.NET 11 does).
+- **`Load(ZipArchive, HuntarrDb)`**: §4.4, steps 1–4. It calls `Check` first, so a file that was damaged since it was uploaded drops nothing.
 
 Values: null, booleans, numbers and strings as in JSON; `datetime` as `yyyy-MM-dd HH:mm:ss.ffffff`, `date` columns the same (MariaDB
 drops the time), `time` as `c`, `Guid` as text. There are no binary columns; `Write` throws on a type it doesn't know instead
@@ -276,7 +276,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 | Part | Status |
 |---|---|
 | R1 The tests run on MariaDB | done |
-| R2 `DatabaseDump` | todo |
+| R2 `DatabaseDump` | done |
 | R3 Only MariaDB at startup | todo |
 | R4 Backups without SQLite | todo |
 | R5 One context, one migration set | todo |
@@ -292,6 +292,8 @@ branch stops with the message of DB-17, as it should.
 
 Newest first: what turned out differently, and test times.
 
+- **R2**: `DatabaseDump` and `DatabaseDumpTests` (8 tests; the whole suite: 1550 passed, 114 s on 11.4 and 103 s on 10.11). An older dump is compared with the same rows taken through the
+  migrations in place: every table has to come out the same. Changed in §4.3: the checksums, and `Load` checks again.
 - **R1**: 1542 passed in 90 to 108 s, on 11.4 and on 10.11; only the three `ArrIntegrationTests` are skipped.
   - One run at a time: a run uses about 16,000 to 17,000 sockets at its peak (Windows has 16,384 ports for outgoing connections). Two runs side by
     side fail with "lacked sufficient buffer space". If a single run ever does, have harnesses reuse databases (§5).
