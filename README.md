@@ -11,7 +11,7 @@
 
 RnHuntarr keeps Sonarr, Radarr and Lidarr searching for **missing** and **upgradable** media, a little at a time, so your
 indexers don't get hammered. On top of that it's one dashboard for your downloads, and a place to play your music, shows
-and movies. It runs as a single Docker container, and everything is set up in the browser.
+and movies. It runs in Docker, with a MariaDB database beside it, and everything is set up in the browser.
 
 ![Home](docs/images/home.png)
 
@@ -27,15 +27,32 @@ and movies. It runs as a single Docker container, and everything is set up in th
        ports:
          - "9705:9705"
        volumes:
-         - ./config:/config   # settings, database and logs
+         - ./config:/config   # keys, backups and logs
        environment:
          - TZ=Europe/London   # your time zone
          - PUID=1000          # owner of ./config
          - PGID=1000
+         - DB_CONNECTION_STRING=Server=mariadb;Database=rnhuntarr;User=rnhuntarr;Password=change-me
+       depends_on:
+         - mariadb
+       restart: unless-stopped
+
+     mariadb:
+       image: mariadb:11.4
+       container_name: rn-huntarr-mariadb
+       command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
+       volumes:
+         - ./mariadb:/var/lib/mysql
+       environment:
+         - MARIADB_RANDOM_ROOT_PASSWORD=1
+         - MARIADB_DATABASE=rnhuntarr
+         - MARIADB_USER=rnhuntarr
+         - MARIADB_PASSWORD=change-me   # the same as above
        restart: unless-stopped
    ```
 
-2. Start it:
+2. Change `change-me` to a password of your own (letters and digits), the same in both places. Only RnHuntarr uses it, for its database.
+   (Already have a MariaDB server? [Use that one](docs/guide/mariadb.md#using-your-own-server).) Then start it:
 
    ```sh
    docker compose up -d
@@ -86,7 +103,7 @@ Start with hunting; the rest is there when you want it. Each page explains one p
 Playing, encoding and subtitles need your [media folders mounted](docs/guide/installation.md#folders).
 
 **Setting it up further:** [Installation](docs/guide/installation.md) (folders, variables, graphics cards, reverse proxies, running from
-source) · [General settings](docs/guide/settings.md) · [Using MariaDB](docs/guide/mariadb.md)
+source) · [General settings](docs/guide/settings.md) · [The database](docs/guide/mariadb.md)
 
 ## Updating
 
@@ -94,7 +111,10 @@ source) · [General settings](docs/guide/settings.md) · [Using MariaDB](docs/gu
 docker compose pull && docker compose up -d
 ```
 
-An older version can't read a newer database, so [back up](docs/guide/installation.md#updating-and-backups) `./config` first if you may want to go back.
+An older version can't read a newer database, so RnHuntarr [saves a backup](docs/guide/installation.md#updating-and-backups) before an update changes it.
+
+**Coming from version 0.2.345 or older without MariaDB?** Newer versions need it, and don't start until you have
+[moved your data over](docs/guide/mariadb.md#moving-over-from-sqlite).
 
 ## Contributing
 
@@ -108,6 +128,6 @@ behaviour specification ([docs/SPEC.md](docs/SPEC.md)).
 
 ## License
 
-[MIT](LICENSE). The MariaDB support uses Oracle's MySQL Connector for Entity Framework Core
+[MIT](LICENSE). RnHuntarr reaches its database with Oracle's MySQL Connector for Entity Framework Core
 (`MySql.EntityFrameworkCore`), licensed GPL-2.0 with the Universal FOSS Exception, which allows its use in MIT
 projects.

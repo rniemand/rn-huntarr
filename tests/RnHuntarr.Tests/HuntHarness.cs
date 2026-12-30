@@ -1,6 +1,5 @@
 using System.Net;
 using System.Text.Json.Nodes;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
@@ -12,13 +11,13 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>
-/// One instance with an in-memory database, fake clock and fake *arr, for hunt bookkeeping and strategy tests.
+/// One instance with a database of its own, fake clock and fake *arr, for hunt bookkeeping and strategy tests.
 /// The fake answers <c>POST command</c> with a new id and <c>command/{id}</c> with "completed"; everything else goes to
 /// <see cref="Route"/> (null = 404).
 /// </summary>
 public sealed class HuntHarness : IDisposable
 {
-    private readonly SqliteConnection _connection = new("Data Source=:memory:");
+    private readonly string _database = $"rnh_hunt_{Guid.NewGuid():N}";
     private readonly ServiceProvider _services;
     private int _commandId;
 
@@ -32,9 +31,9 @@ public sealed class HuntHarness : IDisposable
     public HuntHarness(ArrApp app = ArrApp.Sonarr)
     {
         Clock.SetLocalTimeZone(TimeZoneInfo.Utc);
-        _connection.Open();
-        _services = new ServiceCollection().AddDbContext<HuntarrDb>(o => o.UseSqlite(_connection)).BuildServiceProvider();
-        TestApp.CopyMigrated(_connection); // not each migration again
+        MariaDb.Clone(_database).GetAwaiter().GetResult();
+        var connection = MariaDb.ConnectionString(_database, maxPool: 10).GetAwaiter().GetResult();
+        _services = new ServiceCollection().AddDbContext<HuntarrDb>(o => o.UseMariaDb(connection)).BuildServiceProvider();
         Db().Initialize();
 
         Instance = AppDefaults.BuiltIn(app).NewInstance($"{app} 1");
@@ -80,6 +79,6 @@ public sealed class HuntHarness : IDisposable
     public void Dispose()
     {
         _services.Dispose();
-        _connection.Dispose();
+        MariaDb.Drop(_database).GetAwaiter().GetResult();
     }
 }

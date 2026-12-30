@@ -6,7 +6,7 @@ stand from the branch and `docs/CACHE.md`'s progress table. Optionally append `P
 ---
 
 ```text
-You are adding a SQLite-backed cache for Sonarr/Radarr/Lidarr library data to rn-huntarr (.NET 10 backend in
+You are adding a database-backed cache for Sonarr/Radarr/Lidarr library data to rn-huntarr (.NET 10 backend in
 src/RnHuntarr, Svelte 5 UI in ui/).
 
 Sources of truth, read them first:

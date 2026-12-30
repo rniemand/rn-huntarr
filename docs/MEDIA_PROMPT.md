@@ -26,7 +26,7 @@ Do the step:
   settings or options the spec doesn't name, and no new dependencies.
 - The layouts in §5 are the aim, not pixels: improve on them where the real page shows a better way, and say so in §7.
 - Don't change how the existing library pages or the player behave, except where the spec says so.
-- A database change needs both migrations (SQLite and MariaDB; see PLAN.md Conventions).
+- A database change needs a migration (see PLAN.md Conventions).
 - Verify: `dotnet build` (no warnings), `dotnet test`, and in ui/ `npm run build` and `npm test`. Then look at it in a browser,
   at computer and phone size, in the light and dark theme, with the Docker image built from the branch, a throwaway config folder, test clips
   and a stand-in Sonarr and Radarr that serve posters and fanart, never the real dev config. This PC has no ffmpeg; the image does.

@@ -350,33 +350,17 @@ public sealed class UserAccountTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Upgrading_sqlite_makes_the_account_an_admin()
+    public async Task Upgrading_makes_the_first_account_an_admin()
     {
-        var dir = Directory.CreateTempSubdirectory("rnh-upgrade");
-        try
-        {
-            using var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={Path.Combine(dir.FullName, "old.db")};Pooling=False").Options);
-            Upgrade(db, '"');
-        }
-        finally { dir.Delete(true); }
-    }
-
-    [MariaDbFact]
-    public async Task Upgrading_mariadb_makes_the_account_an_admin()
-    {
-        await using var db = new MariaDbHuntarrDb(new DbContextOptionsBuilder<MariaDbHuntarrDb>()
+        await using var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>()
             .UseMariaDb(await MariaDb.ConnectionString($"rnh_upgrade_{Guid.NewGuid():N}"[..30])).Options);
-        Upgrade(db, '`');
-    }
 
-    /// <summary>From 0.2.173's schema, with its account in it.</summary>
-    private static void Upgrade(HuntarrDb db, char quote)
-    {
+        // from 0.2.173's schema, with its account in it
         db.GetService<IMigrator>().Migrate(db.Database.GetMigrations().TakeWhile(m => !m.EndsWith("_UserAccounts", StringComparison.Ordinal)).Last());
         db.Database.ExecuteSqlRaw("""
-            INSERT INTO "user" (id, username, password_hash, security_stamp, created_at, totp_secret, totp_last_step)
+            INSERT INTO `user` (id, username, password_hash, security_stamp, created_at, totp_secret, totp_last_step)
             VALUES (1, 'Owner', 'hash', 'stamp', '2026-12-09 10:00:00', 'SECRET', 7)
-            """.Replace('"', quote));
+            """);
         var lidarr = Guid.NewGuid();
         foreach (var (table, at) in new[] { ("liked_tracks", "liked_at"), ("disliked_tracks", "disliked_at") })
 #pragma warning disable EF1002, EF1003 // the names are the two above

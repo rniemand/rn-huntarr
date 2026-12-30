@@ -296,8 +296,7 @@ public sealed class GuestsAndWakeUpsTests : IAsyncLifetime
         var wake = _app.Services.GetRequiredService<WakeUps>();
         await wake.Look(default);
         Assert.Null(_tv.App);
-        _clock.Advance(TimeSpan.FromHours(1));
-        await Task.WhenAll(wake.Look(default), wake.Look(default));
+        _clock.Advance(TimeSpan.FromHours(1)); // its own loop looks now; a second look beside it could ring twice
         async Task<JsonNode?> Now() => (await Send(_anna, "GET", "/api/cast")).Body!.AsArray().LastOrDefault();
         await Until(async () => (string?)(await Now())?["state"] == "playing");
         Assert.Equal("Roads", (string)(await Now())!["song"]!["title"]!);

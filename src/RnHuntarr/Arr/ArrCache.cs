@@ -317,12 +317,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
         public TaskCompletionSource Stored { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
     private readonly ConcurrentQueue<Answer> _toStore = new();
-    // SQLite takes one writer at a time; MariaDB does several faster than one after the other.
-    private readonly Lazy<SemaphoreSlim> _storing = new(() =>
-    {
-        using var scope = scopes.CreateScope();
-        return new(scope.ServiceProvider.GetRequiredService<HuntarrDb>().Database.IsSqlite() ? 1 : 6);
-    });
+    private readonly SemaphoreSlim _storing = new(6); // several at once are faster than one after the other
     private const int StoredAtOnce = 25;
 
     /// <summary>CACHE-16: stores an answer, together with any others waiting for their turn. A tab that reads every show stores hundreds, several at once: a
@@ -330,7 +325,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
     private async Task Store(Answer answer)
     {
         _toStore.Enqueue(answer);
-        await _storing.Value.WaitAsync();
+        await _storing.WaitAsync();
         try
         {
             while (!answer.Stored.Task.IsCompleted) // whoever had the lock before may have stored it already
@@ -353,7 +348,7 @@ public sealed class ArrCache(IServiceScopeFactory scopes, TimeProvider clock, Se
                 catch (Exception e) { batch[0].Stored.SetException(e); }
             }
         }
-        finally { _storing.Value.Release(); }
+        finally { _storing.Release(); }
         await answer.Stored.Task;
     }
 

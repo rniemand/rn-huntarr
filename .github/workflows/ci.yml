@@ -25,7 +25,7 @@ jobs:
       - run: npm test
         working-directory: ui
       - run: dotnet build --configuration Release
-      - run: dotnet test --configuration Release --no-build
+      - run: dotnet test --configuration Release --no-build # DB-13: on MariaDB 11.4 (Testcontainers)
 
   # OPS-01: multi-arch image. Built only (not pushed) until a registry is chosen.
   docker:
@@ -54,13 +54,9 @@ jobs:
         env:
           RNH_INTEGRATION: "1"
 
-  # DB-13: the whole suite with every TestApp on MariaDB (Testcontainers), on both LTS releases.
+  # DB-13: the whole suite on the older LTS release too.
   mariadb:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        image: ["mariadb:10.11", "mariadb:11.4"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -68,6 +64,4 @@ jobs:
           global-json-file: global.json
       - run: dotnet test
         env:
-          RNH_MARIADB: "1"
-          RNH_TEST_DB: mariadb
-          RNH_MARIADB_IMAGE: ${{ matrix.image }}
+          RNH_MARIADB_IMAGE: mariadb:10.11

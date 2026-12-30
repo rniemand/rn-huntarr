@@ -35,8 +35,7 @@ builder.Services.AddSingleton(new RnHuntarr.Transcode.EncodePaths(Path.GetFullPa
     Path.GetFullPath(builder.Configuration["VIDEO_DIR"] ?? (builder.Environment.IsDevelopment() ? Path.Combine(configDir, "video") : "/video"))));
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddSingleton(sp => new StartupInfo(sp.GetRequiredService<TimeProvider>().GetUtcNow()));
-var database = DatabaseConfig.From(builder.Configuration, configDir); // DB-01/02: SQLite unless DB_ENGINE=mariadb
-var restored = !database.IsMariaDb && Backup.ApplyRestore(configDir); // OPS-10: before the database and keys are opened
+var database = DatabaseConfig.From(builder.Configuration, configDir); // DB-02
 database.Register(builder.Services);
 builder.Services.AddSingleton<SettingsChanged>();
 Auth.Register(builder.Services, configDir);
@@ -164,7 +163,6 @@ builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 }));
 
 var app = builder.Build();
-if (restored) app.Logger.LogWarning("Restored the backup");
 app.Services.GetRequiredService<StartupInfo>(); // pin the start time now, not at first request
 app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>(); // WATCH-12: empties its temporary folder
 
@@ -172,7 +170,7 @@ using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
     string? unsaved = null;
-    database.Migrate(db, app.Logger, applyRestore: () => app.Services.GetRequiredService<StartupInfo>().RestoreProblem = Backup.ApplyRestore(db, configDir, app.Logger), // OPS-14: before the keys are read
+    database.Migrate(db, app.Logger, applyRestore: () => app.Services.GetRequiredService<StartupInfo>().RestoreProblem = Backup.ApplyRestore(database, app.Services.GetRequiredService<AppPaths>(), app.Logger), // OPS-14: before the keys are read
         beforeUpdate: () => unsaved = Backup.BeforeUpdate(database, app.Services.GetRequiredService<AppPaths>(), app.Services.GetRequiredService<TimeProvider>(), app.Logger)); // OPS-15
     db.Seed();
     if (unsaved is not null) app.Services.GetRequiredService<RnHuntarr.Notify.NotifyRules>().BackupFailed(unsaved, "Updated without a backup");

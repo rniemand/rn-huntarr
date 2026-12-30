@@ -483,6 +483,7 @@ $RECYCLE.BIN/
 
 # rn-huntarr local config dir (CONFIG_DIR default in Development)
 config/
+/mariadb/
 
 # UI build output (npm run build in ui/)
 src/RnHuntarr/wwwroot/

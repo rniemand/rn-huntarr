@@ -27,7 +27,7 @@ Do the slice:
 - W1 carries the risk: before building on it, prove in a real browser that playback stays smooth and in sync across an
   ffmpeg restart (seek forward, then back). If it doesn't, fix it or tell me what you'd change in the design.
 - Every ffmpeg you start must end: on close, when idle, on error and at shutdown. Test it.
-- A database change needs both migrations (SQLite and MariaDB; see PLAN.md Conventions).
+- A database change needs a migration (see PLAN.md Conventions).
 - Verify: `dotnet build` (no warnings), `dotnet test`, and in ui/ `npm run build` and `npm test`. This PC has no ffmpeg, so
   check playback in the Docker image built from the branch, with a throwaway config folder and test clips, never the real
   dev config. Stop the containers you started.

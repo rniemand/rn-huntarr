@@ -110,6 +110,8 @@ public sealed class HistoryApiTests : IAsyncLifetime
     [InlineData("4K", new[] { "Dune (2021)" })]                          // instance name
     [InlineData("MOVIE:9", new[] { "Dune (2021)" })]                     // id
     [InlineData("radarr", new[] { "Dune (2021)", "Heat (1995)" })]       // both Radarr instance names
+    [InlineData("AMÉLIE", new[] { "Amélie (2001)" })]
+    [InlineData("élie", new[] { "Amélie (2001)" })]
     [InlineData("nothing like this", new string[0])]
     public async Task Search_is_case_insensitive_over_name_instance_and_id(string search, string[] expected)
     {
@@ -119,6 +121,7 @@ public sealed class HistoryApiTests : IAsyncLifetime
         Add(sonarr, "sonarr", "Firefly - S01E01 - Serenity", "episode:1", TimeSpan.FromHours(1));
         Add(hd, "radarr", "Heat (1995)", "movie:7", TimeSpan.FromHours(2));
         Add(uhd, "radarr", "Dune (2021)", "movie:9", TimeSpan.FromMinutes(5));
+        Add(sonarr, "sonarr", "Amélie (2001)", "movie:11", TimeSpan.FromHours(3));
 
         Assert.Equal(expected, Names(await Get($"?search={Uri.EscapeDataString(search)}")));
     }

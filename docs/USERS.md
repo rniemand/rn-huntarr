@@ -151,7 +151,7 @@ A user who opens a library address is sent on, replacing the address: `/lidarr/{
   capitals.
 - **`liked_tracks`, `disliked_tracks`, `saved_queues`:** new `user_id`, 1 for existing rows. The unique indexes of the first two start with it. A
   playlist's name is unique per account.
-- **Migrations:** one per context, as in PLAN.md "Conventions". Table and column `user` is a reserved word on MariaDB.
+- **Migration:** as in PLAN.md "Conventions". Table and column `user` is a reserved word on MariaDB.
 - **Every lookup by id:** the places that take "the" account (`Auth.cs`: session check, mode, sign-in and its `TotpLastStep` update; all of
   `UserEndpoints.cs`) take the signed-in or named one. `SingleAsync` on `Users` must not remain, and no `ExecuteUpdate` or `ExecuteDelete` on it without a filter.
 - **Who may:** `ValidateSession` reads the account and adds its role, and whether the password must change, to the request's identity. The fallback
@@ -269,9 +269,9 @@ Do the slice:
 - Set it to "doing" in §8. Build only that slice; note anything else you find in §7.
 - Reuse what §2 and §5 name. No settings, options or dependencies the spec doesn't name.
 - Closed by default: an endpoint is open to users only if §4 lists it. If a page needs one that isn't listed, ask me; don't just open it.
-- A database change needs both migrations (SQLite and MariaDB). Test the upgrade on a copy, never on the real dev config.
+- A database change needs a migration. Test the upgrade on a copy, never on the real dev config.
 - Line endings are CRLF.
-- Verify: dotnet build (no warnings), dotnet test on SQLite and again with RNH_MARIADB=1 RNH_TEST_DB=mariadb, and in ui/ npm test,
+- Verify: dotnet build (no warnings), dotnet test (Docker must be running), and in ui/ npm test,
   npx svelte-check --fail-on-warnings and npm run build. Try pages in a browser against a Docker image built from the branch, with a
   throwaway config folder and test accounts, and stop what you started.
 

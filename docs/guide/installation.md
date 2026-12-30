@@ -7,11 +7,11 @@ graphics cards, reverse proxies, updates and backups.
 
 ## Folders
 
-Only `/config` is required. The others switch on features, so add them when you want them.
+Only `/config` is required, and a folder for the [database](mariadb.md). The others switch on features, so add them when you want them.
 
 | Mount | Needed for | Access |
 |---|---|---|
-| `/config` | Everything: database, settings, logs. | read-write |
+| `/config` | The keys that keep you signed in, backups and logs. | read-write |
 | `/music` | [Playing music](music.md) and [encoding it](encoding.md). | `:ro` to play, read-write to encode |
 | `/tv`, `/movies` | [Watching and downloading](video.md), [encoding video](encoding.md), [missing subtitles](library.md#missing-subtitles). | `:ro`, or read-write to save or delete subtitles and audio |
 | `/backup` | Keeping the originals of encoded music. | read-write |
@@ -42,6 +42,22 @@ services:
       - TZ=Europe/London
       - PUID=1000
       - PGID=1000
+      - DB_CONNECTION_STRING=Server=mariadb;Database=rnhuntarr;User=rnhuntarr;Password=change-me
+    depends_on:
+      - mariadb
+    restart: unless-stopped
+
+  mariadb:
+    image: mariadb:11.4
+    container_name: rn-huntarr-mariadb
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
+    volumes:
+      - ./mariadb:/var/lib/mysql
+    environment:
+      - MARIADB_RANDOM_ROOT_PASSWORD=1
+      - MARIADB_DATABASE=rnhuntarr
+      - MARIADB_USER=rnhuntarr
+      - MARIADB_PASSWORD=change-me   # the same as above
     restart: unless-stopped
 ```
 
@@ -54,7 +70,7 @@ services:
 | `PORT` | `9705` | Port the app listens on inside the container. |
 | `BACKUP_DIR` | `/backup` | Where originals are kept before encoding music. |
 | `VIDEO_DIR` | `/video` | Where encoded episodes and movies go, in its `tv` and `movies` folders. |
-| `DB_ENGINE`, `DB_CONNECTION_STRING` | SQLite | Use [MariaDB](mariadb.md) instead of the built-in database. |
+| `DB_CONNECTION_STRING` | required | The [MariaDB database](mariadb.md) RnHuntarr keeps its data in. |
 | `RESET_AUTH` | off | `true` runs the account setup again; see [a lost password](accounts.md#a-lost-password-or-phone). |
 
 On Unraid, use `PUID=99` and `PGID=100`. Instead of `PUID`/`PGID` you can use Docker's `user: "1000:1000"`, as long as
@@ -81,9 +97,11 @@ Optional. A graphics card speeds up [encoding video](encoding.md#video) and conv
 docker compose pull && docker compose up -d
 ```
 
+From version 0.2.345 or older without MariaDB, [move your data over](mariadb.md#moving-over-from-sqlite) first.
+
 Database changes are applied on start, and an older version can't read a newer database. RnHuntarr therefore
-saves a backup in `./config/backups` first, as `before-update-to-….zip`, and keeps the last 3. To go back, [restore it by hand](#restoring-by-hand)
-with the older version. You can also make a backup yourself: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
+saves a backup in `./config/backups` first, as `before-update-to-….zip`, and keeps the last 3. To go back, see
+[going back a version](mariadb.md#going-back-a-version). You can also make a backup yourself: **Settings → General → Download backup**. It holds your apps' API keys and passwords, so keep it private.
 
 For automatic backups, press **RnHuntarr isn't backed up** on Home and then **Back up every night**, or add a schedule with **Back up RnHuntarr** in **Configuration → Scheduling**. They are saved in
 `./config/backups`, and the last 7 are kept; change that under **Settings → General → Backup**.
@@ -97,28 +115,31 @@ To restore a saved one, pick it under **Settings → General → Saved backups**
 elsewhere, or on a new install, use **Restore backup** there. Restoring replaces all of RnHuntarr's data, so
 you may have to sign in with the backup's password. RnHuntarr stops to do it, and Docker starts it again with the
 `restart: unless-stopped` line above; without a restart policy, start it yourself. Your current data is first saved in
-`./config/backups` as `before-restore-….zip`. Those aren't deleted automatically; delete the ones you don't need under Saved backups. A backup from a newer version is refused: update first.
+`./config/backups` as `before-restore-….zip`, and put back when the restore fails; Home then says why. These files
+aren't deleted automatically; delete the ones you don't need under Saved backups. With a lot of data a restore takes some minutes. A backup from a newer version is refused: update first. One from 0.2.345 or older is refused too, and
+[takes another way](mariadb.md#backups-from-02345-or-older).
 
 ### Restoring by hand
 
 If RnHuntarr doesn't start, or to go back to an older version:
 
-1. Stop the container.
-2. Move everything out of `./config` (keep the backups), including `rn-huntarr.db-wal` and `rn-huntarr.db-shm` if they are there. Left behind, those
-   two would damage the restored database.
-3. Unzip the backup into `./config`.
-4. Start the version the backup was made with (its number is in the file's name) or a newer one.
-
-With MariaDB, the steps by hand are in [its guide](mariadb.md#backups).
+1. Stop RnHuntarr: `docker compose stop rn-huntarr`.
+2. Put the backup in `./config/backups`, if it isn't there already. If `./config` has a `restore-pending` folder (a restore that didn't finish) or an
+   `rn-huntarr.db` (from before MariaDB), move it away.
+3. [Empty the database](mariadb.md#emptying-the-database). **This deletes what is in it now.**
+4. Start the version the backup was made with, or a newer one, and open it. It is empty, so it asks you to create an account; any will do, as the backup
+   brings yours back.
+5. Under **Settings → General → Saved backups**, press **Restore** at the backup. If RnHuntarr stays away afterwards, start it again.
 
 After an update, everybody sees once **What’s new** for them, above the page. It stays under **Account → What’s new**.
 
 ## Running from source
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [Node.js 22](https://nodejs.org).
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), [Node.js 22](https://nodejs.org) and Docker, for the database.
 
 ```sh
 cd ui && npm ci && npm run build && cd ..   # builds the UI into src/RnHuntarr/wwwroot
+docker compose -f docker-compose.dev.yml up -d   # a MariaDB for development, on port 3308
 dotnet run --project src/RnHuntarr          # API and UI on http://localhost:9705
 ```
 

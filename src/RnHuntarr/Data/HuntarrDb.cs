@@ -1,18 +1,34 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using MySql.EntityFrameworkCore.Extensions;
 
 namespace RnHuntarr.Data;
 
 /// <summary>
-/// ARCH-08: the single database, SQLite by default. Schema changes go through EF Core migrations (Data/Migrations);
-/// MariaDB has its own set on <see cref="MariaDbHuntarrDb"/> (DB-04).
+/// ARCH-08, DB-02: the single database, on MariaDB. Schema changes go through EF Core migrations (Data/Migrations, DB-04). Text is utf8mb4 with
+/// binary collation everywhere, for an exact <c>=</c> and ordering (DB-05), and every string in a key or index has a length (DB-06).
 /// </summary>
-public class HuntarrDb : DbContext
+public sealed class HuntarrDb(DbContextOptions<HuntarrDb> options) : DbContext(options)
 {
-    public HuntarrDb(DbContextOptions<HuntarrDb> options) : base(options) { }
+    public const string Collation = "utf8mb4_bin";
 
-    /// <summary>For <see cref="MariaDbHuntarrDb"/>.</summary>
-    protected HuntarrDb(DbContextOptions options) : base(options) { }
+    /// <summary>DB-06: InnoDB can't index unbounded text. Checked against what writes them (docs/DATABASE.md §5.4).</summary>
+    public static readonly IReadOnlyDictionary<(Type Entity, string Property), int> KeyLengths = new Dictionary<(Type, string), int>
+    {
+        [(typeof(AppDefaults), nameof(Data.AppDefaults.App))] = 16,
+        [(typeof(SearchedEntity), nameof(SearchedEntity.EntityType))] = 32,
+        [(typeof(SearchedEntity), nameof(SearchedEntity.EntityKey))] = 255,
+        [(typeof(HuntSkip), nameof(HuntSkip.EntityType))] = 32,
+        [(typeof(HuntSkip), nameof(HuntSkip.EntityKey))] = 255,
+        [(typeof(ArrCacheEntry), nameof(ArrCacheEntry.Key))] = 255, // "movie/42", "tracks/artist/7"
+        [(typeof(HealthHidden), nameof(Data.HealthHidden.Key))] = 255, // a SHA-256 in hex: 64
+        [(typeof(ProwlarrGrab), nameof(ProwlarrGrab.Title))] = 700, // release names
+        [(typeof(MediaRequest), nameof(MediaRequest.Mbid))] = 36, // a guid
+        [(typeof(User), nameof(User.Username))] = 64,
+        [(typeof(User), nameof(User.Role))] = 16,
+    };
 
     public DbSet<GeneralSettings> GeneralSettings => Set<GeneralSettings>();
     public DbSet<AppDefaults> AppDefaults => Set<AppDefaults>();
@@ -86,6 +102,15 @@ public class HuntarrDb : DbContext
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        // The Oracle provider has no primitive collections: store List<string> as JSON text.
+        // First, so the loop below snake-cases these columns like the rest.
+        foreach (var (type, name) in new[] { (typeof(GeneralSettings), nameof(Data.GeneralSettings.TrustedProxies)),
+                     (typeof(Schedule), nameof(Schedule.Days)), (typeof(NotificationTarget), nameof(NotificationTarget.Events)) })
+            b.Entity(type).Property(typeof(List<string>), name).HasConversion(new ValueConverter<List<string>, string>(
+                    v => JsonSerializer.Serialize(v, (JsonSerializerOptions?)null), v => JsonSerializer.Deserialize<List<string>>(v, (JsonSerializerOptions?)null) ?? new()),
+                new ValueComparer<List<string>>((x, y) => x!.SequenceEqual(y!), v => v.Aggregate(0, (h, s) => HashCode.Combine(h, s)), v => v.ToList()));
+        b.Ignore<List<string>>(); // discovered as an entity before the lines above made them properties
+
         b.Entity<GeneralSettings>().ToTable("general_settings").Property(s => s.Id).ValueGeneratedNever();
         b.Entity<AppDefaults>().ToTable("app_defaults").HasKey(d => d.App);
         b.Entity<Instance>().ToTable("instances");
@@ -207,14 +232,37 @@ public class HuntarrDb : DbContext
             {
                 p.SetColumnName(JsonNamingPolicy.SnakeCaseLower.ConvertName(p.Name));
                 if (p.ClrType == typeof(DateTime))
-                    p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<DateTime, DateTime>(
+                    p.SetValueConverter(new ValueConverter<DateTime, DateTime>(
                         v => v, v => DateTime.SpecifyKind(v, DateTimeKind.Utc)));
                 if (p.ClrType == typeof(ArrApp))
-                    p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<ArrApp, string>(
+                    p.SetValueConverter(new ValueConverter<ArrApp, string>(
                         v => v.ToString().ToLowerInvariant(), v => Enum.Parse<ArrApp>(v, true)));
                 if (p.ClrType == typeof(UserRole))
-                    p.SetValueConverter(new Microsoft.EntityFrameworkCore.Storage.ValueConversion.ValueConverter<UserRole, string>(
+                    p.SetValueConverter(new ValueConverter<UserRole, string>(
                         v => v.ToString().ToLowerInvariant(), v => Enum.Parse<UserRole>(v, true)));
+            }
+        }
+
+        MySQLModelBuilderExtensions.UseCollation(b, Collation);
+        foreach (var entity in b.Model.GetEntityTypes().ToList())
+        {
+            // Collation only (here and on the model): utf8mb4_bin implies utf8mb4, and a charset makes the provider generate
+            // migration code that calls its extension classes without importing them (or internal ones): it doesn't compile.
+            b.Entity(entity.ClrType).ForMySQLHasCollation(Collation);
+            foreach (var p in entity.GetProperties())
+            {
+                if (KeyLengths.TryGetValue((entity.ClrType, p.Name), out var max)) p.SetMaxLength(max);
+                // The provider stores DateTimeOffset to the whole second; stored as a UTC DateTime it keeps microseconds.
+                if ((Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(DateTimeOffset))
+                    p.SetValueConverter(new ValueConverter<DateTimeOffset, DateTime>(v => v.UtcDateTime, v => new DateTimeOffset(DateTime.SpecifyKind(v, DateTimeKind.Utc))));
+                // It reads time and date columns back as TimeSpan and DateTime, and can't make a TimeOnly or DateOnly of them.
+                if ((Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(TimeOnly))
+                    p.SetValueConverter(new ValueConverter<TimeOnly, TimeSpan>(v => v.ToTimeSpan(), v => TimeOnly.FromTimeSpan(v)));
+                if ((Nullable.GetUnderlyingType(p.ClrType) ?? p.ClrType) == typeof(DateOnly))
+                {
+                    p.SetValueConverter(new ValueConverter<DateOnly, DateTime>(v => v.ToDateTime(TimeOnly.MinValue), v => DateOnly.FromDateTime(v)));
+                    p.SetColumnType("date");
+                }
             }
         }
     }
@@ -226,7 +274,7 @@ public class HuntarrDb : DbContext
         Seed();
     }
 
-    /// <summary>CFG-02: adds any missing settings rows with built-in defaults. Apart from migrating, so DB-07's copy runs in between.</summary>
+    /// <summary>CFG-02: adds any missing settings rows with built-in defaults.</summary>
     public void Seed()
     {
         if (!GeneralSettings.Any()) GeneralSettings.Add(new());

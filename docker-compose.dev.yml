@@ -1,0 +1,21 @@
+# The database for `dotnet run` (launchSettings.json has its connection string). Start it with:
+#   docker compose -f docker-compose.dev.yml up -d
+name: rn-huntarr-dev # else it would share the project of docker-compose.yml
+
+services:
+  mariadb:
+    image: mariadb:11.4
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_bin
+    ports:
+      - "127.0.0.1:3308:3306"
+    volumes:
+      - data:/var/lib/mysql
+    environment: # for this PC only: nothing else can reach it
+      - MARIADB_RANDOM_ROOT_PASSWORD=1
+      - MARIADB_DATABASE=rnhuntarr
+      - MARIADB_USER=rnhuntarr
+      - MARIADB_PASSWORD=rnhuntarr
+    restart: unless-stopped
+
+volumes:
+  data:

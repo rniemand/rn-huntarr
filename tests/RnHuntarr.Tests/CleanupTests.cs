@@ -11,7 +11,7 @@ using static RnHuntarr.Tests.FakeArr;
 namespace RnHuntarr.Tests;
 
 /// <summary>CLEAN-01..06: what Clean up suggests, and what it leaves alone.</summary>
-public sealed class CleanupTests : IAsyncDisposable
+public sealed class CleanupTests : IAsyncLifetime
 {
     private static readonly HashSet<int> None = [];
     private static readonly Instance I = new() { Id = Guid.NewGuid(), Name = "x" };
@@ -137,7 +137,8 @@ public sealed class CleanupTests : IAsyncDisposable
     }
 
     private readonly TestApp _app = new();
-    public ValueTask DisposeAsync() => _app.DisposeAsync();
+    public Task InitializeAsync() => Task.CompletedTask;
+    public Task DisposeAsync() => _app.DisposeAsync().AsTask();
 
     [Fact] // CLEAN-02
     public async Task Says_how_many_shows_could_not_be_checked()

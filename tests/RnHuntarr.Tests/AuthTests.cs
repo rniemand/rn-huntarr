@@ -228,17 +228,18 @@ public sealed class AuthTests : IAsyncLifetime
     public async Task Reset_auth_deletes_the_account_and_keeps_other_settings()
     {
         await _app.DisposeAsync();
-        _app = new TestApp(settings: new() { ["RESET_AUTH"] = "true" });
-        Directory.CreateDirectory(_app.ConfigDir);
-        var options = new DbContextOptionsBuilder<HuntarrDb>().UseSqlite($"Data Source={Path.Combine(_app.ConfigDir, "rn-huntarr.db")}").Options;
-        await using (var db = new HuntarrDb(options))
+        string dir;
+        await using (var before = new TestApp { KeepConfigDir = true })
         {
-            db.Initialize();
+            dir = before.ConfigDir;
+            using var scope = before.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
             db.Users.Add(new User { Id = User.FirstId, Username = "old", PasswordHash = RnHuntarr.Auth.HashPassword("old password") });
             var general = db.GeneralSettings.Single();
             (general.AuthMode, general.ResearchAfterHours) = ("no_login", 7);
             db.SaveChanges();
         }
+        _app = new TestApp(settings: new() { ["RESET_AUTH"] = "true" }, configDir: dir);
 
         var mode = await Mode(_app.Api(signIn: false)); // starts the app
         Assert.True(mode.GetProperty("setup_required").GetBoolean()); // AUTH-06

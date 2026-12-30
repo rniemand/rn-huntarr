@@ -236,8 +236,8 @@ public sealed class EncodingTests : IAsyncLifetime
     [Fact] // ENC-47, SCHED-19
     public async Task Encodes_wait_while_someone_watches_or_a_schedule_paused_them()
     {
+        _app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>().Opened(1, Guid.Empty, 1, "Heat"); // before encoding is on: a lane that looked just before would still take a file
         var id = await Lidarr(new { encoding_enabled = true });
-        _app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>().Opened(1, Guid.Empty, 1, "Heat");
         await Post($"/api/instances/{id}/albums/20/encode");
         async Task<JsonNode> Queue() => JsonNode.Parse(await _http.GetStringAsync("/api/encoding/queue"))!;
         await Task.Delay(500);

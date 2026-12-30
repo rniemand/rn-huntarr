@@ -34,7 +34,7 @@
   }
   interface StateRow { instance_id: string; app: AppName; name: string; tracked: number; in_cooldown: number; next_eligible_at: string | null }
   interface Summary { research_after_hours: number; instances: StateRow[] }
-  interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number; database: 'sqlite' | 'mariadb'; restore_problem: string | null }
+  interface SystemInfo { version: string; server_time: string; timezone: string; uptime_seconds: number; restore_problem: string | null }
 
   get<EncodingStatus>('/api/encoding/status').then((s) => (encodingStatus = s)).catch(() => {});
 
@@ -348,7 +348,6 @@
       {#if info}
         <p class="muted small">
           Server time {new Date(info.server_time).toLocaleString()} · time zone {info.timezone} · version {info.version}
-          · database {info.database === 'mariadb' ? 'MariaDB' : 'SQLite'}
         </p>
       {/if}
     </fieldset>
@@ -652,7 +651,7 @@
   <form onsubmit={restoreBackup}>
     {#if restoring === 'restarting'}
       <p role="status">Restoring. RnHuntarr is restarting, and this page reloads when it's back.</p>
-      <p class="muted small">{info?.database === 'mariadb' ? 'A lot of data can take some minutes to go into MariaDB. If RnHuntarr stays away' : "If it doesn't come back within a minute"}, start RnHuntarr yourself.</p>
+      <p class="muted small">A lot of data can take some minutes. If RnHuntarr stays away, start RnHuntarr yourself.</p>
     {:else}
       <p>Replace everything in RnHuntarr with <strong>{backupFile?.name}</strong> ({bytes(backupFile?.size ?? 0)})?</p>
       <p class="muted small">Settings, accounts, history and playlists go back to that backup, and you may have to sign in with its password.

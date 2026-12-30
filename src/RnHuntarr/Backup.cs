@@ -1,14 +1,13 @@
 using System.IO.Compression;
 using System.Text.RegularExpressions;
-using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using RnHuntarr.Data;
 
 namespace RnHuntarr;
 
 /// <summary>
-/// OPS-08: a zip of what CONFIG_DIR can't be rebuilt without: the SQLite database and the data-protection keys. Unzipped into an
-/// empty CONFIG_DIR it is the same install. Covers and logs are left out. OPS-13: from MariaDB, its data is copied to such a SQLite database.
+/// OPS-08, OPS-17: a zip of what an install can't be rebuilt without: its data (<see cref="DatabaseDump"/>) and the data-protection keys.
+/// Covers and logs are left out.
 /// </summary>
 public static partial class Backup
 {
@@ -165,7 +164,7 @@ public static partial class Backup
 
     /// <summary>
     /// OPS-10/11: checks a backup, uploaded or (with <paramref name="name"/>) one of <see cref="Saved"/>, and puts it ready in CONFIG_DIR/restore-pending, saves the current data as a backup, then
-    /// stops the app: <see cref="ApplyRestore"/> swaps the files on the next start, when nothing has them open.
+    /// stops the app: <see cref="ApplyRestore"/> puts it in place on the next start, when nothing uses the data.
     /// </summary>
     public static async Task<IResult> Restore(string? name, HttpContext ctx, DatabaseConfig database, AppPaths paths, TimeProvider clock,
         IHostApplicationLifetime lifetime, ILoggerFactory logs)
@@ -178,20 +177,14 @@ public static partial class Backup
         try
         {
             Directory.CreateDirectory(staged);
-            var upload = Path.Combine(staged, "upload.zip");
-            if (saved is null)
-                await using (var file = File.Create(upload)) await ctx.Request.Body.CopyToAsync(file, ctx.RequestAborted);
-            if (Unpack(saved ?? upload, staged) is { } problem) return Results.Json(new { error = problem }, statusCode: StatusCodes.Status400BadRequest);
-            File.Delete(upload);
-            if (database.IsMariaDb)
-            {
-                using var maria = database.OpenMariaDb();
-                try { SqliteImport.Check(Path.Combine(staged, "rn-huntarr.db"), maria); } // OPS-14: said now, not at the next start
-                catch (DatabaseConfigException e) { return Results.Json(new { error = e.Message }, statusCode: StatusCodes.Status400BadRequest); }
-            }
+            var zip = Path.Combine(staged, Ready);
+            if (saved is not null) File.Copy(saved, zip);
+            else await using (var file = File.Create(zip)) await ctx.Request.Body.CopyToAsync(file, ctx.RequestAborted);
+            if (Problem(zip, database) is { } problem) return Results.Json(new { error = problem }, statusCode: StatusCodes.Status400BadRequest);
 
             var before = $"before-restore-{SystemEndpoints.Version.Split('+')[0]}-{clock.GetLocalNow():yyyy-MM-dd-HHmmss}.zip";
             SaveAs(Folder(paths), before, database, paths);
+            await File.WriteAllTextAsync(Path.Combine(staged, Before), before);
             var pending = Path.Combine(paths.ConfigDir, Pending);
             if (Directory.Exists(pending)) Directory.Delete(pending, recursive: true);
             Directory.Move(staged, pending);
@@ -213,82 +206,95 @@ public static partial class Backup
     }
 
     private const string Pending = "restore-pending", Unfinished = "restore-unfinished-";
+    /// <summary>In <see cref="Pending"/>: the backup, and the name of the one with the data from before.</summary>
+    private const string Ready = "backup.zip", Before = "before.txt";
 
-    /// <summary>Takes only the files a backup has out of the zip and brings the database to this version's schema. Returns what is wrong with it, or null.</summary>
-    private static string? Unpack(string upload, string folder)
+    /// <summary>Why this file can't be restored, or null.</summary>
+    private static string? Problem(string path, DatabaseConfig database)
     {
-        const string notABackup = "This isn't an RnHuntarr backup.";
         try
         {
-            using (var zip = ZipFile.OpenRead(upload))
-            {
-                if (zip.GetEntry("rn-huntarr.db") is not { } entry) return notABackup;
-                entry.ExtractToFile(Path.Combine(folder, "rn-huntarr.db"));
-                foreach (var key in zip.Entries.Where(e => KeyFile().IsMatch(e.FullName)))
-                    key.ExtractToFile(Path.Combine(Directory.CreateDirectory(Path.Combine(folder, "data-protection")).FullName, key.Name));
-            }
-            using var db = new HuntarrDb(new DbContextOptionsBuilder<HuntarrDb>()
-                .UseSqlite($"Data Source={Path.Combine(folder, "rn-huntarr.db")};Pooling=False").Options);
-            if (db.Database.SqlQueryRaw<string>("PRAGMA quick_check(1)").AsEnumerable().Single() != "ok") return "The database in this backup is damaged.";
-            var applied = db.Database.GetAppliedMigrations().ToList();
-            if (applied.Count == 0) return notABackup;
-            if (applied.Except(db.Database.GetMigrations()).Any()) return "This backup is from a newer version of RnHuntarr. Update RnHuntarr first.";
-            db.Database.Migrate(); // here, so one that can't be updated is refused instead of stopping the next start
-            return null;
+            using var zip = ZipFile.OpenRead(path);
+            if (zip.GetEntry("rn-huntarr.db") is not null && zip.GetEntry("manifest.json") is null) // OPS-18
+                return $"This backup was made by RnHuntarr {DatabaseConfig.LastSqliteVersion} or older, and only those versions can restore it. "
+                    + $"Start version {DatabaseConfig.LastSqliteVersion} with an empty MariaDB database, restore the backup there, then start this version again with that database.";
+            using var db = database.Open();
+            return DatabaseDump.Check(zip, db);
         }
-        catch (Exception e) when (e is InvalidDataException or SqliteException)
-        {
-            return $"This backup can't be read: {e.Message}";
-        }
+        catch (InvalidDataException e) { return $"This backup can't be read: {e.Message}"; }
     }
 
     [GeneratedRegex(@"^data-protection/key-[0-9a-fA-F-]+\.xml\z")]
     private static partial Regex KeyFile();
 
     /// <summary>
-    /// OPS-10: before anything opens them, replaces the database and keys with the ones <see cref="Restore"/> put ready. Each is
-    /// moved whole and only while it is still pending, so a start cut short here is finished by the next one.
+    /// OPS-14: replaces the data and keys with what <see cref="Restore"/> put ready, before anything reads them. When that fails, the data from before is
+    /// put back and it returns why. A start cut short here, or without the database, leaves it to the next one, which begins again.
     /// </summary>
-    public static bool ApplyRestore(string configDir)
+    public static string? ApplyRestore(DatabaseConfig database, AppPaths paths, ILogger log)
     {
-        ClearUnfinished(configDir);
-        var pending = Path.Combine(configDir, Pending);
-        if (!Directory.Exists(pending)) return false;
-        var (newDb, db) = (Path.Combine(pending, "rn-huntarr.db"), Path.Combine(configDir, "rn-huntarr.db"));
-        if (File.Exists(newDb))
-        {
-            File.Delete(db + "-wal"); // the old database's: SQLite would apply them to the new one
-            File.Delete(db + "-shm");
-            File.Move(newDb, db, overwrite: true);
-        }
-        TakeKeys(pending, configDir);
-        Directory.Delete(pending, recursive: true);
-        return true;
-    }
-
-    /// <summary>
-    /// OPS-14: the same on MariaDB, whose tables are filled from the backup in one transaction, once they are there and before anything reads
-    /// the data or the keys. A start cut short here does it again. Returns why it couldn't be done (all is as it was then), or null.
-    /// </summary>
-    public static string? ApplyRestore(HuntarrDb db, string configDir, ILogger log)
-    {
-        ClearUnfinished(configDir);
-        var pending = Path.Combine(configDir, Pending);
+        ClearUnfinished(paths.ConfigDir);
+        var pending = Path.Combine(paths.ConfigDir, Pending);
         if (!Directory.Exists(pending)) return null;
+        var backup = Path.Combine(pending, Ready);
         string? problem = null;
         try
         {
-            if (File.Exists(Path.Combine(pending, "rn-huntarr.db"))) SqliteImport.Copy(Path.Combine(pending, "rn-huntarr.db"), db, log, replace: true);
-            TakeKeys(pending, configDir);
-            log.LogWarning("Restored the backup into MariaDB");
+            if (!File.Exists(backup))
+            {
+                problem = $"it was put ready by RnHuntarr {DatabaseConfig.LastSqliteVersion} or older, and only those versions can restore it. Nothing was changed.";
+                log.LogError("The backup wasn't restored: {Problem}", problem);
+            }
+            else
+                try
+                {
+                    log.LogWarning("Restoring a backup. A lot of data can take some minutes");
+                    Load(backup, database, paths);
+                    log.LogWarning("Restored the backup");
+                }
+                catch (Exception e) when (!DatabaseOutage.Is(e))
+                {
+                    log.LogError(e, "The backup wasn't restored; putting the data from before back");
+                    problem = PutBack(Why(e), backup, database, paths);
+                    log.LogWarning("The data from before was put back");
+                }
         }
-        catch (DatabaseConfigException e)
+        catch (Exception e) when (DatabaseOutage.Is(e))
         {
-            problem = e.Message;
-            log.LogError("The backup wasn't restored: {Problem}", problem);
+            throw new DatabaseConfigException($"MariaDB went away while a backup was being restored: {Why(e)} The next start begins again.");
         }
-        Directory.Delete(pending, recursive: true); // also when it failed: it would at every start
+        Directory.Move(pending, Path.Combine(paths.ConfigDir, Unfinished + Guid.NewGuid().ToString("N"))); // at once: half of it would be taken for an older version's
+        ClearUnfinished(paths.ConfigDir);
         return problem;
+    }
+
+    private static string Why(Exception e) => $"{Logging.Redact(e.Message).TrimEnd('.')}.";
+
+    private static string PutBack(string why, string backup, DatabaseConfig database, AppPaths paths)
+    {
+        var before = Folder(paths);
+        try
+        {
+            before = Path.Combine(before, File.ReadAllText(Path.Combine(paths.ConfigDir, Pending, Before)));
+            Load(before, database, paths);
+            return $"{why} Your data from before was put back.";
+        }
+        catch (Exception e) when (!DatabaseOutage.Is(e))
+        {
+            throw new DatabaseConfigException($"The backup {backup} couldn't be restored: {why} Putting back the data from before, {before}, failed too: {Why(e)} "
+                + "The database may be incomplete. Both files are kept, and every start tries again.");
+        }
+    }
+
+    private static void Load(string path, DatabaseConfig database, AppPaths paths)
+    {
+        using var zip = ZipFile.OpenRead(path);
+        using (var db = database.Open()) DatabaseDump.Load(zip, db);
+        var keys = Directory.CreateDirectory(Path.Combine(paths.ConfigDir, "data-protection"));
+        var theirs = zip.Entries.Where(e => KeyFile().IsMatch(e.FullName)).ToList();
+        if (theirs.Count == 0) return;
+        foreach (var key in theirs) key.ExtractToFile(Path.Combine(keys.FullName, key.Name), overwrite: true);
+        foreach (var old in keys.GetFiles("*.xml").Where(f => !theirs.Exists(k => k.Name == f.Name))) old.Delete(); // last, so there is always a whole set
     }
 
     private static void ClearUnfinished(string configDir)
@@ -296,48 +302,14 @@ public static partial class Backup
         foreach (var left in Directory.EnumerateDirectories(configDir, Unfinished + "*").ToList()) Directory.Delete(left, recursive: true);
     }
 
-    private static void TakeKeys(string pending, string configDir)
-    {
-        var (newKeys, keys) = (Path.Combine(pending, "data-protection"), Path.Combine(configDir, "data-protection"));
-        if (Directory.Exists(newKeys))
-        {
-            if (Directory.Exists(keys)) Directory.Delete(keys, recursive: true);
-            Directory.Move(newKeys, keys);
-        }
-    }
-
     [GeneratedRegex(@"^rn-huntarr-\d+\.\d+\.\d+-(\d{4}-\d\d-\d\d-\d{4})\.zip$")]
     private static partial Regex Scheduled();
 
     private static void Write(Stream output, DatabaseConfig database, string configDir)
     {
-        var temp = Directory.CreateTempSubdirectory("rn-huntarr-backup-");
-        try
-        {
-            var (copy, source) = (Path.Combine(temp.FullName, "rn-huntarr.db"), database.SqlitePath);
-            if (database.IsMariaDb)
-            {
-                source = Path.Combine(temp.FullName, "export.db");
-                using var maria = database.OpenMariaDb();
-                SqliteImport.Export(maria, source);
-            }
-            Run(source, "VACUUM INTO $copy", copy); // one consistent moment, while the app goes on writing
-            Run(copy, "PRAGMA journal_mode = wal"); // the copy isn't, and EF only sets it on a database it creates
-            using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-            zip.CreateEntryFromFile(copy, "rn-huntarr.db");
-            foreach (var key in Directory.EnumerateFiles(Path.Combine(configDir, "data-protection"), "*.xml"))
-                zip.CreateEntryFromFile(key, $"data-protection/{Path.GetFileName(key)}");
-        }
-        finally { temp.Delete(recursive: true); }
-    }
-
-    private static void Run(string path, string sql, string? copy = null)
-    {
-        using var connection = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = path, Pooling = false }.ToString());
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        if (copy is not null) command.Parameters.AddWithValue("$copy", copy);
-        command.ExecuteNonQuery();
+        using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+        using (var db = database.Open()) DatabaseDump.Write(db, zip);
+        foreach (var key in Directory.EnumerateFiles(Path.Combine(configDir, "data-protection"), "*.xml"))
+            zip.CreateEntryFromFile(key, $"data-protection/{Path.GetFileName(key)}");
     }
 }
