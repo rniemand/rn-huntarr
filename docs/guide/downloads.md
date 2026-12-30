@@ -14,7 +14,7 @@ All three are optional. Connect them under **Apps** in the side panel (**Connect
   Then pause, resume or delete them together.
 - **Pause all / Resume all:** pause every download, then resume a few at a time to spread a long queue over several days.
 - **Limit** on the Download speed card slows SABnzbd down, until you choose None or SABnzbd restarts.
-- **While watching** beside it slows SABnzbd down only while someone watches a video in RnHuntarr. About two minutes after, the limit from before is back.
+- **While watching** beside it slows SABnzbd down only while someone watches a video in RnHuntarr or on a connected [Plex](video.md#plex). About two minutes after, the limit from before is back.
 - To have another limit at night, add a schedule with **Limit SABnzbd to…** in [Scheduling](hunting.md#scheduling), and one with **Lift SABnzbd's limit**.
 - **Speed graph** of the last 5 minutes, and totals for today, this week, this month and what's left in the queue.
 - **History** with filters, and why something failed. **Retry** downloads a failed one again, while SABnzbd still has its files.

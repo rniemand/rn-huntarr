@@ -43,7 +43,7 @@ public sealed class SabnzbdLimits(IServiceScopeFactory scopes, IHttpClientFactor
     /// <summary>One look. Public for tests.</summary>
     public async Task Tick(CancellationToken ct = default)
     {
-        var watching = sessions.Now().Count > 0;
+        var watching = sessions.Watched(TimeSpan.Zero);
         if (watching) _watched = clock.GetUtcNow();
         else if (!_slowed || clock.GetUtcNow() - _watched < Linger) return;
 

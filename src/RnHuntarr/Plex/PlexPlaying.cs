@@ -12,8 +12,8 @@ public sealed record PlexStream(string Id, string Kind, string Title, string Det
     public string? Picture => PlexArt.Name(Thumb);
 }
 
-/// <summary>PLEX-17: what is playing on Plex. Only asked while someone looks, and once for everyone who does.</summary>
-public sealed class PlexPlaying(IServiceScopeFactory scopes, PlexApi api, TimeProvider clock, ILogger<PlexPlaying> log)
+/// <summary>PLEX-17: what is playing on Plex. Only asked while someone looks, once for everyone who does, or for <see cref="PlexWatcher"/>.</summary>
+public sealed class PlexPlaying(IServiceScopeFactory scopes, PlexApi api, Watch.WatchSessions sessions, TimeProvider clock, ILogger<PlexPlaying> log)
 {
     /// <summary>Error: Plex doesn't answer now; Streams is what was playing up to a minute ago.</summary>
     public sealed record State(bool Connected, string? Error, IReadOnlyList<PlexStream> Streams);
@@ -58,6 +58,7 @@ public sealed class PlexPlaying(IServiceScopeFactory scopes, PlexApi api, TimePr
             _state = _state with { Connected = true };
             var streams = await api.GetPlaying(plex, await db.GeneralSettings.AsNoTracking().SingleAsync(), CancellationToken.None);
             (_state, _readAt, _warned) = (new(true, null, streams), clock.GetUtcNow(), false);
+            if (streams.Exists(s => s.Kind != "track" && s.State != "paused")) sessions.WatchedOnPlex(); // PLEX-19
         }
         catch (Exception e)
         {
@@ -66,5 +67,43 @@ public sealed class PlexPlaying(IServiceScopeFactory scopes, PlexApi api, TimePr
             log.Log(_warned ? LogLevel.Debug : LogLevel.Warning, "Couldn't read what is playing on Plex: {Error}\n  {Details}", PlexApi.Describe(e), PlexApi.Detail(e)); // once for as long as it lasts
             _warned = true;
         }
+    }
+}
+
+/// <summary>PLEX-19: looks whether anyone watches on Plex, for what makes way for them: encoding (ENC-47) and SABnzbd's limit (SAB-27). Nothing is asked when neither is in use.</summary>
+public sealed class PlexWatcher(IServiceScopeFactory scopes, PlexPlaying playing, IConfiguration config, TimeProvider clock, ILogger<PlexWatcher> log) : BackgroundService
+{
+    protected override async Task ExecuteAsync(CancellationToken ct)
+    {
+        if (!config.GetValue("PLEX_BACKGROUND", true)) return; // as PlexSync: not in the tests
+        using var timer = new PeriodicTimer(Sabnzbd.SabnzbdLimits.Interval, clock);
+        var down = false;
+        do
+        {
+            try
+            {
+                await Tick(ct);
+                down = false;
+            }
+            catch (Exception e) when (DatabaseOutage.Is(e) && down) { } // DB-14: logged once
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                down = DatabaseOutage.Is(e);
+                log.LogError(e, "Looking whether someone watches on Plex failed");
+            }
+        }
+        while (await timer.WaitForNextTickAsync(ct));
+    }
+
+    /// <summary>One look. Public for tests.</summary>
+    public async Task Tick(CancellationToken ct = default)
+    {
+        using (var scope = scopes.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HuntarrDb>();
+            if (!await db.GeneralSettings.AnyAsync(s => s.EncodingHoldWatching && (s.EncodingEnabled || s.VideoEncodingSonarr || s.VideoEncodingRadarr), ct)
+                && !await db.SabnzbdInstances.AnyAsync(i => i.Enabled && i.WatchingLimitKb > 0, ct)) return;
+        }
+        await playing.Get(ct);
     }
 }

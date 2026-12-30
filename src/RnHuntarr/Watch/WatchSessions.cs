@@ -37,8 +37,15 @@ public sealed class WatchSessions : IDisposable
     {
         if (_playing.TryGetValue((user, instance, item), out var p)) _playing[(user, instance, item)] = p with { At = _clock.GetUtcNow(), Position = position, Duration = duration };
     }
-    /// <summary>ENC-47: someone watches, or did a moment ago: a pause or the next episode isn't the end.</summary>
-    public bool Watched(TimeSpan ago) => _playing.Values.Any(p => _clock.GetUtcNow() - p.At <= Silent + ago);
+    private long _onPlex; // when a video was last seen playing there, in ticks
+    /// <summary>PLEX-19: someone watches on Plex now.</summary>
+    public void WatchedOnPlex() => Interlocked.Exchange(ref _onPlex, _clock.GetUtcNow().UtcTicks);
+    /// <summary>ENC-47: someone watches, here or on Plex, or did a moment ago: a pause or the next episode isn't the end.</summary>
+    public bool Watched(TimeSpan ago)
+    {
+        var since = _clock.GetUtcNow() - Silent - ago;
+        return Interlocked.Read(ref _onPlex) >= since.UtcTicks || _playing.Values.Any(p => p.At >= since);
+    }
     /// <summary>WATCH-45</summary>
     public string? TitleOf(int user, Guid instance, int item) => _playing.GetValueOrDefault((user, instance, item))?.Title;
     public ILookup<int, Playing> Now()

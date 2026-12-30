@@ -170,7 +170,7 @@ export const encodingBackup: Field<Key>[] = [
 // ENC-47: for music and video
 export const encodingWait: Field<Key>[] = [
   { key: 'encoding_hold_watching', label: 'Wait while someone watches', type: 'bool',
-    help: 'No music or video file starts to encode while anyone watches a video in RnHuntarr, so that it plays smoothly. A file that is being encoded already is finished first.' },
+    help: 'No music or video file starts to encode while anyone watches a video in RnHuntarr or on a connected Plex, so that it plays smoothly. A file that is being encoded already is finished first.' },
 ];
 export const encodingAuto: Field<Key>[] = [
   { key: 'encoding_auto', label: 'Encode new tracks automatically', type: 'bool',

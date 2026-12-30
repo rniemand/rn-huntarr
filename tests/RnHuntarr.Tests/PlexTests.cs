@@ -327,7 +327,7 @@ public sealed class PlexTests : IAsyncLifetime
     public async Task What_plays_on_Plex_is_told_without_the_players_address()
     {
         var clock = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow);
-        var playing = new PlexPlaying(_app.Services.GetRequiredService<IServiceScopeFactory>(), _app.Services.GetRequiredService<PlexApi>(), clock, _app.Services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PlexPlaying>>());
+        var playing = new PlexPlaying(_app.Services.GetRequiredService<IServiceScopeFactory>(), _app.Services.GetRequiredService<PlexApi>(), _app.Services.GetRequiredService<RnHuntarr.Watch.WatchSessions>(), clock, _app.Services.GetRequiredService<Microsoft.Extensions.Logging.ILogger<PlexPlaying>>());
         Assert.False((await playing.Get(default)).Connected);
         await Connect();
         await Art();

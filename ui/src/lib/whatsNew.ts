@@ -2,6 +2,7 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.340', date: '2026-12-30', title: 'Plex viewers count too', text: 'Encoding waits, and SABnzbd slows down, also while someone watches on Plex.', link: ['/settings#encoding_hold_watching', 'Settings'], admin: true },
   { version: '0.2.339', date: '2026-12-30', title: 'Playing on Plex', text: 'See who is playing what on Plex, and on which device.', link: ['/', 'Home'], admin: true },
   { version: '0.2.336', date: '2026-12-30', title: 'Clean up by itself', text: 'A rule can delete what everyone finished long ago, when a disk is nearly full. It is off, and shows first what it would pick.', link: ['/cleanup', 'Clean up'], admin: true },
   { version: '0.2.336', date: '2026-12-30', title: 'Recovery codes', text: 'With two-factor sign-in, codes to save for when you don\'t have your phone.', link: ['/user', 'Account'] },

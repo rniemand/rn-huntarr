@@ -114,6 +114,49 @@ public sealed class SabnzbdLimitsTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, wrong.StatusCode);
     }
 
+    [Fact] // PLEX-19
+    public async Task Who_watches_on_Plex_counts_too_but_not_music_or_a_pause()
+    {
+        (await _http.PutAsJsonAsync("/api/plex/settings", new { api_url = "http://plex:32400", api_key = "owner-token" })).EnsureSuccessStatusCode();
+        var (streams, asked, usual) = ("", 0, _app.Arr.Respond);
+        _app.Arr.Respond = (path, ct) =>
+        {
+            if (path != "/status/sessions") return usual(path, ct);
+            asked++;
+            return Task.FromResult(Json($$"""{"MediaContainer": {"Metadata": [{{streams}}] } }"""));
+        };
+        string Stream(string type, string state) => $$"""{"sessionKey": "1", "type": "{{type}}", "title": "Heat", "Player": {"state": "{{state}}"} }""";
+        async Task Look()
+        {
+            _clock.Advance(SabnzbdLimits.Interval);
+            await _app.Services.GetServices<IHostedService>().OfType<RnHuntarr.Plex.PlexWatcher>().Single().Tick();
+            await Tick();
+        }
+        await Stopped(); // the start counts as watching for a moment
+        streams = $"{Stream("track", "playing")}, {Stream("movie", "paused")}";
+        await Look();
+        Assert.Equal((0, 1), (_limit, asked));
+        streams = Stream("movie", "playing");
+        await Look();
+        Assert.Equal((5 * Mb, true), (_limit, await Slowed()));
+        Assert.True(_app.Services.GetRequiredService<RnHuntarr.Transcode.Encoder>().HeldForViewers(new())); // ENC-47
+
+        streams = "";
+        await Look();
+        Assert.Equal(5 * Mb, _limit); // not at once
+        await Stopped();
+        Assert.Equal((0, false), (_limit, await Slowed()));
+        Assert.False(_app.Services.GetRequiredService<RnHuntarr.Transcode.Encoder>().HeldForViewers(new()));
+
+        (await _http.PutAsJsonAsync($"/api/sabnzbd/instances/{_id}", new { watching_limit_kb = 0 })).EnsureSuccessStatusCode();
+        asked = 0;
+        await Look();
+        Assert.Equal(0, asked); // nothing makes way for them
+        (await _http.PutAsJsonAsync("/api/settings/general", new { encoding_enabled = true })).EnsureSuccessStatusCode();
+        await Look();
+        Assert.Equal(1, asked);
+    }
+
     [Fact]
     public async Task It_is_tried_again_when_SABnzbd_does_not_answer()
     {

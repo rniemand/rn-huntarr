@@ -351,7 +351,7 @@
           {#each limitOptions as kb (kb)}<option value={String(kb)}>{speed(kb)}</option>{/each}
         </select>
       </label>
-      <label class="inline small" title="Slows SABnzbd down while anyone watches a video in RnHuntarr">While watching
+      <label class="inline small" title="Slows SABnzbd down while anyone watches a video in RnHuntarr or on a connected Plex">While watching
         <select disabled={busy} bind:value={() => String(instance.watching_limit_kb ?? 0), (kb) => void setWatching(kb)}>
           <option value="0">No change</option>
           {#each listed(instance.watching_limit_kb) as kb (kb)}<option value={String(kb)}>{speed(kb)}</option>{/each}

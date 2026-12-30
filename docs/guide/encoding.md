@@ -13,7 +13,7 @@ The **Jobs** page in the side panel shows what's being encoded.
 
 Both are included in the Docker image.
 
-While someone watches a video in RnHuntarr, no new file is started, so that it plays smoothly. Turn that off with **Wait while someone watches**.
+While someone watches a video in RnHuntarr or on a connected [Plex](video.md#plex), no new file is started, so that it plays smoothly. Turn that off with **Wait while someone watches**.
 To encode only at night, add **Pause encoding** and **Resume encoding** in [Scheduling](hunting.md#scheduling).
 
 ## Music

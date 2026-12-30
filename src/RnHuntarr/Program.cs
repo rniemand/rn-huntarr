@@ -131,6 +131,7 @@ builder.Services.AddSingleton<RnHuntarr.Notify.WebPush>(); // REQ-11
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexGate>(); // PLEX-16
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexApi>();
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexPlaying>(); // PLEX-17
+builder.Services.AddHostedService<RnHuntarr.Plex.PlexWatcher>(); // PLEX-19
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexArt>(); // PLEX-09
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexSync>(); // PLEX-03
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Plex.PlexSync>());
