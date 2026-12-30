@@ -1,5 +1,8 @@
 # MariaDB storage — specification (`DB`)
 
+> **Partly history.** SQLite is gone since the version after 0.2.345: [MARIADB-ONLY.md](MARIADB-ONLY.md) replaces everything here about SQLite, `DB_ENGINE`,
+> two migration sets, `MariaDbHuntarrDb`, the copy and the backups. What it says about MariaDB itself (§5.4, §5.7 and the provider, D2) still counts.
+
 Status: **done** (P1–P5). Work happens on `feature/mariadb`. Progress is tracked in §10; the kick-off prompt is §12.
 
 ## 1. Goal

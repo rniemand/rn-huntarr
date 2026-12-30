@@ -2,6 +2,7 @@
 **/obj/
 **/node_modules/
 **/config/
+mariadb/
 src/RnHuntarr/wwwroot/
 tests/
 docs/

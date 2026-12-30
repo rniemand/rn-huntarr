@@ -17,17 +17,18 @@ Open an [issue](https://github.com/rniemand/rn-huntarr/issues) and include:
 |---|---|
 | `docs/SPEC.md` | What RnHuntarr does. Every behaviour has a stable requirement ID (`HUNT-04`, `UI-09`, …) and design decisions are listed in §19 |
 | `docs/PLAN.md` | The work, split into small slices (`S01`, `S02`, …), with a progress table and implementation notes |
-| `src/RnHuntarr` | The ASP.NET Core app (.NET 10): minimal APIs, the hunt engine, EF Core on SQLite |
+| `src/RnHuntarr` | The ASP.NET Core app (.NET 10): minimal APIs, the hunt engine, EF Core on MariaDB |
 | `ui` | The web UI (Svelte 5 + TypeScript, built with Vite into `src/RnHuntarr/wwwroot`) |
 | `tests` | xUnit tests, with recorded *arr responses in `tests/Fixtures` |
 
 ## Development setup
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download) and [Node.js 22](https://nodejs.org).
+You need the [.NET 10 SDK](https://dotnet.microsoft.com/download), [Node.js 22](https://nodejs.org) and Docker, for the database.
 
 ```sh
 cd ui && npm ci && npm run build && cd ..
-dotnet run --project src/RnHuntarr      # http://localhost:9705, data in src/RnHuntarr/config
+docker compose -f docker-compose.dev.yml up -d   # MariaDB on port 3308, only on this PC
+dotnet run --project src/RnHuntarr      # http://localhost:9705, keys and logs in src/RnHuntarr/config
 ```
 
 For the UI with hot reload, keep the app running and run `npm run dev` in `ui/` (<http://localhost:5173>).

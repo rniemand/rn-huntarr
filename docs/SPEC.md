@@ -84,7 +84,7 @@ with vanilla JS that calls a JSON API.
  ┌───────────── container ───────────────────────────────────────────┐
  │  Web server (HTTP :9705) ── JSON API + static UI + SSE log stream │
  │        │ reads/writes                                             │
- │  /config/rn-huntarr.db  (SQLite: settings, state, history, ...)   │
+ │  MariaDB, a server of its own (settings, state, history, ...)     │
  │        │                                                          │
  │  Supervisor (on change + every 15s: start/stop/restart loops)     │
  │      ──► loop per instance ─┐                                     │
@@ -97,11 +97,11 @@ with vanilla JS that calls a JSON API.
 - **ARCH-01** MUST run the web server and hunt engine in one deployable unit (single container).
 - **ARCH-02** MUST run each instance's hunt loop independently so a slow/broken instance never blocks another.
 - **ARCH-03** A supervisor MUST start a loop for each enabled instance with URL + key, stop loops for instances that are disabled/deleted, and restart loops that crash (with back-off), reacting to settings changes immediately and re-checking at least every 15 s.
-- **ARCH-04** All configuration/state MUST live under one mounted directory (default `/config`, overridable by env var).
+- **ARCH-04** What isn't in the database (keys, backups, logs, caches) MUST live under one mounted directory (default `/config`, overridable by env var).
 - **ARCH-05** Settings changes MUST take effect without restart (CFG-06).
 - **ARCH-06** Graceful shutdown on SIGTERM/SIGINT within Docker's 10 s window: signal loops to stop (checked between items and during sleeps/command polling), close the HTTP server, join threads with timeouts.
-- **ARCH-07** Stack (D-1): **.NET 10 (C#, LTS)**. ASP.NET Core for the HTTP API + SSE, serving the **Svelte 5** SPA as static files (D-10); one `BackgroundService` supervisor that runs a hunt loop (task) per instance, plus a hosted service for the scheduler (the hourly cap needs no clock, CAP-01); `HttpClientFactory` typed clients per *arr; **SQLite** (EF Core or Dapper) for all settings and state instead of JSON files (fixes the race/atomicity issues in §15); `ILogger` with a file sink per app (e.g. Serilog) for §13 logs.
-- **ARCH-08** Persist all state in a single SQLite database `/config/rn-huntarr.db` (plus `/config/logs/`). Writes MUST be transactional; schema migrations versioned. Optionally the database is MariaDB instead (§27).
+- **ARCH-07** Stack (D-1): **.NET 10 (C#, LTS)**. ASP.NET Core for the HTTP API + SSE, serving the **Svelte 5** SPA as static files (D-10); one `BackgroundService` supervisor that runs a hunt loop (task) per instance, plus a hosted service for the scheduler (the hourly cap needs no clock, CAP-01); `HttpClientFactory` typed clients per *arr; **MariaDB** (EF Core, §27) for all settings and state instead of JSON files (fixes the race/atomicity issues in §15); `ILogger` with a file sink per app (e.g. Serilog) for §13 logs.
+- **ARCH-08** Persist all state in a single MariaDB database (§27), and logs under `/config/logs/`. Writes MUST be transactional; schema migrations versioned.
 
 ---
 
@@ -682,25 +682,27 @@ JSON over `/api`, described by an OpenAPI document (`/api/openapi.json`) so it c
 - **OPS-01** Docker image (based on the official .NET runtime image, multi-arch amd64/arm64), port **9705** (env `PORT`), volume `/config`, env `TZ` (image includes tzdata/ICU), `PUID`/`PGID` (entrypoint chowns `/config` then drops to that user; the app never runs as root, SEC-10; a plain Docker `user:` also works); healthcheck on `/ping`; restart-safe.
 - **OPS-02** On-disk layout:
   ```
-  /config/rn-huntarr.db        SQLite: settings, instances, state, stats, caps, history, schedules, sabnzbd, user, sessions
   /config/data-protection/     ASP.NET Core key ring (cookie/session signing, SEC-01)
   /config/logs/*.log           rotating logs (§13)
-  /config/backups/*.zip        scheduled backups, the last 7 (OPS-09)
+  /config/backups/*.zip        scheduled backups, the last 7 (OPS-09), and those from before an update or a restore (OPS-10, 15)
+  /config/lines.db             the index of what is said in subtitles (MEDIA-78); made again when it is gone
   ```
 - **OPS-03** No import of newtarr/Huntarr config (D-7). A fresh start opens the setup wizard.
 - **OPS-04** Resource use: idle CPU ≈ 0; memory SHOULD stay < 150 MB with 4 apps × 9 instances.
 - **OPS-05** Reasonable load on *arr: never fetch full libraries more often than once per cycle per instance; prefer `wanted/*` endpoints with random-page sampling.
 - **OPS-06** xUnit tests for every selection strategy, the cap/state logic, using recorded *arr API fixtures; integration tests against real Sonarr/Radarr/Lidarr containers (Testcontainers) in CI.
 - **OPS-07** The reference implementation is **GPL-3.0**. Build from this spec rather than copying its code; if any code is ported, this project must be GPL-3.0 too.
-- **OPS-08** (at the user's request) Settings → General → **Backup** downloads a zip of `rn-huntarr.db` and `data-protection/` (OPS-02), named after the version and date: `GET /api/system/backup`, admins only, `no-store`. The database is copied with `VACUUM INTO`, so it is consistent while the app runs, and stays in WAL mode. Covers and logs are left out. It holds API keys and passwords, which the page says. Unzipped into an empty config folder it is the same install; restoring: OPS-10, or by hand (docs/guide/installation.md). On MariaDB: OPS-13.
-- **OPS-09** (at the user's request) The schedule action `backup` (UI "Back up RnHuntarr"; target `global` only) saves the zip of OPS-08 to `/config/backups/rn-huntarr-<version>-<date>-<HHmm>.zip`. It is written under a temporary name and renamed once whole; then the oldest past `backup_keep` (Settings → General → Backup, 1–365, default 7) are deleted, going by the date in the name and touching no other files. A failure deletes nothing, and is an `error` in the schedule's history (SCHED-06) and a warning in the log. On MariaDB: OPS-13.
-- **OPS-10** (at the user's request) Settings → General → Backup → **Restore backup** picks a zip of OPS-08/09 and, after a confirmation, sends it as the body of `POST /api/system/restore` (admins only, no size limit). The server takes only `rn-huntarr.db` and `data-protection/key-*.xml` from it and answers 400, changing nothing, when it is not a zip, holds no RnHuntarr database, the database is damaged, or it has migrations this version doesn't know (a newer version's). It applies its own migrations to the copy, saves the current data as `/config/backups/before-restore-<version>-<date>-<HHmmss>.zip` (never deleted by OPS-09), moves the copy to `/config/restore-pending/` and stops; a restart policy starts it again. The next start, before the database and keys are opened, deletes the old `-wal` and `-shm`, and moves the database and keys into place; a start cut short there is finished by the next. The page reloads once `/ping` has gone and come back. On MariaDB it answers 409 and the button isn't shown.
+- **OPS-08** (at the user's request) Settings → General → **Backup** downloads a zip of the data (OPS-17) and `data-protection/` (OPS-02), named after the version and date: `GET /api/system/backup`, admins only, `no-store`. Covers and logs are left out. It holds API keys and passwords, which the page says. Restoring: OPS-10, also on a new install (docs/guide/installation.md).
+- **OPS-09** (at the user's request) The schedule action `backup` (UI "Back up RnHuntarr"; target `global` only) saves the zip of OPS-08 to `/config/backups/rn-huntarr-<version>-<date>-<HHmm>.zip`. It is written under a temporary name and renamed once whole; then the oldest past `backup_keep` (Settings → General → Backup, 1–365, default 7) are deleted, going by the date in the name and touching no other files. A failure deletes nothing, and is an `error` in the schedule's history (SCHED-06) and a warning in the log.
+- **OPS-10** (at the user's request) Settings → General → Backup → **Restore backup** picks a zip of OPS-08/09 and, after a confirmation, sends it as the body of `POST /api/system/restore` (admins only, no size limit). It answers 400, changing nothing, when it is not a zip, not an RnHuntarr backup, damaged, from a newer version, or from before OPS-17 (OPS-18). It saves the current data as `/config/backups/before-restore-<version>-<date>-<HHmmss>.zip` (never deleted by OPS-09), puts the backup in `/config/restore-pending/` with the name of that file, and stops; a restart policy starts it again. The next start restores it (OPS-14). The page reloads once `/ping` has gone and come back.
 - **OPS-11** (at the user's request) Under Backup, **Saved backups** lists the `.zip` files in `/config/backups`, newest first, with name, time and size: scheduled ones (OPS-09), those from before a restore (OPS-10) and any put there by hand; hidden when there are none. `GET /api/system/backups` → `[{name, size, saved_at}]`; `GET /api/system/backups/{name}` downloads one (`no-store`); `POST /api/system/backups/{name}/restore` restores it as OPS-10 does. Admins only. A name not in the list is a 404, so none leads out of the folder.
 - **OPS-12** (at the user's request) Each saved backup (OPS-11) has **Delete**, which asks first: `DELETE /api/system/backups/{name}` → 204, a 404 for a name not in the list.
-- **OPS-13** (at the user's request; changes OPS-08, 09 and 11) **Backups on MariaDB** are the same zip: every row of every table is copied into a new `rn-huntarr.db` in a temporary folder, as of one moment (a repeatable-read transaction), with each table's row count checked. Download, the schedule, the list and Delete work as on SQLite. Restoring: OPS-14. On an SQLite install it restores as any other.
+- **OPS-13** *(withdrawn: replaced by OPS-17)*
 - **OPS-16** (at the user's request) **Second folder** (Settings → General → Backup, `backup_folder`): scheduled backups are copied there too, under a temporary name first, and as many kept. The folder has to be there: it is never made, as in a container one that isn't mounted would be lost with it. Saving the setting tries it (a full path, there, writable, not `/config/backups` itself), else a 400. When the copy fails, the backup itself stays and the run is an `error` that says so (NOTIFY-16). Backups from before an update or a restore aren't copied, and Saved backups (OPS-11) lists only `/config/backups`.
-- **OPS-15** (at the user's request) **Before an update changes the database** (a start with migrations to apply, on a database that has some already), RnHuntarr saves it as `/config/backups/before-update-to-<version>-<date>-<HHmmss>.zip`: the same zip (OPS-08, 13), with the tables as the version before had them, on SQLite and MariaDB. The newest 3 of these are kept. A start within a day of one for the same version makes no other, so an update that fails over and over doesn't push out the good one. When the backup fails the update goes on: the log says why, and `backup_failed` (NOTIFY-16) is sent as "Updated without a backup". They are in Saved backups (OPS-11).
-- **OPS-14** (at the user's request; changes OPS-10, 11 and 13) **Restoring on MariaDB** works from the page as on SQLite, with any backup. Values too long for MariaDB (DB-09) are refused with the upload. At the next start every table is emptied and filled from the backup in one transaction, then the keys are replaced, before anything else runs. When that fails nothing is changed: RnHuntarr starts with the data it had, the backup isn't tried again, and `restore_problem` in `GET /api/system/info` says why, in Needs attention (HOME-10) and under Backup. The data from before is in `/config/backups`, as OPS-10.
+- **OPS-15** (at the user's request) **Before an update changes the database** (a start with migrations to apply, on a database that has some already), RnHuntarr saves it as `/config/backups/before-update-to-<version>-<date>-<HHmmss>.zip`: the same zip (OPS-08, 17), with the tables as the version before had them. The newest 3 of these are kept. A start within a day of one for the same version makes no other, so an update that fails over and over doesn't push out the good one. When the backup fails the update goes on: the log says why, and `backup_failed` (NOTIFY-16) is sent as "Updated without a backup". They are in Saved backups (OPS-11).
+- **OPS-14** (at the user's request) **The start after OPS-10** drops RnHuntarr's tables, makes them again as the backup's version had them, fills them in one transaction with the row counts checked, applies the newer migrations and takes the backup's keys, before anything else runs. Other tables in the database stay. When that fails, the data from before is put back the same way from the `before-restore` zip, and `restore_problem` in `GET /api/system/info` says why, in Needs attention (HOME-10) and under Backup. When that fails too, startup stops, naming both files, and every start tries again. When MariaDB can't be reached or the start is cut short, the next one begins again. A restore that a version before OPS-17 left ready is dropped, and `restore_problem` says so.
+- **OPS-17** (replaces the format of OPS-08 and OPS-13) A backup's data is `data/<table>.jsonl` for every table (its column names, then a JSON array for each row) and `manifest.json` (format, version, last migration, rows for each table), as of one moment while the app goes on writing. Details: `docs/MARIADB-ONLY.md` §4.3.
+- **OPS-18** A backup from 0.2.345 or older (an `rn-huntarr.db` and no manifest) is refused with a 400 that says which version can restore it. It stays in Saved backups (OPS-11), to download or delete.
 - **UPD-01** (at the user's request) When a newer RnHuntarr is on Docker Hub, admins see **v… is out** above the project links in the sidebar; it opens the guide's update steps. `GET /api/system/new-version` → `{version}`, the highest version among the repository's 25 last pushed tags if it is above this one, else null. The pages ask on load and hourly; the server asks Docker Hub at most once a day (an hour after a failure, which is only logged at DEBUG), sending nothing but its own name and version. Settings → General → **Check for new versions** (`check_for_updates`, default on) turns it off, and then Docker Hub isn't asked.
 - **UPD-02** (at the user's request) **v… is out** opens **what changed** since this version: the texts of the project's commits on GitHub between the two releases, read with that same check, and a link to the update steps. When GitHub doesn't answer, only the steps.
 - **UPD-03** (at the user's request) **What's new**: after an update each account sees once, above any page but the player, **What's new** in one line; **Show me** opens a few lines on what it can do now, each with a link where there is a page for it. Admins see also what is only theirs. **Got it**, or having seen them, puts it away, in every browser of the account (UI-24); skipped releases are told together. A new account isn't told what was new before it. Account → What's new shows it all again. The lines are written by hand in `ui/src/lib/whatsNew.ts`, for what people notice, so nothing is asked of GitHub.
@@ -711,7 +713,7 @@ Agreed with the project owner on 2026-12-09.
 
 | ID | Decision | Affects |
 |---|---|---|
-| D-1 | Stack: **.NET (C#)**, ASP.NET Core + hosted services + SQLite | ARCH-07/08, OPS-01/02 |
+| D-1 | Stack: **.NET (C#)**, ASP.NET Core + hosted services + MariaDB (SQLite until 0.2.345) | ARCH-07/08, OPS-01/02 |
 | D-2 | Apps in v1: **Sonarr, Radarr, Lidarr, Readarr** (Readarr later dropped, D-20). Whisparr v2/v3 deferred (spec kept, marked *Deferred*) | §2, §6.3 |
 | D-3 | Hourly cap counts **search commands sent**; items searched shown alongside | §8.1, HUNT-23 |
 | D-4 | Re-search is **per item**, N hours after its last search (no global wipe) | §7 |
@@ -756,7 +758,7 @@ None.
 
 ## 20. Suggested delivery phases
 
-1. **Core:** SQLite schema + settings, instance loops, Sonarr & Radarr hunts (all modes), per-item state, hourly cap, queue limit, run-now, logs, Login auth + setup wizard, minimal UI (apps + home + logs), Docker.
+1. **Core:** database schema + settings, instance loops, Sonarr & Radarr hunts (all modes), per-item state, hourly cap, queue limit, run-now, logs, Login auth + setup wizard, minimal UI (apps + home + logs), Docker.
 2. **Breadth:** Lidarr; History; Stats dashboard; Settings page; local-bypass and no-login modes; 2FA.
 3. **Ops:** Scheduler, security hardening review (§14.1), OpenAPI.
 4. **Later:** Whisparr v2/v3 (D-2), metrics. (Notifications, once here, are §26.)
@@ -1117,7 +1119,7 @@ Every option is off until the user turns it on.
 
 ## 24. Library cache — `CACHE` (at the user's request)
 
-Sonarr, Radarr and Lidarr library reads answer from a SQLite table (`arr_cache`) and are kept current by invalidation.
+Sonarr, Radarr and Lidarr library reads answer from a table (`arr_cache`) and are kept current by invalidation.
 Design, key list and the full invalidation matrix: `docs/CACHE.md`.
 
 - **CACHE-01** The cached reads (shows, a show, its episodes; movies, a movie; artists, an artist, its albums, an album's tracks, an artist's tracks, artist formats; each instance's calendar ranges and Discover list) answer from the database when an entry exists, without waiting for the *arr. Discover's fresh window is 1 h.
@@ -1135,7 +1137,7 @@ Design, key list and the full invalidation matrix: `docs/CACHE.md`.
 - **CACHE-13** (at the user's request) When only some shows, movies or Lidarr artists changed (CACHE-04/05; up to 25), the next read of the whole show, movie, artist or album list (by any page or search) re-reads just those and puts them in the stored list, instead of waiting for the *arr's whole list. The list keeps its age, so CACHE-02 still has the UI ask for all of it afterwards. After a restart, or when it isn't known which changed, the whole list is read.
 - **CACHE-14** (at the user's request) Encode candidates (ENC-18) and the artists' format ticks (ENC-14) take one Lidarr call per artist. The UI's second ask (CACHE-02) is `?refresh=true&changed=true` there: the artist list, then the files only of artists whose file count or size changed, or that were read over a day ago. Reload (`?refresh=true`) reads everything. Sonarr's Encoded tab (LIB-56) does the same per show with copies. Whether copies and backups exist comes from one listing per folder. The files are gone through 25 artists at a time and never all kept in memory (0.2.197 did, and could run out of it). `GET /api/instances/{id}/albums` and `…/encoding/candidates` are compressed (they hold no secrets, cf. UI-54), and the album list leaves out images and foreign ids.
 - **CACHE-15** (at the user's request) A background job (`LibraryWarmer`) loads each enabled Sonarr instance's shows, Radarr instance's movies and Lidarr instance's artists and albums and, while encoding is on, its changed track file lists (CACHE-14), two at a time: a minute after the start, then hourly. `LIBRARY_BACKGROUND=false` turns it off (tests).
-- **CACHE-16** (at the user's request) Answers that wait to be stored are written together, up to 25 in a transaction, by one writer at a time on SQLite and six on MariaDB. Tabs that read every show, movie or artist store hundreds, and a transaction for each took longer than asking the *arr. One that can't be stored doesn't take the others along; one invalidated meanwhile isn't kept (CACHE-04). .NET's `System.GC.ConserveMemory` is 9 (`DOTNET_GCConserveMemory` overrides it), so the memory such long lists leave behind is used again.
+- **CACHE-16** (at the user's request) Answers that wait to be stored are written together, up to 25 in a transaction, by six writers at a time. Tabs that read every show, movie or artist store hundreds, and a transaction for each took longer than asking the *arr. One that can't be stored doesn't take the others along; one invalidated meanwhile isn't kept (CACHE-04). .NET's `System.GC.ConserveMemory` is 9 (`DOTNET_GCConserveMemory` overrides it), so the memory such long lists leave behind is used again.
 
 ## 25. Health overview — `HEALTH` (at the user's request)
 
@@ -1194,25 +1196,23 @@ import is left to the *arrs' own Connect settings; NOTIFY-12/13 group what is ne
 - **NOTIFY-28** (at the user's request) `schedule_failed` (warning, sent to targets with `backup_failed`, which the page calls **Backup or schedule failed**): any other schedule ended in an error, such as SABnzbd's speed limit (SCHED-18) while SABnzbd was away, with the reason; links to Scheduling. It isn't tried again.
 - **NOTIFY-27** (at the user's request) `database_back` (warning, sent to targets with `app_offline`): MariaDB couldn't be reached for at least the offline delay and can be again, with for how long. Only then, as the targets are in it. Noticed by the scheduler, which reads the database every minute, so to the minute and not across a restart.
 
-## 27. MariaDB storage — `DB` (at the user's request)
+## 27. Database — `DB` (at the user's request)
 
-An optional MariaDB server in place of the SQLite file (ARCH-08). Design, decisions and part notes: `docs/DATABASE.md`.
+MariaDB, tested on 10.11 and 11.4. Until 0.2.345 it was an option beside an SQLite file. Design, decisions and part notes: `docs/MARIADB-ONLY.md`, and
+`docs/DATABASE.md` for how MariaDB came in.
 
-- **DB-01** With `DB_ENGINE` unset, empty or `sqlite`, RnHuntarr behaves as before.
-- **DB-02** `DB_ENGINE=mariadb` (alias `mysql`, any case) stores everything in the database named by `DB_CONNECTION_STRING`. Another engine, a missing connection string, or one without `Server=` or `Database=` stops startup saying what to set.
+- **DB-01, 07, 08, 09, 10, 12** *(withdrawn with SQLite: the choice of engine, the copy from the file, and `database` in `GET /api/system/info`)*
+- **DB-02** All state is in the MariaDB database named by `DB_CONNECTION_STRING`. When it is missing, invalid, or without `Server=` or `Database=`, startup stops saying what to set.
 - **DB-03** Startup waits up to 60 s for the server, then stops naming host and port; wrong credentials stop it at once.
-- **DB-04** MariaDB has its own migration set (`Data/Migrations/MariaDb`), applied at startup. A missing database is created as `utf8mb4` / `utf8mb4_bin` when the user may; otherwise the error gives the `CREATE DATABASE` and `GRANT` to run.
-- **DB-05** Every table and text column uses `utf8mb4_bin`, so `=` and `ORDER BY` compare as on SQLite.
-- **DB-06** Key and index string columns have fixed lengths on MariaDB (`MariaDbHuntarrDb.KeyLengths`).
-- **DB-07** While the MariaDB database is empty and `rn-huntarr.db` exists, startup copies every row of every table, keeping ids, before serving requests or starting background services.
-- **DB-08** The copy is one transaction with per-table row-count checks; any failure rolls back, names the table and stops startup; the next start tries again.
-- **DB-09** Values too long for a MariaDB column refuse the copy before it starts, naming table, column and length.
-- **DB-10** A database that already holds data is never copied into, except by a restore (OPS-14) (an info line says the file is not used). The SQLite file is never deleted, renamed or written to by the copy; there is no copy back.
+- **DB-04** The migrations (`Data/Migrations`) are applied at startup. A missing database is created as `utf8mb4` / `utf8mb4_bin` when the user may; otherwise the error gives the `CREATE DATABASE` and `GRANT` to run.
+- **DB-05** Every table and text column uses `utf8mb4_bin`, so `=` and `ORDER BY` compare exactly.
+- **DB-06** Key and index string columns have fixed lengths (`HuntarrDb.KeyLengths`).
 - **DB-11** The connection string's password never reaches a log line, error or API answer.
-- **DB-12** `GET /api/system/info` gives `database` (`sqlite` or `mariadb`); the Settings info line shows it.
-- **DB-13** The whole test suite runs on MariaDB (`RNH_MARIADB=1 RNH_TEST_DB=mariadb`; CI on 10.11 and 11.4), and a test fails when either context has model changes without a migration.
+- **DB-13** `dotnet test` runs the whole suite on MariaDB (Testcontainers, needs Docker); CI does on 10.11 and 11.4. A test fails when the model has changes without a migration.
 - **DB-14** (at the user's request) While MariaDB can't be reached after startup, RnHuntarr keeps running and goes on by itself once it is back. A request then gets a 503 with `X-Database-Down: true`: `{error}` from the API, elsewhere a small page that tries again every 5 seconds. The UI treats it as RnHuntarr being out of reach (UI-38), but its banner says that the database can't be reached. The log has short lines for each failed attempt, without stack traces, and the download speed's read each second logs it once per outage.
 - **DB-15** (at the user's request) A MariaDB query may take 180 s instead of the connector's 30, which count for reading its whole answer; a `Default Command Timeout` in the connection string wins (but for 30 itself). When the time is up, RnHuntarr has the server stop the query (`KILL QUERY`), so that it ends with an error and its connection can be used again; the connector's own limit, which can leave both hanging, only comes 60 s later, for when the server can't be reached. An answer that took over 20 s to read, or failed after that, is named in the log by its SQL, without its values: EF's own error doesn't say which query it was.
+- **DB-16** `DB_ENGINE`, from when there was a choice, is ignored, except `sqlite`: startup stops saying that SQLite is no longer supported, with the steps of DB-17 when `rn-huntarr.db` exists.
+- **DB-17** When `{CONFIG_DIR}/rn-huntarr.db` exists and the MariaDB database holds no RnHuntarr data, startup stops before creating a table. The message names the last version that used SQLite, how to move the data over with it, and how to start empty instead (move the file away). The file is never read, changed or deleted. When the database does hold data, the file is ignored.
 
 ## 28. Subtitles — `SUBS` (at the user's request)
 

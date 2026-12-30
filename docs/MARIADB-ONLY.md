@@ -281,7 +281,7 @@ Each fits in one sitting. In this order: every part leaves the branch working.
 | R4 Backups without SQLite | done |
 | R5 One context, one migration set | done |
 | R6 Leftovers | done |
-| R7 Documentation and deployment files | todo |
+| R7 Documentation and deployment files | done |
 | R8 Final check | todo |
 
 **For the owner, before R3 is used on your machine:** `src/RnHuntarr/config/rn-huntarr.db` is your development data. To keep it, start
@@ -292,6 +292,12 @@ branch stops with the message of DB-17, as it should.
 
 Newest first: what turned out differently, and test times.
 
+- **R7**: 1548 passed on both versions, 113 s on 11.4 and 107 s on 10.11.
+  - The README's compose file, with only the image's name changed, was up 23 s after `docker compose up -d` in an empty folder. Setting up an account
+    worked, and so did restoring by hand as in the guide: `DROP DATABASE` as RnHuntarr's own user, start, set up any account, restore.
+  - ARCH-04 changed too: it said that all state is under `/config`. OPS-13 is withdrawn, as OPS-17 replaces it.
+  - `docs/guide/mariadb.md` kept its name, for links from outside. Its steps for moving over, old backups and going back are written from §5 and the
+    code; R8 tries them with images. They name 0.2.345 and 0.2.346: R8 checks both versions there too.
 - **R6**: 1548 passed on both versions, 107 s on 11.4 and 106 s on 10.11; the UI's 214 tests pass.
   - The line in `whatsNew.ts` tells admins to make a new backup, as that is what they notice. It says 0.2.346 and 0.2.345: R8 checks both versions.
 - **R5**: 1546 passed on both versions, 115 s on 11.4 and 106 s on 10.11.

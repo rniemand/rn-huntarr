@@ -6,7 +6,7 @@ invalidation matrix.
 ## 1. Goal
 
 The library pages (Sonarr shows/seasons, Radarr movies, Lidarr artists/albums) wait for the *arr on every visit; a big
-Radarr `movie` list or a Lidarr artist's track files can take seconds. Keep the *arr's answers in the SQLite database so a
+Radarr `movie` list or a Lidarr artist's track files can take seconds. Keep the *arr's answers in the database so a
 page paints at once from the last known data, then quietly brings itself up to date.
 
 Two rules decide every design choice below:
@@ -61,7 +61,7 @@ One table, `ArrCacheEntries`:
 | `Key` | text | PK part 2, e.g. `movies`, `movie/42`, `episodes/7` (§5) |
 | `Json` | text | The **trimmed** records (`RadarrMovieIn`, `SonarrEpisode`…) re-serialised, not the *arr's raw payload: a few KB per item instead of Radarr's full movie JSON |
 | `Shape` | int | `ArrCache.Shape` constant; bump it whenever a cached record type changes, so old rows read as misses |
-| `FetchedAt` | DateTime (UTC) | When the *arr answered (DateTime, as elsewhere: SQLite can't compare DateTimeOffset) |
+| `FetchedAt` | DateTime (UTC) | When the *arr answered (DateTime, as elsewhere) |
 | `Invalid` | bool | Set by invalidation; an invalid entry is never served (rule 1) — the read goes live |
 | `ReadAt` | DateTime (UTC) | For CACHE-10; written at most once a day |
 
@@ -214,7 +214,7 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
 
 - **Concurrency.** The single-flight dictionary is in memory; two RnHuntarr processes on one database are not supported
   anyway. Writes go through a short-lived `HuntarrDb` scope; never hold one across the *arr call.
-- **Size.** A 5 000-movie Radarr trimmed to `RadarrMovieIn` is a few MB of JSON in one row. Fine for SQLite; if it
+- **Size.** A 5 000-movie Radarr trimmed to `RadarrMovieIn` is a few MB of JSON in one row. Fine for the database; if it
   isn't, split `movies` per page later (`shortcut:` comment).
 - **Race: action vs. refresh in flight.** If a live fetch started before an invalidation finishes after it, it must not
   store its now-old answer as valid: stamp each entry with an invalidation generation and discard a write whose
@@ -282,7 +282,7 @@ Generalise `EncodeWatcher`'s history polling rather than adding a second poller 
 - **LIB-70 decisions.** `Invalidate` tells `SearchIndex` after its database write, not before: a search in between would
   have rebuilt from the old rows and kept them for 10 minutes. `Invalidate` hands over the item ids in its keys
   (`SearchIndex.Refresh`); a prefix covering a list names none, so it drops the snapshot (`SearchIndex.Drop`). Index
-  builds run on their own thread, since SQLite's async reads block the caller.
+  builds run on their own thread, as they work long on what they read.
 - **Later (not this branch):** *arr webhooks (Connect → Webhook) for instant external invalidation; caching
   `library-stats`; disk cache for covers.
 
