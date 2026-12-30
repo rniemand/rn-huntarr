@@ -78,6 +78,7 @@ public class HuntarrDb : DbContext
     public DbSet<SavedMoment> SavedMoments => Set<SavedMoment>();
     public DbSet<ListNews> ListNews => Set<ListNews>();
     public DbSet<Invitation> Invitations => Set<Invitation>();
+    public DbSet<ApiKey> ApiKeys => Set<ApiKey>();
     public DbSet<Passkey> Passkeys => Set<Passkey>();
     public DbSet<ArrCacheEntry> ArrCache => Set<ArrCacheEntry>();
     public DbSet<HealthHidden> HealthHidden => Set<HealthHidden>();
@@ -155,6 +156,11 @@ public class HuntarrDb : DbContext
         {
             e.ToTable("invitations").HasIndex(i => i.TokenHash).IsUnique();
             e.Property(i => i.TokenHash).HasMaxLength(64);
+        });
+        b.Entity<ApiKey>(e =>
+        {
+            e.ToTable("api_keys").HasIndex(k => k.KeyHash).IsUnique();
+            e.Property(k => k.KeyHash).HasMaxLength(64);
         });
         b.Entity<Passkey>(e =>
         {

@@ -14,6 +14,8 @@
   import Modal from './Modal.svelte';
   import HistoryTable, { type HistoryPage as Page } from './HistoryTable.svelte';
   import Count from './Count.svelte';
+  import IconButton from './IconButton.svelte';
+  import { saveFile } from '../lib/icons';
   import { formatCount } from '../lib/count';
   import { poller } from '../lib/poll';
 
@@ -133,6 +135,11 @@
 <section class="card app-card">
 <header>
   <h2>History</h2>
+  <span class="spacer"></span>
+  {#if data?.total_entries}
+    <IconButton labelled icon={saveFile} text="Save as CSV" label={listed.filtered ? 'Save the entries that match the filters, on every page, for a spreadsheet' : 'Save every entry, for a spreadsheet'}
+      href={`/api/history/export?${listed.query}`} /><!-- HIST-17 -->
+  {/if}
   <button class="danger" onclick={() => (clearing = true)} disabled={!data || loading || !!error || data.total_entries === 0}>{listed.filtered ? 'Clear these' : 'Clear'}</button>
 </header>
 <div role="tabpanel" id={`panel-${app}`} aria-labelledby={`tab-${app}`}>

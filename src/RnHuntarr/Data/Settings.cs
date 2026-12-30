@@ -127,8 +127,10 @@ public sealed class GeneralSettings : IValidatableObject
     public bool VideoKeepSmaller { get; set; } = true;
     /// <summary>VENC-17: how many Sonarr and Radarr files encode at once.</summary>
     [Range(1, 8, ErrorMessage = RangeMsg)] public int VideoParallel { get; set; } = 1;
-    /// <summary>SUBS-13: how many files have their non-English subtitles or audio removed at once.</summary>
-    [Range(1, 4, ErrorMessage = RangeMsg)] public int RemovalParallel { get; set; } = 1;
+    /// <summary>SUBS-13: how many files have their subtitles removed at once, their audio, and how many are converted (VENC-24).</summary>
+    [Range(1, 4, ErrorMessage = RangeMsg)] public int RemovalSubtitlesParallel { get; set; } = 1;
+    [Range(1, 4, ErrorMessage = RangeMsg)] public int RemovalAudioParallel { get; set; } = 1;
+    [Range(1, 4, ErrorMessage = RangeMsg)] public int ContainerParallel { get; set; } = 1;
     /// <summary>SUBS-17: the languages whose audio and subtitles stay when the others are removed, by name or code: "English, French".</summary>
     [StringLength(200)] public string KeepLanguages { get; set; } = "English";
     /// <summary>SUBS-20: how many days a file is kept as it was before its audio or subtitles were removed; 0: not at all.</summary>

@@ -27,7 +27,7 @@ public static class SettingsEndpoints
     {
         MapTestConnection(app);
         app.MapGet("/api/settings/general", (HuntarrDb db) => db.GeneralSettings.Single());
-        app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed, AppPaths paths) =>
+        app.MapPut("/api/settings/general", (JsonObject body, HuntarrDb db, Json json, LoggingLevelSwitch level, SettingsChanged changed, AppPaths paths, Transcode.Encoder encoder) =>
         {
             var current = db.GeneralSettings.Single();
             // SDISC-01, SUBS-02: these are write-only like api_key: absent or null keeps one, "" clears it.
@@ -54,6 +54,7 @@ public static class SettingsEndpoints
             db.SaveChanges();
             level.ApplyDebugMode(current.DebugMode); // CFG-10
             changed.Publish();
+            encoder.Wake(); // ENC-15: more at once starts now
             return Results.Ok(current);
         });
 

@@ -242,6 +242,9 @@
     delete starting[i.instance_id];
   }
   const pause = (i: InstanceStatus) => act(() => post(`/api/instances/${i.instance_id}/pause`), `Paused ${i.name}.`);
+  // HOME-30
+  const pauseOne = (i: InstanceStatus, hours: number) =>
+    act(() => post(`/api/instances/${i.instance_id}/pause?hours=${hours}`), `${i.name} hunts again in ${hours} ${hours === 1 ? 'hour' : 'hours'}.`);
   const clearOverride = (i: InstanceStatus) =>
     act(() => api('DELETE', `/api/instances/${i.instance_id}/cap-override`), `${i.name} is back to its configured API limit.`);
   // IMPORT-02
@@ -656,7 +659,13 @@
         {@const disks = healthOf(i.instance_id)?.disks ?? []}
         <!-- HOME-14: on one line where there is room -->
         <div class="now small">
-        {#if loop(i)}<p class="muted first">{loop(i)}</p>{/if}
+        {#if loop(i)}<p class="muted first">{loop(i)}</p>
+        {:else if i.enabled && i.paused}
+          <select class="small" aria-label={`When ${i.name} hunts again`} onchange={(e) => pauseOne(i, Number(e.currentTarget.value))}>
+            <option value="" selected>Until I resume it</option>
+            {#each spans as n (n)}<option value={n}>For {n} {n === 1 ? 'hour' : 'hours'}</option>{/each}
+          </select>
+        {/if}
         {#if i.last_result}<p class="muted">Last: {i.last_result}</p>{/if}
         {#if disks.length}
           <!-- DISK-01 -->

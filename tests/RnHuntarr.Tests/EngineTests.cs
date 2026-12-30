@@ -229,6 +229,26 @@ public sealed class EngineTests : IAsyncLifetime
         Assert.Equal((true, (DateTime?)null), (await Flags())[a]);
     }
 
+    [Fact] // HOME-30
+    public async Task Pausing_one_instance_for_a_while_leaves_the_others_and_ends_by_itself()
+    {
+        var a = await CreateAndRunFirstCycle();
+        var other = await Create(new { api_url = "http://other:8989", api_key = Key, enabled = false });
+        async Task<(bool, DateTime?)> Of(Guid id) => (await _http.GetFromJsonAsync<JsonArray>("/api/status"))!.Where(i => i!["instance_id"]!.GetValue<Guid>() == id)
+            .Select(i => (i!["paused"]!.GetValue<bool>(), i["paused_until"]?.GetValue<DateTime>().ToUniversalTime())).Single();
+
+        Assert.Equal(HttpStatusCode.BadRequest, (await Post($"/api/instances/{a}/pause?hours=169")).StatusCode);
+        Assert.Equal((false, (DateTime?)null), await Of(a));
+        await Post($"/api/instances/{a}/pause"); // for good, and then not
+        Assert.Equal(HttpStatusCode.NoContent, (await Post($"/api/instances/{a}/pause?hours=2")).StatusCode);
+        Assert.Equal((true, _clock.GetUtcNow().UtcDateTime.AddHours(2)), await Of(a));
+        Assert.Equal((false, (DateTime?)null), await Of(other));
+
+        _clock.Advance(TimeSpan.FromHours(2));
+        await _app.Services.GetRequiredService<Scheduler>().Tick();
+        Assert.Equal((false, (DateTime?)null), await Of(a));
+    }
+
     [Fact]
     public async Task Offline_instance_is_reported_and_retried_next_cycle()
     {

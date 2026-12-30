@@ -127,6 +127,7 @@ builder.Services.AddSingleton<RnHuntarr.Media.LeavingTitles>(); // CLEAN-09
 builder.Services.AddHostedService(sp => sp.GetRequiredService<RnHuntarr.Media.LeavingTitles>());
 builder.Services.AddSingleton<Passkeys>(); // AUTH-09
 builder.Services.AddSingleton<TvSignIn>(); // AUTH-12
+builder.Services.AddSingleton<ApiKeys>(); // AUTH-17
 builder.Services.AddSingleton<TitleAges>(); // USERS-37
 builder.Services.AddSingleton<RnHuntarr.Notify.WebPush>(); // REQ-11
 builder.Services.AddSingleton<RnHuntarr.Plex.PlexGate>(); // PLEX-16
@@ -148,7 +149,17 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 builder.Services.AddOpenApi(o => o.AddDocumentTransformer((doc, _, _) =>
 {
     doc.Info = new() { Title = "RnHuntarr API", Version = SystemEndpoints.Version.Split('+')[0],
-        Description = "Session cookie auth (POST /api/auth/login); non-GET requests need the X-CSRF-Token header echoing the XSRF-TOKEN cookie." };
+        Description = "Session cookie auth (POST /api/auth/login); non-GET requests need the X-CSRF-Token header echoing the XSRF-TOKEN cookie. "
+            + $"Or an API key in the {ApiKeys.Header} header, without either. Every key: {string.Join(", ", ApiKeys.Reads)}. One that may control hunting also: {string.Join(", ", ApiKeys.Controls)}. "
+            + "Errors are JSON: {\"error\": \"…\"}, or for bad fields {\"errors\": {\"field\": [\"…\"]}}." };
+    // API-02: grouped by what they are about: the part after /api, or after an instance's id
+    foreach (var (path, item) in doc.Paths)
+    {
+        var parts = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        var tag = parts is ["api", "instances", "{id}", var of, ..] ? of : parts is ["api", var area, ..] ? area : "system";
+        (doc.Tags ??= new HashSet<Microsoft.OpenApi.OpenApiTag>()).Add(new() { Name = tag });
+        foreach (var operation in (item.Operations ?? []).Values) operation.Tags = new HashSet<Microsoft.OpenApi.OpenApiTagReference> { new(tag, doc) };
+    }
     return Task.CompletedTask;
 }));
 
@@ -176,6 +187,7 @@ app.MapAuthEndpoints();
 app.MapUserEndpoints();
 Passkeys.Map(app);
 app.MapUsersEndpoints();
+ApiKeys.Map(app); // AUTH-17
 TvSignIn.Map(app); // AUTH-12
 app.MapScreenTimeEndpoints();
 app.MapSystemEndpoints();

@@ -36,13 +36,13 @@ function cookie(name: string): string | null {
 export function statusMessage(status: number): string {
   if (status === 403) return "You don't have access to this.";
   if (status === 404) return "This can't be found. It may have been removed.";
+  if (status === 429) return 'Too many attempts. Wait a minute and try again.';
   if (status >= 502 && status <= 504) return `RnHuntarr isn't answering (${status}). It may be restarting.`;
   if (status >= 500) return `Something went wrong in RnHuntarr (${status}). Its logs may say why.`;
   return `Request failed (${status}).`;
 }
 
 async function toError(res: Response): Promise<ApiError> {
-  if (res.status === 429) return new ApiError(429, 'Too many attempts. Wait a minute and try again.');
   let body: { error?: string; title?: string; errors?: Record<string, string[]>; [key: string]: unknown } = {};
   try {
     body = await res.json();

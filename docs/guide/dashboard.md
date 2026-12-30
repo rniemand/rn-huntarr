@@ -14,7 +14,8 @@ For **Sonarr, Radarr and Lidarr**:
   Hunted and Upgrade searches also say how many of the last 30 days' searches ended in an import.
 - How much of the hourly search cap is used, when the next cycle runs, and what the last one did.
 - Free space on the disks of its root folders, with a [warning when it runs low](settings.md), and after a week when it will be full at this pace.
-- Buttons to open the app, run a cycle now, pause, start an [import](hunting.md#importing-a-folder) or reset the counters.
+- Buttons to open the app, run a cycle now, pause, start an [import](hunting.md#importing-a-folder) or reset the counters. Once paused, choose
+  whether hunting goes on by itself after 1, 3, 8 or 24 hours.
 - Tabs:
 
 | Tab | Shows |
@@ -61,6 +62,18 @@ widget:
     - { field: queue, label: Queued, format: number }
     - { field: problems, label: Problems, format: number }
 ```
+
+## From a script
+
+To read more than those numbers, or to pause and start hunting, make a key under **Settings → Security → API keys** and send it in the
+same header. A key can only read, unless you tick **May also pause, resume and start hunting**. Settings, accounts and backups stay closed to it.
+
+```sh
+curl -H "X-Api-Key: your-key" http://rn-huntarr:9705/api/status
+curl -H "X-Api-Key: your-key" -X POST "http://rn-huntarr:9705/api/hunting/pause?hours=3"
+```
+
+`/api/openapi.json` describes every address and names those a key opens. Remove a key to stop it at once.
 
 The key can only read these counts. They are read again at most once a minute.
 

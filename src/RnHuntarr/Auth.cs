@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Claims;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Antiforgery;
@@ -101,6 +102,12 @@ public static partial class Auth
         services.AddRateLimiter(o =>
         {
             o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+            o.OnRejected = (r, _) => // API-01
+            {
+                if (r.Lease.TryGetMetadata(MetadataName.RetryAfter, out var wait))
+                    r.HttpContext.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(wait.TotalSeconds)).ToString(CultureInfo.InvariantCulture);
+                return ValueTask.CompletedTask;
+            };
             o.AddPolicy(LoginLimit, ctx => RateLimitPartition.GetFixedWindowLimiter(
                 ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown",
                 _ => new FixedWindowRateLimiterOptions { PermitLimit = LoginPermitsPerMinute, Window = TimeSpan.FromMinutes(1) }));
@@ -157,9 +164,12 @@ public static partial class Auth
     [System.Text.RegularExpressions.GeneratedRegex("^/api/instances/[0-9a-f-]{36}/(series|movies|missing-subtitles|non-english-subtitles|non-english-audio|albums|encoding/candidates)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex LongList();
 
-    /// <summary>Order: database outage → headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>
+    /// <summary>Order: errors without a body → database outage → headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>
     public static void UseAuth(WebApplication app)
     {
+        app.UseStatusCodePages(c => ApiError(c.HttpContext));
+        // in development its own page tells more
+        if (!app.Environment.IsDevelopment()) app.UseExceptionHandler(e => e.Run(ctx => SecurityHeaders(ctx, () => Task.CompletedTask)));
         app.Use(DatabaseDown);
         app.Use(SecurityHeaders);
         // UI-54: only the UI's own files: an API answer can hold a secret beside text an outsider chose (BREACH), and streams must not wait
@@ -193,10 +203,28 @@ public static partial class Auth
         var (client, mayBeLocal) = ClientAddress.Resolve(ctx.Connection.RemoteIpAddress, ctx.Request.Headers["Forwarded"].ToString(),
             ctx.Request.Headers["X-Forwarded-For"].ToString(), general.TrustedProxies);
         ctx.Connection.RemoteIpAddress = client;
+        if (!await ctx.RequestServices.GetRequiredService<ApiKeys>().LetIn(ctx, ctx.RequestServices.GetRequiredService<HuntarrDb>())) return; // AUTH-17
         if (ctx.User.Identity?.IsAuthenticated != true
             && (general.AuthMode == "no_login" || general.AuthMode == "local_bypass" && mayBeLocal && ClientAddress.IsLocal(client)))
             ctx.User = BypassUser;
         await next();
+    }
+
+    /// <summary>API-01: an API error that has no body yet gets one, in the shape of all others. The words are what the UI shows.</summary>
+    private static Task ApiError(HttpContext ctx)
+    {
+        if (!IsApi(ctx.Request)) return Task.CompletedTask;
+        var status = ctx.Response.StatusCode;
+        return ctx.Response.WriteAsJsonAsync(new { error = status switch
+        {
+            400 => "RnHuntarr couldn't read this request. A value may be missing or of the wrong kind.",
+            403 => "Your account can't do this.",
+            404 => "This can't be found. It may have been removed.",
+            413 => "This is too large.",
+            429 => ctx.Response.Headers.RetryAfter.ToString() is { Length: > 0 } wait ? $"Too many attempts. Try again in {wait} s." : "Too many attempts. Wait a minute and try again.",
+            >= 500 => $"Something went wrong in RnHuntarr ({status}). Its logs may say why.",
+            _ => $"Request failed ({status}).",
+        } });
     }
 
     /// <summary>DB-14: 503 while MariaDB is away: JSON for the API, else a small page that tries again by itself.</summary>
@@ -242,6 +270,11 @@ public static partial class Auth
     /// </summary>
     private static async Task Csrf(HttpContext ctx, Func<Task> next)
     {
+        if (ApiKeys.Of(ctx) is not null) // AUTH-17: no browser sends the key by itself, so another site can't make it
+        {
+            await next();
+            return;
+        }
         var antiforgery = ctx.RequestServices.GetRequiredService<IAntiforgery>();
         if (HttpMethods.IsGet(ctx.Request.Method) || HttpMethods.IsHead(ctx.Request.Method) || HttpMethods.IsOptions(ctx.Request.Method))
         {
@@ -280,6 +313,7 @@ public static partial class Auth
         db.Passkeys.Where(p => p.UserId == User.FirstId).ExecuteDelete(); // else they would sign in to the next first account
         db.UserSessions.Where(s => s.UserId == User.FirstId).ExecuteDelete();
         db.Invitations.Where(i => i.UserId == User.FirstId).ExecuteDelete(); // nor would their links be the next one's
+        db.ApiKeys.Where(k => k.UserId == User.FirstId).ExecuteDelete();
         db.GeneralSettings.ExecuteUpdate(s => s.SetProperty(g => g.AuthMode, "login"));
         log.LogWarning("RESET_AUTH=true: the first admin account was deleted and auth_mode set to login; open the UI to run setup again. "
             + "Remove RESET_AUTH from the container now, or every restart resets it.");
@@ -436,7 +470,9 @@ public static partial class Auth
     {
         static IResult Page(HttpContext ctx, IWebHostEnvironment env)
         {
-            if (IsApi(ctx.Request)) return Results.NotFound();
+            // a known address asked in another way ends here too, so not a 405 or 415
+            if (IsApi(ctx.Request)) return Results.NotFound(new { error = $"The API has no {ctx.Request.Method} {ctx.Request.Path}"
+                + (ctx.Request.ContentType is null || ctx.Request.HasJsonContentType() ? "." : " that takes this Content-Type. Most take application/json.") });
             var index = env.WebRootFileProvider.GetFileInfo("index.html");
             if (!index.Exists) return Results.Text("RnHuntarr: the UI is not built. Run `npm run build` in ui/.");
             ctx.Response.Headers.CacheControl = "no-cache"; // always pick up a new build

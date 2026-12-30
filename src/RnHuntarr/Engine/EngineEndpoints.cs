@@ -41,14 +41,15 @@ public static class EngineEndpoints
 
         app.MapPost("/api/instances/{id:guid}/import", Import);
 
-        app.MapPost("/api/instances/{id:guid}/pause", (Guid id, HuntarrDb db, SettingsChanged changed) => SetPaused(id, true, db, changed));
+        app.MapPost("/api/instances/{id:guid}/pause", (Guid id, int? hours, HuntarrDb db, SettingsChanged changed, TimeProvider clock) =>
+            hours is < 1 or > 168 ? BadHours : SetPaused(id, true, db, changed, hours is { } h ? clock.GetUtcNow().UtcDateTime.AddHours(h) : null)); // HOME-30
         app.MapPost("/api/instances/{id:guid}/resume", (Guid id, HuntarrDb db, SettingsChanged changed) => SetPaused(id, false, db, changed));
 
         // HOME-16: every instance, disabled ones too, as a schedule for everything does
         app.MapPost("/api/hunting/pause", (int? hours, HuntarrDb db, SettingsChanged changed, TimeProvider clock) =>
         {
             if (hours is null) return SetAllPaused(true, db, changed);
-            if (hours is < 1 or > 168) return Results.ValidationProblem(new Dictionary<string, string[]> { ["hours"] = ["From 1 to 168."] });
+            if (hours is < 1 or > 168) return BadHours;
             // HOME-25: one paused by hand stays paused
             DateTime? until = clock.GetUtcNow().UtcDateTime.AddHours(hours.Value);
             Live(db).Where(i => !i.Paused || i.PausedUntil != null).ExecuteUpdate(s => s.SetProperty(i => i.Paused, true).SetProperty(i => i.PausedUntil, until));
@@ -57,6 +58,8 @@ public static class EngineEndpoints
         });
         app.MapPost("/api/hunting/resume", (HuntarrDb db, SettingsChanged changed) => SetAllPaused(false, db, changed));
     }
+
+    private static IResult BadHours => Results.ValidationProblem(new Dictionary<string, string[]> { ["hours"] = ["From 1 to 168."] });
 
     private static IQueryable<Instance> Live(HuntarrDb db) => db.Instances.Where(i => i.DeletedAt == null);
 
@@ -95,10 +98,10 @@ public static class EngineEndpoints
         return Results.NoContent();
     }
 
-    private static IResult SetPaused(Guid id, bool paused, HuntarrDb db, SettingsChanged changed)
+    private static IResult SetPaused(Guid id, bool paused, HuntarrDb db, SettingsChanged changed, DateTime? until = null)
     {
         if (Live(db).SingleOrDefault(i => i.Id == id) is not { } instance) return Results.NotFound();
-        (instance.Paused, instance.PausedUntil) = (paused, null);
+        (instance.Paused, instance.PausedUntil) = (paused, until);
         db.SaveChanges();
         changed.Publish(id);
         return Results.NoContent();

@@ -17,6 +17,48 @@ namespace RnHuntarr.Data.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
+            modelBuilder.Entity("RnHuntarr.Data.ApiKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("CanControl")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("can_control");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT")
+                        .HasColumnName("key_hash");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("TEXT")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT")
+                        .HasColumnName("name");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique();
+
+                    b.ToTable("api_keys", (string)null);
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.AppDefaults", b =>
                 {
                     b.Property<string>("App")
@@ -512,6 +554,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("command_wait_delay");
 
+                    b.Property<int>("ContainerParallel")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("container_parallel");
+
                     b.Property<int>("DailyDownloadLimitGb")
                         .HasColumnType("INTEGER")
                         .HasColumnName("daily_download_limit_gb");
@@ -665,6 +711,10 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("radarr_status_refresh");
 
+                    b.Property<int>("RemovalAudioParallel")
+                        .HasColumnType("INTEGER")
+                        .HasColumnName("removal_audio_parallel");
+
                     b.Property<bool>("RemovalAutoAudio")
                         .HasColumnType("INTEGER")
                         .HasColumnName("removal_auto_audio");
@@ -681,9 +731,9 @@ namespace RnHuntarr.Data.Migrations
                         .HasColumnType("INTEGER")
                         .HasColumnName("removal_keep_days");
 
-                    b.Property<int>("RemovalParallel")
+                    b.Property<int>("RemovalSubtitlesParallel")
                         .HasColumnType("INTEGER")
-                        .HasColumnName("removal_parallel");
+                        .HasColumnName("removal_subtitles_parallel");
 
                     b.Property<int>("ResearchAfterHours")
                         .HasColumnType("INTEGER")

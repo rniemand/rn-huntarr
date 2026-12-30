@@ -20,6 +20,50 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                 .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 64);
 
+            modelBuilder.Entity("RnHuntarr.Data.ApiKey", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int")
+                        .HasColumnName("id");
+
+                    b.Property<bool>("CanControl")
+                        .HasColumnType("tinyint(1)")
+                        .HasColumnName("can_control");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("KeyHash")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("varchar(64)")
+                        .HasColumnName("key_hash");
+
+                    b.Property<DateTime?>("LastUsedAt")
+                        .HasColumnType("datetime(6)")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("longtext")
+                        .HasColumnName("name");
+
+                    b.Property<int?>("UserId")
+                        .HasColumnType("int")
+                        .HasColumnName("user_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("KeyHash")
+                        .IsUnique();
+
+                    b.ToTable("api_keys", (string)null);
+
+                    b.HasAnnotation("MySQL:Collation", "utf8mb4_bin");
+                });
+
             modelBuilder.Entity("RnHuntarr.Data.AppDefaults", b =>
                 {
                     b.Property<string>("App")
@@ -535,6 +579,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("command_wait_delay");
 
+                    b.Property<int>("ContainerParallel")
+                        .HasColumnType("int")
+                        .HasColumnName("container_parallel");
+
                     b.Property<int>("DailyDownloadLimitGb")
                         .HasColumnType("int")
                         .HasColumnName("daily_download_limit_gb");
@@ -688,6 +736,10 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("radarr_status_refresh");
 
+                    b.Property<int>("RemovalAudioParallel")
+                        .HasColumnType("int")
+                        .HasColumnName("removal_audio_parallel");
+
                     b.Property<bool>("RemovalAutoAudio")
                         .HasColumnType("tinyint(1)")
                         .HasColumnName("removal_auto_audio");
@@ -704,9 +756,9 @@ namespace RnHuntarr.Data.Migrations.MariaDb
                         .HasColumnType("int")
                         .HasColumnName("removal_keep_days");
 
-                    b.Property<int>("RemovalParallel")
+                    b.Property<int>("RemovalSubtitlesParallel")
                         .HasColumnType("int")
-                        .HasColumnName("removal_parallel");
+                        .HasColumnName("removal_subtitles_parallel");
 
                     b.Property<int>("ResearchAfterHours")
                         .HasColumnType("int")

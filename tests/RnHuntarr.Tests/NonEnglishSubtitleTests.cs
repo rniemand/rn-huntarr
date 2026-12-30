@@ -184,24 +184,26 @@ public sealed class NonEnglishSubtitleTests : IAsyncLifetime
     [Fact] // SUBS-13
     public async Task Several_run_at_once_but_never_two_on_one_file()
     {
-        using (var many = await _http.PutAsJsonAsync("/api/settings/general", new { removal_parallel = 5 }))
+        using (var many = await _http.PutAsJsonAsync("/api/settings/general", new { removal_subtitles_parallel = 5 }))
         {
             Assert.Equal(HttpStatusCode.BadRequest, many.StatusCode);
-            Assert.Contains("removal_parallel", await many.Content.ReadAsStringAsync());
+            Assert.Contains("removal_subtitles_parallel", await many.Content.ReadAsStringAsync());
         }
-        using (var four = await _http.PutAsJsonAsync("/api/settings/general", new { removal_parallel = 4 })) Assert.Equal(HttpStatusCode.OK, four.StatusCode);
+        using (var four = await _http.PutAsJsonAsync("/api/settings/general", new { removal_subtitles_parallel = 2, removal_audio_parallel = 2 })) Assert.Equal(HttpStatusCode.OK, four.StatusCode);
         foreach (var id in new[] { 6, 7, 8 }) (_movies[id], _audio[id]) = ((Write($"P{id}/P{id}.mkv", "eng,fre|jpn,eng"), "eng/fre"), "jpn/eng");
+        (_movies[9], _audio[9]) = ((Write("P9/P9.mkv", "eng|jpn,eng"), "eng"), "jpn/eng");
         await Listed();
+        await Listed("audio");
         _ffmpeg.Go = new(TaskCreationOptions.RunContinuationsAsynchronously);
         await _http.PostAsync("/api/encoding/pause", null);
         Assert.Equal(3, await Queue(60, 70, 80));
-        Assert.Equal(1, await Queue("audio", [60]));
+        Assert.Equal(2, await Queue("audio", [60, 90])); // 60 has to wait for its subtitles, and doesn't hold up 90
         await _http.PostAsync("/api/encoding/resume", null);
 
         for (var i = 0; i < 200 && Volatile.Read(ref _ffmpeg.Started) < 3; i++) await Task.Delay(25);
-        await Task.Delay(300); // long enough for the free fourth to have taken the audio
+        await Task.Delay(300); // long enough for a third of a kind, or 60's audio, to have started
         Assert.Equal(3, _ffmpeg.Started);
-        Assert.Equal("60:running 70:running 80:running", await Statuses());
+        Assert.Equal("60:running 70:running 80:queued", await Statuses()); // each kind has its own number
 
         _ffmpeg.Go.SetResult();
         for (var i = 0; i < 400 && (await _http.GetFromJsonAsync<JsonNode>("/api/encoding/queue"))!["active"]!.AsArray().Count > 0; i++) await Task.Delay(25); // reading the file meanwhile would be in the way of its replacement

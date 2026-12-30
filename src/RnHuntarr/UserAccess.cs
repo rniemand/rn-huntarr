@@ -91,6 +91,7 @@ public static partial class UserAccess
         var pattern = (endpoint as RouteEndpoint)?.RoutePattern.RawText;
         if (pattern == Pages) return true;
         var name = Name(ctx.Request.Method == "HEAD" ? "GET" : ctx.Request.Method, pattern);
+        if (ApiKeys.Of(ctx) is { } key) return ApiKeys.Allows(key, name); // AUTH-17
         if (Auth.Account(ctx) is { MustChangePassword: true }) return name == ChangePassword;
         return Auth.IsAdmin(ctx) || OpenToUsers.Contains(name);
     }

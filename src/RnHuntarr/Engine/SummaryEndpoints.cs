@@ -42,8 +42,8 @@ public static class SummaryEndpoints
         // Without a sign-in: the key in the header is the permission. Never in the address, which ends up in logs.
         app.MapGet("/api/summary", async (HttpContext ctx, HuntarrDb db, IServiceScopeFactory scopes, IMemoryCache memory, TimeProvider clock, CancellationToken ct) =>
         {
-            var real = await db.GeneralSettings.Select(s => s.SummaryKeyHash).SingleAsync(ct);
-            if (real.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(real), Encoding.UTF8.GetBytes(Hash(ctx.Request.Headers[Header].ToString()))))
+            var real = ApiKeys.Of(ctx) is not null ? null : await db.GeneralSettings.Select(s => s.SummaryKeyHash).SingleAsync(ct);
+            if (real is not null && (real.Length == 0 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(real), Encoding.UTF8.GetBytes(Hash(ctx.Request.Headers[Header].ToString())))))
                 return Results.Json(new { error = $"Send the key in the {Header} header." }, statusCode: StatusCodes.Status401Unauthorized);
             ctx.Response.Headers.CacheControl = "private, no-store";
             Task<Summary> reading;

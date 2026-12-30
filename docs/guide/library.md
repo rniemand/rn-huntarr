@@ -132,13 +132,13 @@ file, and **Local Media Assets** must be on for the library if it uses an older 
 
 ## Non-English subtitles
 
-The **Non-EN Subs** tab of Sonarr and Radarr lists files with subtitles in other languages than English. To keep more languages, or others, change **Languages to keep** in Settings → Encoding → Shared video; that goes for both tabs. The bin beside a file removes those,
+The **Non-EN Subs** tab of Sonarr and Radarr lists files with subtitles in other languages than English. To keep more languages, or others, change **Languages to keep** in Settings → Encoding → Shared; that goes for both tabs. The bin beside a file removes those,
 inside the video and beside it, after asking. The English ones and any without a language stay, and the picture and sound aren't touched.
 
 - It can't be undone, unless you set **Keep the originals (days)** in the same settings before. A removed file can then be restored from Jobs → History for
   that long, and frees its space after that. The originals are hidden files beside the video. The new file is checked before it replaces the old one.
 - It works for `.mkv` and `.mp4`, needs `/tv` and `/movies` mounted [read-write](installation.md#folders), and as much free space as the file is big.
-- A big file takes a few minutes. Tick several to do them at once; they're done one after another, also when you leave the page. **Parallel removals** in Settings → Encoding → Shared video lets up to 4 run together. The
+- A big file takes a few minutes. Tick several to do them at once; they're done one after another, also when you leave the page. **Subtitle removals** and **Audio removals** in Settings → Encoding → Shared let up to 4 of each run together. The
   [Jobs page](encoding.md#the-jobs-page) shows them, and can pause, hold or cancel them.
 
 ## Non-English audio

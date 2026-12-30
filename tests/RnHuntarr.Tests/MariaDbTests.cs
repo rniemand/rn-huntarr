@@ -185,6 +185,25 @@ public sealed class MariaDbTests
         await MariaDb.Drop(name);
     }
 
+    [MariaDbFact] // DB-15: the connector's own limit loses what it had just read, and then that query or the next on its connection waited forever
+    public async Task Queries_that_time_out_end_and_leave_their_connections_usable()
+    {
+        var name = $"rnh_limit_{Guid.NewGuid():N}"[..40];
+        await MariaDb.Clone(name);
+        var options = new DbContextOptionsBuilder<MariaDbHuntarrDb>().UseMariaDb(await MariaDb.ConnectionString(name)).Options;
+        await Task.WhenAll(Enumerable.Range(0, 10).Select(_ => Task.Run(async () =>
+        {
+            await using var db = new MariaDbHuntarrDb(options);
+            db.Database.SetCommandTimeout(1);
+            var slow = db.Database.SqlQueryRaw<string>("SELECT CONCAT(REPEAT('x', 20000), SLEEP(0.3)) AS Value FROM seq_1_to_20").ToListAsync();
+            Assert.IsNotType<TimeoutException>(await Record.ExceptionAsync(() => slow.WaitAsync(TimeSpan.FromSeconds(20))));
+            Assert.True(slow.IsFaulted);
+            db.Database.SetCommandTimeout(30);
+            Assert.Equal(1, await db.Database.SqlQueryRaw<int>("SELECT 1 AS Value").SingleAsync().WaitAsync(TimeSpan.FromSeconds(20)));
+        })));
+        await MariaDb.Drop(name);
+    }
+
     private sealed class OneLogger(ILogger to) : ILoggerProvider
     {
         public ILogger CreateLogger(string category) => to;

@@ -6,7 +6,7 @@
   import { setDirty } from '../lib/dirty.svelte';
   import { session, refreshSession } from '../lib/session.svelte';
   import { appTitles, checkFields, normalise, same, type AppName, type Field } from '../lib/settings';
-  import { system, stateful, security, advanced, notify, retention, backups, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingWait, encodingLimits, encodingDepth, videoTracks, containers, removals, allFields,
+  import { system, stateful, security, advanced, notify, retention, backups, downloads, playing, encodingOn, encodingBackup, encodingAuto, encodingWait, encodingLimits, encodingDepth, videoTracks, parallel, containers, removals, allFields,
     tabs, tabOf, findSettings, type General, type Key, type Tab } from '../lib/settingsFields';
   import IconButton from '../components/IconButton.svelte';
   import { saveFile } from '../lib/icons';
@@ -18,6 +18,7 @@
   import RemoteToggle from '../components/RemoteToggle.svelte';
   import Modal from '../components/Modal.svelte';
   import NotifyTargets from '../components/NotifyTargets.svelte';
+  import ApiKeys from '../components/ApiKeys.svelte';
   import SummaryKey from '../components/SummaryKey.svelte';
   import { bytes, type DailyLimit } from '../lib/sabnzbd';
   import { loadEncoding } from '../lib/encoding.svelte';
@@ -284,10 +285,10 @@
   const fieldErrors = $derived({ ...local, ...errors });
   // ENC-23: the Encoding tab's sub-tabs, one per app plus what Sonarr and Radarr share; a sub-tab with an error is marked.
   type EncTab = 'lidarr' | 'sonarr' | 'radarr' | 'video';
-  const encTabs = [['lidarr', 'Lidarr · music'], ['sonarr', 'Sonarr · TV'], ['radarr', 'Radarr · movies'], ['video', 'Shared video']] as const;
+  const encTabs = [['lidarr', 'Lidarr · music'], ['sonarr', 'Sonarr · TV'], ['radarr', 'Radarr · movies'], ['video', 'Shared']] as const;
   let encTab = $state<EncTab>('lidarr');
   const encTabOf = (k: string): EncTab | null => tabOf[k] !== 'encoding' ? null
-    : k.startsWith('encoding_') ? 'lidarr' : k.endsWith('_sonarr') ? 'sonarr' : k.endsWith('_radarr') ? 'radarr' : 'video';
+    : k !== 'encoding_parallel' && k.startsWith('encoding_') ? 'lidarr' : k.endsWith('_sonarr') ? 'sonarr' : k.endsWith('_radarr') ? 'radarr' : 'video';
   const encFlagged = $derived([...new Set(Object.keys(fieldErrors).map(encTabOf).filter((t) => t !== null))]);
   const flagged = $derived([...new Set(Object.keys(fieldErrors).map((k) => tabOf[k]).filter(Boolean))]);
 
@@ -519,7 +520,12 @@
       <p class="muted small">Encode Radarr movies with HandBrake to the video folder's <code>movies</code> folder. The originals are only read.</p>
       <SearchFields fields={radarrVideo} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
     </fieldset></div>
-    <div role="tabpanel" id="enc-settings-panel-video" aria-labelledby="enc-settings-tab-video" hidden={encTab !== 'video'}><fieldset class="card">
+    <div class="panel" role="tabpanel" id="enc-settings-panel-video" aria-labelledby="enc-settings-tab-video" hidden={encTab !== 'video'}><fieldset class="card">
+      <legend>Jobs at the same time</legend>
+      <p class="muted small">Each kind of job has its own number, and the kinds run side by side. More of them start as soon as you save; with fewer, the ones that run are finished first.</p>
+      <SearchFields fields={parallel} bind:value={draft} errors={fieldErrors} idPrefix="settings" />
+    </fieldset>
+    <fieldset class="card">
       <legend>Sonarr and Radarr · shared</legend>
       <p class="muted small">How HandBrake encodes for both, and where the copies go. Each copy keeps its file's place below its show or movie folder.</p>
       {#if encodingStatus && !encodingStatus.hand_brake}
@@ -607,7 +613,7 @@
       </label>
       {#if fieldErrors.trusted_proxies}<p class="error small">{fieldErrors.trusted_proxies[0]}</p>{/if}
     </fieldset>
-    {#if tab === 'security'}<SummaryKey />{/if}
+    {#if tab === 'security'}<SummaryKey /><ApiKeys />{/if}
     </div>
 
     <div class="panel" role="tabpanel" id="panel-notifications" aria-labelledby="tab-notifications" hidden={tab !== 'notifications'}>

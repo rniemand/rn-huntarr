@@ -2,6 +2,10 @@
 export interface News { version: string; date: string; title: string; text: string; link?: [path: string, text: string]; admin?: true }
 
 export const all: News[] = [
+  { version: '0.2.344', date: '2026-12-30', title: 'Each kind of job has its own number', text: 'Set how many music encodes, video encodes, conversions, subtitle removals and audio removals run at once. They no longer wait for each other.', link: ['/settings#video_parallel', 'Settings'], admin: true },
+  { version: '0.2.344', date: '2026-12-30', title: 'Keys for your scripts', text: 'Make an API key that reads how things are, or also pauses and starts hunting. Good for Home Assistant.', link: ['/settings?tab=security', 'Settings'], admin: true },
+  { version: '0.2.344', date: '2026-12-30', title: 'Pause one app for a while', text: 'Pause an app on Home, then choose 1, 3, 8 or 24 hours. It goes on by itself.', link: ['/', 'Home'], admin: true },
+  { version: '0.2.344', date: '2026-12-30', title: 'History in a spreadsheet', text: 'Save as CSV saves every search that matches your filters.', link: ['/?app=history', 'History'], admin: true },
   { version: '0.2.343', date: '2026-12-30', title: 'One format for your videos', text: 'The Non-MKV tab of Sonarr and Radarr lists the files that aren’t MKV and converts them. Prefer MP4? Change it in Settings.', link: ['/settings#video_container', 'Settings'], admin: true },
   { version: '0.2.343', date: '2026-12-30', title: 'Downloads move by the second', text: 'The queues of Sonarr, Radarr and Lidarr show SABnzbd’s own progress.', link: ['/', 'Home'], admin: true },
   { version: '0.2.343', date: '2026-12-30', title: 'All downloads in one list', text: 'See what every app is downloading, or stuck on, at once.', link: ['/?app=downloads', 'All downloads'], admin: true },

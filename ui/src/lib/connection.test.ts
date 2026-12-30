@@ -22,6 +22,13 @@ test("a proxy's error page is no answer from RnHuntarr, its own JSON error is (U
   expect(connection.lost).toBe(false);
 });
 
+test('too many attempts: the server says how long to wait, or a proxy says nothing (API-01)', async () => {
+  answer(429, 'application/json', '{"error":"Too many attempts. Try again in 12 s."}');
+  await expect(get('/x')).rejects.toMatchObject({ status: 429, message: 'Too many attempts. Try again in 12 s.' });
+  answer(429, 'text/html', '');
+  await expect(get('/x')).rejects.toMatchObject({ status: 429, message: 'Too many attempts. Wait a minute and try again.' });
+});
+
 test("RnHuntarr without its database counts as out of reach, and says why (DB-14)", async () => {
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 503, headers: { 'Content-Type': 'application/json', 'X-Database-Down': 'true' } }));
   await expect(get('/x')).rejects.toMatchObject({ status: 0, message: "RnHuntarr can't reach its database." });

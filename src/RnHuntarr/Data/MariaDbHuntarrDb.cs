@@ -107,8 +107,44 @@ public static partial class MariaDbOptions
         [System.Text.RegularExpressions.GeneratedRegex(@"^DELETE FROM (`[^`]+`) AS (`[^`]+`)", System.Text.RegularExpressions.RegexOptions.Multiline)]
         private static partial System.Text.RegularExpressions.Regex AliasedDelete();
 
+        /// <summary>
+        /// DB-15: the connector's own time limit loses what it had just read when it runs out, and then waits forever for the rest: that query,
+        /// or the next one on its pooled connection. So the server is asked to stop the query first, which ends its answer properly.
+        /// </summary>
+        private sealed class Limit : IDisposable
+        {
+            private const int Backstop = 60; // the connector's limit still counts when the server can't be reached to stop it
+            private readonly Lock _gate = new();
+            private readonly Timer _timer;
+            private bool _over;
+
+            public Limit(DbCommand c)
+            {
+                var after = TimeSpan.FromSeconds(c.CommandTimeout);
+                c.CommandTimeout += Backstop;
+                _timer = new(_ => { lock (_gate) if (!_over) try { c.Cancel(); } catch (Exception) { } }); // on a thread of the pool, where it would end RnHuntarr
+                _timer.Change(after, Timeout.InfiniteTimeSpan);
+            }
+
+            /// <summary>Waits for a stop that is under way, so that it can't hit the connection's next query.</summary>
+            public void Dispose()
+            {
+                lock (_gate) _over = true;
+                _timer.Dispose();
+            }
+        }
+
+        private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DbCommand, Limit> Limits = [];
+        private static void Over(DbCommand c)
+        {
+            if (Limits.TryGetValue(c, out var limit)) limit.Dispose();
+            Limits.Remove(c);
+        }
+
         private static void Fix(DbCommand c)
         {
+            Over(c);
+            if (c.CommandTimeout > 0) Limits.Add(c, new(c)); // 0: no limit
             if (c.CommandText.Contains(Lock, StringComparison.Ordinal))
                 c.CommandText = c.CommandText.Replace(Forever, Year, StringComparison.Ordinal).Replace(Lock, LockOfThisDatabase, StringComparison.Ordinal);
             if (c.CommandText.Contains("DELETE FROM", StringComparison.Ordinal)) c.CommandText = AliasedDelete().Replace(c.CommandText, "DELETE $2 FROM $1 AS $2");
@@ -124,9 +160,19 @@ public static partial class MariaDbOptions
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(DbCommand c, CommandEventData e, InterceptionResult<int> r,
             CancellationToken ct = default) { Fix(c); return ValueTask.FromResult(r); }
 
+        public override object? ScalarExecuted(DbCommand c, CommandExecutedEventData e, object? r) { Over(c); return r; }
+        public override ValueTask<object?> ScalarExecutedAsync(DbCommand c, CommandExecutedEventData e, object? r, CancellationToken ct = default) { Over(c); return ValueTask.FromResult(r); }
+        public override int NonQueryExecuted(DbCommand c, CommandExecutedEventData e, int r) { Over(c); return r; }
+        public override ValueTask<int> NonQueryExecutedAsync(DbCommand c, CommandExecutedEventData e, int r, CancellationToken ct = default) { Over(c); return ValueTask.FromResult(r); }
+        public override void CommandFailed(DbCommand c, CommandErrorEventData e) => Over(c);
+        public override Task CommandFailedAsync(DbCommand c, CommandErrorEventData e, CancellationToken ct = default) { Over(c); return Task.CompletedTask; }
+        public override void CommandCanceled(DbCommand c, CommandEndEventData e) => Over(c);
+        public override Task CommandCanceledAsync(DbCommand c, CommandEndEventData e, CancellationToken ct = default) { Over(c); return Task.CompletedTask; }
+
         /// <summary>DB-15: names a query whose answer took long to read, also when that failed: EF's own error doesn't say which it was.</summary>
         public override InterceptionResult DataReaderDisposing(DbCommand c, DataReaderDisposingEventData e, InterceptionResult r)
         {
+            Over(c); // its answer is read, so not before
             if (e.Duration > Slow) e.Context?.GetService<ILoggerFactory>().CreateLogger("RnHuntarr.Data.SlowQuery") // without its parameters: they may be private
                 .LogWarning("Reading the answer of this query took {Seconds:0} s, {Rows} rows: {Sql}", e.Duration.TotalSeconds, e.ReadCount, c.CommandText);
             return r;

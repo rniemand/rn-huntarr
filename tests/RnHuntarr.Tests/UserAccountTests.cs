@@ -92,6 +92,29 @@ public sealed class UserAccountTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.NotFound, await Status(user, "/api/no-such-thing"));
     }
 
+    [Theory] // AUTH-17
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_api_key_opens_only_its_own_list(bool control)
+    {
+        var made = await (await _app.Api().PostAsJsonAsync("/api/keys", new { name = "script", can_control = control })).Content.ReadFromJsonAsync<System.Text.Json.Nodes.JsonNode>();
+        using var script = _app.CreateClient();
+        script.DefaultRequestHeaders.Add("X-Api-Key", (string)made!["key"]!);
+        var (routes, open) = (Routes().Where(r => r.Name.Contains(" /api/")).ToList(), control ? ApiKeys.Reads.Union(ApiKeys.Controls).ToHashSet() : ApiKeys.Reads.ToHashSet());
+        Assert.Equal(["GET /api/summary"], open.Except(routes.Select(r => r.Name))); // it needs no sign-in, so it isn't among them
+
+        var wrong = new List<string>();
+        foreach (var (name, method, url) in routes)
+        {
+            var status = (await Call(script, method, url)).StatusCode;
+            if (status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden == open.Contains(name)) wrong.Add($"{name}: {(int)status}");
+        }
+        Assert.Empty(wrong);
+        Assert.Equal(HttpStatusCode.NotFound, await Status(script, "/api/no-such-thing"));
+        Assert.Equal(HttpStatusCode.Forbidden, await Status(script, "/api/auth/mode")); // nor what is open to everyone
+        Assert.Equal(HttpStatusCode.Forbidden, (await Call(script, HttpMethod.Post, "/api/auth/login")).StatusCode);
+    }
+
     [Fact]
     public async Task A_first_password_must_be_changed_before_anything_else()
     {

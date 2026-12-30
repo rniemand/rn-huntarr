@@ -4,7 +4,7 @@ namespace RnHuntarr;
 
 /// <summary>
 /// One second of resource use (SYS-01). Percentages are of all the host's cores; the system figures are null where
-/// /proc isn't there (not Linux). Encoder = ffmpeg, ffprobe and HandBrakeCLI processes RnHuntarr can see.
+/// /proc isn't there (not Linux). Encoder = ffmpeg, ffprobe, HandBrakeCLI and mkvmerge processes RnHuntarr can see.
 /// </summary>
 /// <param name="CpuCores">SYS-03: each core's own use, in /proc/stat's order; null as <paramref name="Cpu"/> is.</param>
 public sealed record LoadSample(
@@ -20,7 +20,7 @@ public sealed record LoadInfo(int Cores, IReadOnlyList<LoadSample> Samples, IRea
 public sealed class SystemLoad(TimeProvider clock) : BackgroundService
 {
     public const int HistorySize = 60;
-    private static readonly string[] EncoderNames = ["ffmpeg", "ffprobe", "HandBrakeCLI"];
+    private static readonly string[] EncoderNames = ["ffmpeg", "ffprobe", "HandBrakeCLI", "mkvmerge"];
 
     private readonly Lock _gate = new();
     private readonly Queue<LoadSample> _samples = new();
@@ -95,7 +95,7 @@ public sealed class SystemLoad(TimeProvider clock) : BackgroundService
                     var t = p.TotalProcessorTime;
                     encoders[p.Id] = t;
                     encMem += p.WorkingSet64;
-                    if (!first) encCpu += Share(t - _lastEncoders.GetValueOrDefault(p.Id, t), wall);
+                    if (!first) encCpu += Share(t - _lastEncoders.GetValueOrDefault(p.Id), wall);
                 }
                 catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception) { } // it ended
             }

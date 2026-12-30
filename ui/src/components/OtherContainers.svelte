@@ -3,7 +3,7 @@
   import { getCached, get, message, post } from '../lib/api';
   import { formatCount } from '../lib/count';
   import * as icons from '../lib/icons';
-  import { gallerySortKey, matches, savedGallerySort, sortGallery } from '../lib/library';
+  import { gallerySortKey, matches, savedGallerySort } from '../lib/library';
   import { listView } from '../lib/paged.svelte';
   import { pickPage, pickRows } from '../lib/pick';
   import { poller } from '../lib/poll';
@@ -34,7 +34,15 @@
   let page = $state(view.page);
   $effect(() => void ([view.query, view.page] = [filter, page]));
   const pageSize = 50;
-  let sort = $state(savedGallerySort('containers', { size: true }));
+  // Each column's orders, as its heading switches between them; '' is the server's A–Z. Below 600 px the select has them all.
+  const columns = $derived([[app === 'sonarr' ? 'Episode' : 'Movie', '', 'title-desc'], ['Format', 'format', 'format-desc'], ['Size', 'size', 'size-asc']] as const);
+  const orders = { '': 'A–Z', 'title-desc': 'Z–A', format: 'Format, A–Z', 'format-desc': 'Format, Z–A', size: 'Largest first', 'size-asc': 'Smallest first' };
+  let sort = $state(savedGallerySort('containers', orders));
+  const falls = $derived(sort === 'size' || sort.endsWith('-desc'));
+  function sortBy(first: string, second: string) {
+    sort = sort === first ? second : first;
+    page = 1;
+  }
   $effect(() => localStorage.setItem(gallerySortKey('containers'), sort));
 
   export async function load(refresh = false) {
@@ -82,8 +90,13 @@
   const files = $derived((report?.files ?? []).filter((f) => jobs[f.file_id]?.status !== 'done')); // off the list at once
   let container = $state('');
   const containers = $derived([...new Set(files.map((f) => f.container))].sort());
-  const shown = $derived(sortGallery(files.filter((f) => matches(`${label(f)} ${f.episode_title ?? ''}`, filter) && (!container || f.container === container)),
-    sort ? (f) => f.size : undefined, label));
+  const ordered = $derived.by(() => {
+    if (sort === 'title-desc') return [...files].reverse();
+    if (!sort) return files;
+    const way = falls ? -1 : 1; // ties stay A–Z
+    return [...files].sort((a, b) => way * (sort.startsWith('size') ? a.size - b.size : a.container.localeCompare(b.container)));
+  });
+  const shown = $derived(ordered.filter((f) => matches(`${label(f)} ${f.episode_title ?? ''}`, filter) && (!container || f.container === container)));
   const pages = $derived(Math.max(1, Math.ceil(shown.length / pageSize)));
   const paged = $derived(shown.slice((Math.min(page, pages) - 1) * pageSize, Math.min(page, pages) * pageSize));
 
@@ -131,8 +144,7 @@
   <div class="library-filters">
     <input type="search" placeholder={app === 'sonarr' ? 'Filter shows and episodes' : 'Filter movies'} aria-label="Filter the list" bind:value={filter} oninput={() => (page = 1)} />
     <select aria-label="Sort the list" bind:value={sort} onchange={() => (page = 1)}>
-      <option value="">A–Z</option>
-      <option value="size">Largest first</option>
+      {#each Object.entries(orders) as [key, text] (key)}<option value={key}>{text}</option>{/each}
     </select>
     {#if containers.length > 1 || container}
       <select aria-label="Format of the file" bind:value={container} onchange={() => (page = 1)}>
@@ -157,7 +169,11 @@
     <div class="table-wrap">
       <table class="small stack">
         <thead><tr><th class="tick"><input type="checkbox" checked={pageIds.length > 0 && pageIds.every((k) => picked.has(k))} disabled={!pageIds.length}
-          onclick={() => (picked = pickPage(picked, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th><th>{app === 'sonarr' ? 'Episode' : 'Movie'}</th><th>Format</th><th class="num">Size</th><th class="act" aria-label="Actions"></th></tr></thead>
+          onclick={() => (picked = pickPage(picked, pageIds))} aria-label={`Select the ${noun}s on this page`} /></th>
+          {#each columns as [title, first, second] (title)}
+            <th class:num={title === 'Size'} aria-sort={sort !== first && sort !== second ? 'none' : falls ? 'descending' : 'ascending'}><button type="button" class="link" onclick={() => sortBy(first, second)}>{title}</button></th>
+          {/each}
+          <th class="act" aria-label="Actions"></th></tr></thead>
         <tbody>
           {#each paged as f (f.file_id)}
             {@const j = jobs[f.file_id]}
@@ -202,6 +218,9 @@
 <style>
   td.primary { overflow-wrap: anywhere; }
   td .error { display: block; }
+  th button.link { font: inherit; font-weight: 600; color: inherit; padding: 0; min-height: 0; text-transform: inherit; letter-spacing: inherit; text-decoration: none; }
+  th[aria-sort='ascending'] button::after { content: ' ▲'; }
+  th[aria-sort='descending'] button::after { content: ' ▼'; }
   .num, .act { white-space: nowrap; text-align: right; }
   .tick { width: 1%; }
   td > .badge { display: inline-block; white-space: nowrap; }

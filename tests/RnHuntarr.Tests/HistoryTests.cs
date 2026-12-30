@@ -234,6 +234,24 @@ public sealed class HistoryApiTests : IAsyncLifetime
         Assert.Equal(all.Except(listed), Names(await Get()));
     }
 
+    [Fact] // HIST-17
+    public async Task Export_is_every_matching_entry_as_csv()
+    {
+        var films = await Create("radarr", "Films, all");
+        for (var i = 0; i < 25; i++) Add(films, "radarr", $"Item {i:00}", $"movie:{i}", TimeSpan.FromMinutes(i));
+        Add(films, "radarr", "=HYPERLINK(\"x\")", "movie:90", TimeSpan.FromHours(3), "upgrade");
+
+        using var all = await _http.GetAsync("/api/history/export");
+        Assert.Equal("text/csv", all.Content.Headers.ContentType!.MediaType);
+        Assert.Equal("rn-huntarr-history-2026-12-09.csv", all.Content.Headers.ContentDisposition!.FileName);
+        Assert.Equal(1 + 26, (await all.Content.ReadAsStringAsync()).Split("\r\n", StringSplitOptions.RemoveEmptyEntries).Length); // not a page of them
+
+        var lines = (await _http.GetStringAsync("/api/history/export?operation=upgrade")).TrimStart('\uFEFF').Split("\r\n");
+        Assert.Equal(["time,title,app,instance,operation,result,result_time,link",
+            "2026-12-09T09:00:00Z,\"'=HYPERLINK(\"\"x\"\")\",radarr,\"Films, all\",upgrade,,,", ""], lines);
+        Assert.Equal(HttpStatusCode.BadRequest, (await _http.GetAsync("/api/history/export?app=bogus")).StatusCode);
+    }
+
     [Fact] // HIST-12: never "clear everything" because a filter couldn't be read
     public async Task Delete_with_an_unreadable_filter_clears_nothing()
     {

@@ -708,6 +708,11 @@ Also in S28:
 
 Decisions and findings made during implementation (newest first). If one changes behaviour, also update SPEC.md §19.
 
+- **DB-15:** MySql.Data 26.10.0 checks its time limit only after an async read, and then throws away the bytes it read: the connection is out of step but goes back to the pool, and that query or the next one on it waits forever, or takes a garbage length and gigabytes. `SqlFixes.Limit` stops the query on the server first. Look again when the connector is updated.
+- **SUBS-13:** each kind of job (`EncodeJob.Removals`) has its own lanes. A file is still changed by one job at a time, so a removal lane that finishes wakes the others.
+- **AUTH-17:** what a key opens is `ApiKeys.Reads` and `Controls`; a new endpoint is closed to keys until it is added there. The check sits in `ClientAndBypass`, before authorization, because endpoints with `AllowAnonymous` never reach the policy.
+- **SYS-01:** the encoder's share counts processes by name (`SystemLoad.EncoderNames`): a job that runs a new tool needs its name there.
+- **API-01:** `UseStatusCodePages` gives words to answers without a body, so an endpoint may still return a bare `Results.NotFound()`. `UseExceptionHandler` sits outside `DatabaseDown`, which keeps its own 503, and is off in development; a test that needs it sets `environment` to `Production`.
 - **Local tests:** with a fake clock, `TestApp` gives the app a `SkipsMissedTicks`: `FakeTimeProvider` fires every tick an `Advance` passes, and a day is 86,400 for each one-second timer. The test project uses the server GC, without which the run takes twice as long. The UI tests turn off Node 25's own `localStorage`.
 - **MariaDB:** the `general_settings` row is nearly at the 65,535 bytes a row may have (each `varchar(n)` counts 4n). A new text setting there gets no length, so it is a `longtext`; only the MariaDB tests show it.
 - **CAST-14:** a Chromecast says which app runs on it, not what the TV shows from another input, so a rule is the only sure way. It is checked where a request starts something, not in `Caster`: what goes on by itself

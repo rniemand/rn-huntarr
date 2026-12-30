@@ -172,10 +172,14 @@ public sealed class AuthTests : IAsyncLifetime
     {
         var client = _app.Api(signIn: false);
         var codes = new List<HttpStatusCode>();
+        HttpResponseMessage last = null!;
         for (var i = 0; i <= RnHuntarr.Auth.LoginPermitsPerMinute; i++)
-            codes.Add((await client.PostAsync("/api/auth/login", Body("nobody", "wrong password"))).StatusCode);
+            codes.Add((last = await client.PostAsync("/api/auth/login", Body("nobody", "wrong password"))).StatusCode);
         Assert.All(codes[..^1], c => Assert.Equal(HttpStatusCode.Unauthorized, c));
         Assert.Equal(HttpStatusCode.TooManyRequests, codes[^1]); // SEC-08
+        var wait = last.Headers.RetryAfter!.Delta!.Value.TotalSeconds; // API-01
+        Assert.InRange(wait, 1, 60);
+        Assert.Contains($"Try again in {wait} s", await last.Content.ReadAsStringAsync());
     }
 
     [Fact]

@@ -28,6 +28,17 @@ public sealed class OpenApiTests : IAsyncLifetime
             .EnumerateObject().Select(p => p.Name));
     }
 
+    [Fact] // API-02
+    public async Task Groups_the_addresses_by_what_they_are_about()
+    {
+        var doc = await _app.Api().GetFromJsonAsync<JsonElement>("/api/openapi.json");
+        string Tag(string path) => doc.GetProperty("paths").GetProperty(path).GetProperty("get").GetProperty("tags").EnumerateArray().Single().GetString()!;
+        Assert.Equal(["history", "movies", "instances", "sabnzbd", "system"],
+            new[] { "/api/history", "/api/instances/{id}/movies", "/api/instances/{id}", "/api/sabnzbd/instances", "/ping" }.Select(Tag));
+        var tags = doc.GetProperty("tags").EnumerateArray().Select(t => t.GetProperty("name").GetString()).ToList();
+        Assert.Equal(tags.Distinct(), tags);
+    }
+
     [Fact]
     public async Task Needs_a_session() =>
         Assert.Equal(HttpStatusCode.Unauthorized, (await _app.Api(signIn: false).GetAsync("/api/openapi.json")).StatusCode);

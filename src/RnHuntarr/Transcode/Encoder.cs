@@ -200,10 +200,11 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// VENC-10: one worker and the file it's encoding: Lidarr audio, or Sonarr and Radarr video, so a long movie doesn't hold up
     /// albums. Its current file is read and changed from request threads (hold, cancel), so under <see cref="Gate"/>.
     /// </summary>
-    private sealed class Lane(ArrApp[] apps, Tally tally, int index = 0, bool removals = false)
+    private sealed class Lane(ArrApp[] apps, Tally tally, int index = 0, string? kind = null)
     {
-        /// <summary>SUBS-08: removes subtitles or audio instead of encoding, whether or not encoding is on.</summary>
-        public readonly bool Removals = removals;
+        /// <summary>SUBS-08, SUBS-13: does this one of <see cref="EncodeJob.Removals"/> instead of encoding, whether or not encoding is on.</summary>
+        public readonly string? Kind = kind;
+        public bool Removals => Kind is not null;
         public readonly ArrApp[] Apps = apps;
         /// <summary>Shared by the lanes of one kind (ENC-15: several audio lanes).</summary>
         public readonly Tally Tally = tally;
@@ -241,11 +242,11 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     /// <summary>NOTIFY-04: since the lanes of one kind last ran dry, for encode_finished; under its own lock.</summary>
     private sealed class Tally { public int Encoded, Failed; public long Saved; }
 
-    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 14, video at 8, SUBS-13: removals at 4).</summary>
+    /// <summary>ENC-15 / VENC-17: one lane per allowed parallel encode (Settings caps audio at 14, video at 8, SUBS-13: subtitles, audio and conversions at 4 each).</summary>
     private readonly Lane[] _audio = Kind([ArrApp.Lidarr], 14);
     private readonly Lane[] _video = Kind([ArrApp.Sonarr, ArrApp.Radarr], 8);
-    private static Lane[] Kind(ArrApp[] apps, int n, bool removals = false) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i, removals))]; }
-    private readonly Lane[] _removals = Kind([ArrApp.Sonarr, ArrApp.Radarr], 4, removals: true);
+    private static Lane[] Kind(ArrApp[] apps, int n, string? kind = null) { var tally = new Tally(); return [.. Enumerable.Range(0, n).Select(i => new Lane(apps, tally, i, kind))]; }
+    private readonly Lane[] _removals = [.. EncodeJob.Removals.SelectMany(kind => Kind([ArrApp.Sonarr, ArrApp.Radarr], 4, kind))];
     private Lane[] Lanes => [.. _audio, .. _video, .. _removals];
     private readonly SemaphoreSlim _pick = new(1);
     private readonly ConcurrentDictionary<(Guid Instance, int Album), ConcurrentDictionary<string, byte>> _rescan = new();
@@ -693,7 +694,14 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         await _pick.WaitAsync(ct); // all lanes look at once, at the start and every 30 s: in turn they share a database connection
         try { settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct); }
         finally { _pick.Release(); }
-        if (lane.Index >= (lane.Removals ? settings.RemovalParallel : lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel)) // ENC-15 / VENC-17: a spare lane
+        var allowed = lane.Kind switch
+        {
+            EncodeJob.Subtitles => settings.RemovalSubtitlesParallel,
+            EncodeJob.Audio => settings.RemovalAudioParallel,
+            EncodeJob.Container => settings.ContainerParallel,
+            _ => lane.Apps.Contains(ArrApp.Lidarr) ? settings.EncodingParallel : settings.VideoParallel,
+        };
+        if (lane.Index >= allowed) // ENC-15 / VENC-17 / SUBS-13: a spare lane
         {
             lane.Waiting = false;
             return false;
@@ -702,6 +710,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
             (ArrApp.Radarr, settings.VideoEncodingRadarr) }.Where(a => (a.Item2 || lane.Removals) && lane.Apps.Contains(a.Item1)).Select(a => a.Item1)];
         var video = !lane.Apps.Contains(ArrApp.Lidarr);
         var held = !lane.Removals && HeldForViewers(settings);
+        var kind = lane.Kind;
         EncodeJob? job;
         var (entered, claimed) = (false, false);
         // VENC-21: one lane at a time picks a file, so a lane is only short of memory for a file no other lane is taking.
@@ -709,10 +718,13 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         try
         {
             job = apps.Count > 0 && !held
-                ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App) && EncodeJob.Removals.Contains(j.Format) == lane.Removals
+                ? await db.EncodeJobs.Where(j => j.Status == EncodeStatus.Queued && apps.Contains(j.App) && (kind == null ? !EncodeJob.Removals.Contains(j.Format) : j.Format == kind)
                         && !db.GeneralSettings.Any(g => g.EncodingPaused)
                         // SUBS-13: a file can wait for both its subtitles and its audio to go: never at once, as each rewrites it
                         && !(lane.Removals && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath))
+                        // and in the order they were queued, though each kind has its own lanes: a conversion first may be what makes the other possible
+                        && !(lane.Removals && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Queued && EncodeJob.Removals.Contains(r.Format) && r.SourcePath == j.SourcePath
+                            && ((r.Position ?? r.Id) < (j.Position ?? j.Id) || (r.Position ?? r.Id) == (j.Position ?? j.Id) && r.Id < j.Id)))
                         // VENC-25: its file gets another name, which an encode reading it wouldn't find again
                         && !(j.Format == EncodeJob.Container && db.EncodeJobs.Any(r => r.Status == EncodeStatus.Running && r.SourcePath == j.SourcePath))
                         // SUBS-21: encoded once they are gone, so that the copy is without them too
@@ -764,6 +776,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
         finally
         {
             if (entered) memory.Leave(lane.Index, video);
+            if (lane.Removals) Wake(); // another kind of job may have waited for this file
             foreach (var other in Lanes)
                 if (other.Waiting && other.Wake.CurrentCount == 0) other.Wake.Release();
         }

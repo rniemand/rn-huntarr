@@ -64,6 +64,10 @@ USERS-01 to USERS-30 are in `docs/SPEC.md`, §31.
 
 `GET /ping`, `/api/auth/*`, the pages and the UI's own files.
 
+### With an API key
+
+Only the lists in `ApiKeys.cs` (AUTH-17), whoever made the key. Making, listing and removing keys (`/api/keys`) is for admins.
+
 ### Any signed-in account
 
 | Endpoint | While the password must be changed |

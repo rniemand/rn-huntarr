@@ -3,6 +3,33 @@ namespace RnHuntarr.Tests;
 /// <summary>SYS-01: the /proc parsers behind the load widget.</summary>
 public sealed class SystemLoadTests
 {
+    [Fact] // a conversion to MKV runs in mkvmerge, which wasn't counted
+    public async Task Counts_mkvmerge_as_an_encoder()
+    {
+        var dir = Directory.CreateTempSubdirectory("rnh-load-");
+        var windows = OperatingSystem.IsWindows();
+        var exe = Path.Combine(dir.FullName, windows ? "mkvmerge.exe" : "mkvmerge"); // something that just waits, by that name
+        File.Copy(windows ? Path.Combine(Environment.SystemDirectory, "PING.EXE") : "/bin/sleep", exe);
+        using var load = new SystemLoad(TimeProvider.System);
+        load.Read();
+        await load.StartAsync(CancellationToken.None);
+        using var job = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(exe, windows ? "-n 30 127.0.0.1" : "30") { RedirectStandardOutput = true, UseShellExecute = false })!;
+        try
+        {
+            for (var i = 0; i < 100 && !load.Read().Samples.Any(s => s.EncoderProcesses > 0); i++) await Task.Delay(100);
+            Assert.Contains(load.Read().Samples, s => s is { EncoderProcesses: > 0, EncoderMemory: > 0 });
+        }
+        finally
+        {
+            job.Kill();
+            await job.WaitForExitAsync();
+            await load.StopAsync(CancellationToken.None);
+            for (var i = 0; ; i++) // Windows holds on to a program for a moment after it ended
+                try { dir.Delete(recursive: true); break; }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException && i < 50) { await Task.Delay(100); }
+        }
+    }
+
     [Fact]
     public void ParseStat_counts_idle_and_iowait_as_idle_for_the_machine_and_each_core()
     {
