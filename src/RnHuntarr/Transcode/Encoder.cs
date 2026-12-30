@@ -733,6 +733,7 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
                 : null;
             if (job is not null)
             {
+                settings = await db.GeneralSettings.AsNoTracking().SingleAsync(ct); // they may have changed before this file was queued: whether its original is kept goes by them
                 if (!lane.Removals && !(entered = memory.Enter(lane.Index, job.SourcePath, video ? job.Quality : null))) // looked at again in 30 s, or when an encode finishes
                 {
                     if (!LowMemory) log.LogInformation("Not enough free memory or threads to encode another file now, so the next one waits: {Free}", memory.Describe());
