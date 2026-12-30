@@ -642,12 +642,20 @@ public sealed class Encoder(IServiceScopeFactory scopes, Ffmpeg ffmpeg, HandBrak
     {
         log.LogInformation("Encoding goes by {Limits}", memory.Describe()); // VENC-22
         VideoFolders();
-        using (var scope = scopes.CreateScope())
-        {
-            // A file being encoded when RnHuntarr stopped starts again (its original was never touched).
-            await scope.ServiceProvider.GetRequiredService<HuntarrDb>().EncodeJobs.Where(j => j.Status == EncodeStatus.Running)
-                .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, EncodeStatus.Queued), ct);
-        }
+        while (true)
+            try
+            {
+                using var scope = scopes.CreateScope();
+                // A file being encoded when RnHuntarr stopped starts again (its original was never touched).
+                await scope.ServiceProvider.GetRequiredService<HuntarrDb>().EncodeJobs.Where(j => j.Status == EncodeStatus.Running)
+                    .ExecuteUpdateAsync(s => s.SetProperty(j => j.Status, EncodeStatus.Queued), ct);
+                break;
+            }
+            catch (Exception e) when (!ct.IsCancellationRequested) // DB-14: thrown on, it would stop RnHuntarr
+            {
+                log.LogError(e, "The encoder couldn't start; trying again shortly");
+                await Task.Delay(TimeSpan.FromSeconds(10), clock, ct);
+            }
         await Task.WhenAll(Lanes.Select(lane => Task.Run(() => Work(lane, ct), ct)));
     }
 

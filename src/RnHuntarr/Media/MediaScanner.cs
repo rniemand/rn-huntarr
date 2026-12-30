@@ -75,7 +75,8 @@ public sealed class MediaScanner : BackgroundService
                     using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, due.Token);
                     try { await _wake.WaitAsync(either.Token); }
                     catch (OperationCanceledException) when (!ct.IsCancellationRequested) { break; }
-                    await ScanChanged(ct);
+                    try { await ScanChanged(ct); }
+                    catch (Exception e) when (!ct.IsCancellationRequested) { _log.LogError(e, "Scanning the changed media files failed; the next daily scan reads them"); } // DB-14: thrown on, it would stop RnHuntarr
                 }
             }
         }

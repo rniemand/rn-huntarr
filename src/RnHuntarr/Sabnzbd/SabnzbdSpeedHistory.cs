@@ -44,10 +44,20 @@ public sealed class SabnzbdSpeedHistory(IServiceScopeFactory scopes, IHttpClient
         // As HEALTH_BACKGROUND: the test host turns this off, so its fake SABnzbd sees no unasked calls.
         if (!config.GetValue("SABNZBD_SPEED_BACKGROUND", true)) return;
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1), clock);
+        var down = false;
         while (await timer.WaitForNextTickAsync(ct))
         {
-            try { await Sample(ct); }
-            catch (Exception e) when (e is not OperationCanceledException) { log.LogError(e, "Reading SABnzbd's download speed failed"); }
+            try
+            {
+                await Sample(ct);
+                down = false;
+            }
+            catch (Exception e) when (DatabaseOutage.Is(e) && down) { } // DB-14: logged once, not every second
+            catch (Exception e) when (e is not OperationCanceledException)
+            {
+                down = DatabaseOutage.Is(e);
+                log.LogError(e, "Reading SABnzbd's download speed failed");
+            }
         }
     }
 

@@ -200,7 +200,7 @@
 {#if loadError && (savedSongs().length || savedVideos().length)}
   {@render page(lazy.Offline)}
 {:else if loadError}
-  <main class="center"><p class="error" role="alert">Can't reach RnHuntarr: {loadError}
+  <main class="center"><p class="error" role="alert">{loadError}
     <button type="button" onclick={() => location.reload()}>Try again</button></p></main>
 {:else if !session.ready}
   <main class="center"><p class="muted">Loading…</p></main>

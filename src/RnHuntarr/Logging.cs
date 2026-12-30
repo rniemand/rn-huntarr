@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.RegularExpressions;
+using RnHuntarr.Data;
 using Serilog;
 using Serilog.Core;
 using Serilog.Events;
@@ -26,7 +27,9 @@ public static partial class Logging
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)
             .MinimumLevel.Override("System.Net.Http.HttpClient", LogEventLevel.Warning) // one line per *arr request otherwise
-            .Enrich.FromLogContext();
+            .Enrich.FromLogContext()
+            // DB-14: whoever asked logs it too
+            .Filter.ByExcluding(e => Matching.FromSource("Microsoft.EntityFrameworkCore")(e) && DatabaseOutage.Is(e.Exception));
         if (console) lc.WriteTo.Console(formatter);
 
         foreach (var app in Apps)
@@ -91,6 +94,7 @@ public static partial class Logging
     private sealed class LineFormatter : ITextFormatter
     {
         private readonly MessageTemplateTextFormatter _body = new("{Message:lj}{NewLine}{Exception}");
+        private readonly MessageTemplateTextFormatter _outage = new("{Message:lj}: " + DatabaseOutage.Message + "{NewLine}"); // DB-14: a stack trace says no more
 
         public void Format(LogEvent e, TextWriter output)
         {
@@ -106,7 +110,7 @@ public static partial class Logging
                 _ => "CRITICAL",
             };
             var body = new StringWriter();
-            _body.Format(e, body);
+            (DatabaseOutage.Is(e.Exception) ? _outage : _body).Format(e, body);
             output.Write(Redact($"{e.Timestamp:yyyy-MM-dd HH:mm:ss} - {logger} - {level} - {instance}{body}"));
         }
     }

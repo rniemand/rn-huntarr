@@ -1174,6 +1174,7 @@ An optional MariaDB server in place of the SQLite file (ARCH-08). Design, decisi
 - **DB-11** The connection string's password never reaches a log line, error or API answer.
 - **DB-12** `GET /api/system/info` gives `database` (`sqlite` or `mariadb`); the Settings info line shows it.
 - **DB-13** The whole test suite runs on MariaDB (`RNH_MARIADB=1 RNH_TEST_DB=mariadb`; CI on 10.11 and 11.4), and a test fails when either context has model changes without a migration.
+- **DB-14** (at the user's request) While MariaDB can't be reached after startup, RnHuntarr keeps running and goes on by itself once it is back. A request then gets a 503 with `X-Database-Down: true`: `{error}` from the API, elsewhere a small page that tries again every 5 seconds. The UI treats it as RnHuntarr being out of reach (UI-38), but its banner says that the database can't be reached. The log has short lines for each failed attempt, without stack traces, and the download speed's read each second logs it once per outage.
 
 ## 28. Subtitles — `SUBS` (at the user's request)
 

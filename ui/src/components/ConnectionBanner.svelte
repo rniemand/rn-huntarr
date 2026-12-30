@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { connection } from '../lib/connection.svelte';
+  import { connection, databaseDown, lostMessage } from '../lib/connection.svelte';
   import { poller } from '../lib/poll';
   import { toast } from '../lib/toast.svelte';
 
@@ -8,12 +8,14 @@
     if (!connection.lost) return;
     const timer = setInterval(async () => {
       try {
-        if ((await fetch('/api/auth/mode', { credentials: 'same-origin' })).ok && connection.lost) {
+        const res = await fetch('/api/auth/mode', { credentials: 'same-origin' });
+        connection.database = databaseDown(res);
+        if (res.ok && connection.lost) {
           connection.lost = false;
           toast('RnHuntarr is back.');
         }
       } catch {
-        // still down
+        connection.database = false; // still down
       }
     }, 5000);
     return () => {
@@ -37,7 +39,7 @@
 </script>
 
 {#if connection.lost}
-  <p class="lost" role="alert">Can't reach RnHuntarr. Checking again every few seconds…
+  <p class="lost" role="alert">{lostMessage(connection.database)} Checking again every few seconds…
     <button type="button" class="small" onclick={() => location.reload()}>Reload</button></p>
 {:else if updated && !later}
   <p class="lost updated" role="status">RnHuntarr was updated. This page still runs the old version.

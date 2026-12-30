@@ -33,6 +33,8 @@ history, the library cache), all or nothing, before it starts. From then on it u
   start tries again. A large library cache row may need a bigger `max_allowed_packet` on the server (e.g.
   `--max-allowed-packet=64M`).
 - **`./config` is still needed**: logs and the keys that keep you signed in live there.
+- **If MariaDB goes away later** (a restart, an update), RnHuntarr keeps running, says that it can't reach its database,
+  and carries on once it is back.
 - The password in `DB_CONNECTION_STRING` is never logged.
 
 [`docker-compose.yml`](../../docker-compose.yml) has a commented-out MariaDB service to start from.

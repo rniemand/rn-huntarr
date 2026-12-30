@@ -157,9 +157,10 @@ public static partial class Auth
     [System.Text.RegularExpressions.GeneratedRegex("^/api/instances/[0-9a-f-]{36}/(series|movies|missing-subtitles|non-english-subtitles|non-english-audio|albums|encoding/candidates)$", System.Text.RegularExpressions.RegexOptions.IgnoreCase)]
     private static partial System.Text.RegularExpressions.Regex LongList();
 
-    /// <summary>Order: headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>
+    /// <summary>Order: database outage → headers → static UI files → authentication → client address + bypass → authorization → rate limit → CSRF.</summary>
     public static void UseAuth(WebApplication app)
     {
+        app.Use(DatabaseDown);
         app.Use(SecurityHeaders);
         // UI-54: only the UI's own files: an API answer can hold a secret beside text an outsider chose (BREACH), and streams must not wait
         // CACHE-14: and two long library lists, which hold no secrets.
@@ -196,6 +197,28 @@ public static partial class Auth
             && (general.AuthMode == "no_login" || general.AuthMode == "local_bypass" && mayBeLocal && ClientAddress.IsLocal(client)))
             ctx.User = BypassUser;
         await next();
+    }
+
+    /// <summary>DB-14: 503 while MariaDB is away: JSON for the API, else a small page that tries again by itself.</summary>
+    private static async Task DatabaseDown(HttpContext ctx, Func<Task> next)
+    {
+        try { await next(); }
+        catch (Exception e) when (!ctx.Response.HasStarted && DatabaseOutage.Is(e))
+        {
+            ctx.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger("RnHuntarr.Database")
+                .LogWarning("{Method} {Path} failed: {Error}", ctx.Request.Method, ctx.Request.Path, DatabaseOutage.Message);
+            ctx.Response.Clear();
+            await SecurityHeaders(ctx, () =>
+            {
+                ctx.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                ctx.Response.Headers.CacheControl = "no-store";
+                ctx.Response.Headers[DatabaseOutage.Header] = "true";
+                if (IsApi(ctx.Request)) return ctx.Response.WriteAsJsonAsync(new { error = DatabaseOutage.Message });
+                ctx.Response.ContentType = "text/html; charset=utf-8";
+                return ctx.Response.WriteAsync($"<!doctype html><html lang=\"en\"><meta name=\"viewport\" content=\"width=device-width\"><meta http-equiv=\"refresh\" content=\"5\">"
+                    + $"<title>RnHuntarr</title><h1>{DatabaseOutage.Message}</h1><p>It may be restarting. This page tries again every few seconds.</p></html>");
+            });
+        }
     }
 
     /// <summary>SEC-06: standard headers and a strict CSP (no inline script; inline style for the UI's style attributes).</summary>

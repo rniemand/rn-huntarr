@@ -21,3 +21,13 @@ test("a proxy's error page is no answer from RnHuntarr, its own JSON error is (U
   await expect(get('/x')).rejects.toMatchObject({ status: 504 });
   expect(connection.lost).toBe(false);
 });
+
+test("RnHuntarr without its database counts as out of reach, and says why (DB-14)", async () => {
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 503, headers: { 'Content-Type': 'application/json', 'X-Database-Down': 'true' } }));
+  await expect(get('/x')).rejects.toMatchObject({ status: 0, message: "RnHuntarr can't reach its database." });
+  expect(connection).toEqual({ lost: true, database: true });
+  expect((await whyNot('/x')).error).toBe("RnHuntarr can't reach its database.");
+  answer(200, 'application/json', '{}');
+  await get('/x');
+  expect(connection).toEqual({ lost: false, database: false });
+});
